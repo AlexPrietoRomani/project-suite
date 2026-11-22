@@ -441,7 +441,7 @@ class TestFase11Features(unittest.TestCase):
         self.assertIn("auditoria-en-frio.md", review_text)
 
     def test_codex_manifests_exist_and_version_synced(self) -> None:
-        """Verifica que los manifiestos de Codex existan y estén sincronizados en la versión 1.8.0."""
+        """Verifica que los manifiestos de Codex existan y estén sincronizados en la versión 1.9.0."""
         claude_path = ROOT / ".claude-plugin" / "plugin.json"
         codex_path = ROOT / ".codex-plugin" / "plugin.json"
         market_path = ROOT / ".agents" / "plugins" / "marketplace.json"
@@ -454,15 +454,15 @@ class TestFase11Features(unittest.TestCase):
         codex_data = json.loads(codex_path.read_text(encoding="utf-8"))
         market_data = json.loads(market_path.read_text(encoding="utf-8"))
 
-        self.assertEqual(claude_data.get("version"), "1.8.0")
-        self.assertEqual(codex_data.get("version"), "1.8.0")
+        self.assertEqual(claude_data.get("version"), "1.9.0")
+        self.assertEqual(codex_data.get("version"), "1.9.0")
         self.assertEqual(codex_data.get("version"), claude_data.get("version"))
         self.assertEqual(codex_data.get("skills"), "./skills/")
         self.assertEqual(codex_data.get("commands"), "./commands/")
 
         ps_plugins = [p for p in market_data.get("plugins", []) if p.get("name") == "project-suite"]
         self.assertEqual(len(ps_plugins), 1, "Debe existir project-suite en marketplace.json")
-        self.assertEqual(ps_plugins[0].get("version"), "1.8.0")
+        self.assertEqual(ps_plugins[0].get("version"), "1.9.0")
 
     def test_validate_plugin_detects_duplicate_opencode_plugin(self) -> None:
         """Verifica que validate_plugin() detecte error si opencode.json declara redundante project-suite.mjs."""
@@ -490,6 +490,57 @@ class TestFase11Features(unittest.TestCase):
                 any("redundantly declares ./.opencode/plugins/project-suite.mjs" in e for e in errs),
                 f"validate_plugin() debe detectar entrada de plugin duplicada: {errs}",
             )
+
+
+class TestFase12DocsAndGovernance(unittest.TestCase):
+    """Pruebas estructurales para gobernanza de Verificación Activa, TDD opcional y plantilla de tareas."""
+
+    def test_verificacion_activa_cero_confianza_ciega_in_construir(self) -> None:
+        """Verifica que orquestacion-3-niveles.md y construir/SKILL.md documenten Cero Confianza Ciega."""
+        orq_ref = (
+            ROOT / "skills" / "construir" / "references" / "orquestacion-3-niveles.md"
+        ).read_text(encoding="utf-8")
+        self.assertIn("Verificación Activa", orq_ref)
+        self.assertIn("Cero Confianza Ciega", orq_ref)
+        self.assertIn("git diff --stat", orq_ref)
+        self.assertIn("verificar_dod.py", orq_ref)
+        self.assertIn("tablero.py --verificar", orq_ref)
+        self.assertIn("Auditoría en Frío", orq_ref)
+
+        construir_skill = (ROOT / "skills" / "construir" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("Verificación Activa", construir_skill)
+        self.assertIn("Cero Confianza Ciega", construir_skill)
+        self.assertIn("tablero.py --next --validar-deps --complejidad", construir_skill)
+
+    def test_auditoria_en_frio_obligatoria(self) -> None:
+        """Verifica que auditoria-en-frio.md y reglas always-on exijan obligatoriedad."""
+        frio_ref = (
+            ROOT / "skills" / "especificar" / "references" / "auditoria-en-frio.md"
+        ).read_text(encoding="utf-8")
+        self.assertIn("regla obligatoria", frio_ref)
+        self.assertIn("/nueva-fase", frio_ref)
+        self.assertIn("planificar", frio_ref)
+        self.assertIn("especificar", frio_ref)
+
+        for rel in ("AGENTS.md", "CLAUDE.md", "templates/generated/rules-body.tmpl.md"):
+            txt = (ROOT / rel).read_text(encoding="utf-8")
+            self.assertIn("Cero Confianza Ciega", txt, f"Falta Cero Confianza Ciega en {rel}")
+            self.assertIn("Auditoría en Frío", txt, f"Falta Auditoría en Frío en {rel}")
+
+    def test_tdd_gate_documented_in_testear_and_verificar_dod(self) -> None:
+        """Verifica que testear y verificar-dod documenten --record-red y --tdd."""
+        for skill_name in ("testear", "verificar-dod"):
+            content = (ROOT / "skills" / skill_name / "SKILL.md").read_text(encoding="utf-8")
+            self.assertIn("--record-red", content, f"Falta --record-red en {skill_name}/SKILL.md")
+            self.assertIn("--tdd", content, f"Falta --tdd en {skill_name}/SKILL.md")
+
+    def test_plantilla_tareas_conventions(self) -> None:
+        """Verifica que templates/plantilla_tareas.md documente [!], [-], Depende de y Notas de ejecución."""
+        tmpl = (ROOT / "templates" / "plantilla_tareas.md").read_text(encoding="utf-8")
+        self.assertIn("[!]", tmpl)
+        self.assertIn("[-]", tmpl)
+        self.assertIn("- **Depende de:**", tmpl)
+        self.assertIn("- **Notas de ejecución:**", tmpl)
 
 
 if __name__ == "__main__":

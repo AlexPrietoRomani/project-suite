@@ -4,7 +4,7 @@
 
 ## 1. Principio
 
-Quien diseña o implementa acumula contexto implícito y sufre del **sesgo de autor**: relee sus frases con la intención que tenía, no con lo que están escritas. Antes de aprobar una especificación (`especificar`), un plan (`planificar` / `/nueva-fase`) o un diff de código (`/review`), el **Orquestador** lanza de 1 a 3 subagentes **Ejecutores** (Nivel 3) **en frío —cero contexto de la conversación previa—**, pasándoles únicamente los documentos o el `git diff` a evaluar.
+Quien diseña o implementa acumula contexto implícito y sufre del **sesgo de autor**: relee sus frases con la intención que tenía, no con lo que están escritas. La **Auditoría en Frío** (zero-context / efecto «pez dorado») es **regla obligatoria** en toda `/nueva-fase`, `planificar`, `especificar` y cierre de Sub fase/Fase no trivial (`construir` / `/review`): antes de aprobar cualquier especificación, plan o diff de código, el **Orquestador** lanza de 1 a 3 subagentes **Ejecutores** (Nivel 3) **en frío —cero contexto de la conversación previa—**, pasándoles únicamente los documentos o el `git diff` a evaluar. Quien escribe o diseña nunca se auto-aprueba.
 
 Coste: una fracción del presupuesto de tokens del Orquestador. Beneficio: detección inmediata de ambigüedades, huecos de especificación y sobre-ingeniería.
 

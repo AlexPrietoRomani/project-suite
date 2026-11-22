@@ -17,6 +17,7 @@ Jerarquía de 3 niveles (`Orquestador -> Especialista -> Ejecutor`):
 - **Nivel 1 — Orquestador:** coordina, digiere Fases/Sub fases y valida; no escribe código directo. Lanza **Ejecutores** para reportes, validaciones o Auditorías en Frío sin llenar su contexto.
 - **Nivel 2 — Especialistas (`front`, `back`, `db`, `qa`, `docs`, `plugin`):** reciben Fases/Sub fases digeridas. Reutilizar siempre el mismo chat del especialista; solo crear `{especialista}-2` al paralelizar tareas simultáneas del mismo dominio.
 - **Nivel 3 — Ejecutores:** subagentes rápidos lanzados por el Especialista (Tareas pequeñas) o por el Orquestador (reportes/auditorías).
+- **Verificación Activa (Cero Confianza Ciega):** el Orquestador nunca aprueba por reporte verbal; inspecciona `git diff --stat`, archivos reales y tests/DoD, y exige **Auditoría en Frío obligatoria** en toda `/nueva-fase`, `planificar`, `especificar` y cierre de Sub fase/Fase.
 - **Presets de modelos (`N1 -> N2 -> N3`):** Claude (`fable/opus -> sonnet -> haiku`), Codex (`sol -> terra -> luna`), Antigravity (`argon -> flash -> flash_lite`), OpenCode (`model -> specialist -> small_model` según proveedor).
 - **Privado vs. Público (`.project-suite/orchestration.json`):** repos privados usan `single-agent` por defecto; repos públicos con Orca habilitan `multi-agent-orca` (especialistas en `opencode2`/`claude`/`codex` vía `orca`). Cambiable en `/init` o en sesión con `/modo orquestacion`.
 

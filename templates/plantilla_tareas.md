@@ -14,13 +14,17 @@
 > - `[ ]` Pendiente
 > - `[/]` En progreso / En revisión
 > - `[X]` Completado
+> - `[!]` Bloqueada (dependencia incumplida o impedimento externo; documentar motivo en `- **Notas de ejecución:**`)
+> - `[-]` Diferida / Descartada (pospuesta fuera del alcance actual; documentar motivo en `- **Notas de ejecución:**`)
 > - **Invariante de progreso:** Una Tarea solo se marca completada (`[X]`) si todas sus Acciones asociadas están en `[X]` y sus Criterios de Aceptación y Tests pasan de forma limpia. Una Sub fase se completa si todas sus Tareas lo están, y una Fase se completa si todas sus Sub fases lo están.
 >
-> **Convenciones de Identificadores (IDs):**
+> **Convenciones de Identificadores (IDs) y Metadatos de Ejecución:**
 > - **Fase:** `F{n}` — ej. `F1`
 > - **Sub fase:** `SF{f}.{n}` — ej. `SF1.1`
 > - **Tarea:** `T{f}.{sf}.{n}` — ej. `T1.1.2` (Fase 1, Sub fase 1, Tarea 2)
 > - **Acción:** `A{f}.{sf}.{t}.{n}` — ej. `A1.1.2.3` (Fase 1, Sub fase 1, Tarea 2, Acción 3)
+> - `- **Depende de:**` Lista opcional de IDs bloqueantes (ej. `T1.1.1, SF1.1` o `Ninguna`) usada por `python scripts/tablero.py --next --validar-deps` para ordenar y paralelizar de forma segura.
+> - `- **Notas de ejecución:**` Registro conciso opcional sobre bloqueos (`[!]`), diferimientos (`[-]`), desvíos o decisiones de implementación (no reemplaza el recibo de DoD ni la bitácora).
 >
 > **Reajuste dinámico:** el plan se corrige sobre la marcha. Al cerrar una Sub fase, lo aprendido puede reescribir las Sub fases pendientes de la misma Fase; el trabajo correctivo entra como **Tareas dentro de la Fase en curso**, nunca como una Fase nueva al final. Todo bloque que la ejecución haya corregido lleva `> ⟳ Ajustado en SF{x.y} — <motivo>` al inicio.
 >

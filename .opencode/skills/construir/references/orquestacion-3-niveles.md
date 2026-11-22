@@ -51,3 +51,12 @@ El archivo `.project-suite/orchestration.json` persiste: `visibility` (`private`
 ### Modo puente sin Orca (`multi-agent-bridge`)
 
 - El contexto pasa entre agentes mediante **paquetes de handoff** escritos en `.project-suite/handoffs/<especialista>.md`, y la ejecución se hace por CLI o worktrees (`python scripts/tablero.py --worktree FNN[/SFx.y]`).
+
+## 4. Protocolo de Verificación Activa del Orquestador (Cero Confianza Ciega)
+
+Antes de aprobar una Tarea o Sub fase, cerrar una Fase o marcar `[X]` en el tablero, el **Orquestador (Nivel 1)** aplica obligatoriamente estas 4 reglas de **Verificación Activa (Cero Confianza Ciega)**:
+
+1. **Nunca aceptar reportes verbales como prueba suficiente:** los resúmenes de Especialistas (Nivel 2) o Ejecutores (Nivel 3) son solo índices de trabajo, nunca evidencia de cumplimiento.
+2. **Inspeccionar independientemente el diff y los archivos reales:** revisar `git diff --stat` y leer directamente los archivos reales modificados para confirmar que los cambios existen, están completos y no dejan huecos ni stubs.
+3. **Ejecutar o re-validar los gates de forma independiente:** correr (o delegar a un Ejecutor Nivel 3 **distinto** al autor) los tests, `python scripts/verificar_dod.py` y `python scripts/tablero.py --verificar`, contrastando cada Criterio de Aceptación (AC) contra el código real.
+4. **Despachar Auditoría en Frío antes de cerrar:** invocar un Ejecutor Nivel 3 **sin contexto previo** sobre el `git diff` real antes de cerrar Sub fases o Fases no triviales (ver `skills/especificar/references/auditoria-en-frio.md`). Quien diseña o escribe el código nunca se auto-aprueba.

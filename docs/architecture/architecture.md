@@ -1,4 +1,4 @@
-# Arquitectura — project-suite (v1.8.0)
+# Arquitectura — project-suite (v1.9.0)
 
 > Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).
 
@@ -12,7 +12,7 @@ flowchart TB
         U1["👤 Desarrollador\n(Claude Code / opencode / Antigravity / Codex)"]
     end
 
-    subgraph Sistema["🖥️ project-suite v1.8.0"]
+    subgraph Sistema["🖥️ project-suite v1.9.0"]
         PLUGIN["Skills + Comandos + Hooks + Compiladores HTML"]
     end
 
@@ -132,6 +132,10 @@ El archivo `.project-suite/orchestration.json` almacena `visibility` (`private` 
 - **Repositorio Público (`visibility: "public"` -> `multi-agent-orca` si se detecta Orca):** Permite combinar varios agentes de código simultáneamente. Si se detecta Orca (`ORCA_PANE_KEY` / `orca worktree current`), el Orquestador lanza y reutiliza terminales especialistas (`orca orchestration worker-start --keep-open` y `orca orchestration send`) con `opencode2`, `claude`, `codex` o `antigravity`.
 - **Modo puente sin Orca (`multi-agent-bridge`):** Traspaso de contexto desacoplado mediante paquetes de handoff estructurados en `.project-suite/handoffs/<especialista>.md` y branches/worktrees con `python scripts/tablero.py --worktree`.
 
+#### Verificación Activa del Orquestador ("Cero Confianza Ciega")
+
+Antes de aprobar una Tarea o Sub fase o marcar `[X]`, el **Orquestador (Nivel 1)** ejecuta 4 reglas obligatorias: (1) nunca aceptar reportes verbales de Especialistas (N2) o Ejecutores (N3) como prueba suficiente; (2) inspeccionar independientemente `git diff --stat` y los archivos reales modificados; (3) ejecutar o delegar a un Ejecutor N3 **distinto** al autor los tests, `scripts/verificar_dod.py` y `scripts/tablero.py --verificar` contrastando cada AC; y (4) despachar **Auditoría en Frío** sobre el diff real antes de cerrar Sub fases/Fases no triviales (quien escribe el código nunca se auto-aprueba).
+
 ### 2.3 Auditoría en Frío (Zero-Context Review con Ejecutores)
 
 Para combatir el **sesgo de autor** (releer especificaciones, planes o código con la intención mental acumulada en lugar de con lo que realmente está escrito), el Orquestador implementa el protocolo de **Auditoría en Frío** ([`skills/especificar/references/auditoria-en-frio.md`](../../skills/especificar/references/auditoria-en-frio.md)):
@@ -141,7 +145,7 @@ Para combatir el **sesgo de autor** (releer especificaciones, planes o código c
   2. **`comprehension` (Lectura Literal en Frío):** Evalúa con lectura limpia si el documento o diff es comprensible y autoexplicativo sin que el revisor tenga que adivinar supuestos. Si el Ejecutor interpreta algo distinto a lo planeado, el documento es ambiguo.
   3. **`design-critic` (Fallas, Bordes e Invariantes):** Busca condiciones de carrera, fallos silenciosos, invariantes de datos rotos, rutas o contratos incompatibles y casos borde no cubiertos por los tests declarados.
 - **Matriz de Triage del Orquestador:** Los hallazgos se clasifican en `fix-now` (corrección inmediata antes de avanzar), `fix-in-fase` (anotación en el plan como tarea futura) o `descartar` (falso positivo fuera de alcance).
-- **Puntos de Integración:** Opera como gate en `especificar`, `planificar`, `/nueva-fase` y `/review`.
+- **Puntos de Integración (regla obligatoria):** Opera como gate **obligatorio** en toda `/nueva-fase`, `planificar`, `especificar` y cierre de Sub fase/Fase no trivial (`construir` / `/review`).
 
 ### 2.4 Soporte Nativo para OpenAI Codex
 
@@ -238,13 +242,16 @@ sequenceDiagram
 
 ## 6. Flujo 4 — Ejecución del plan (`construir`)
 
-**Entrada → Proceso → Salida:** `plan_maestro.md` + `tareas.md` → subagente por Tarea (jerarquía de 3 niveles: Orquestador -> Especialista -> Ejecutor) → checkbox `[X]` solo si `verificar-dod` pasa.
+**Entrada → Proceso → Salida:** `plan_maestro.md` + `tareas.md` → `scripts/tablero.py --next --validar-deps --complejidad` → subagente por Tarea (jerarquía de 3 niveles: Orquestador -> Especialista -> Ejecutor) → Verificación Activa + `verificar-dod` (incluyendo gate TDD opcional `--record-red` / `--tdd`) → checkbox `[X]` solo si todo pasa.
 
 ### 6.2 Reglas e invariantes
 
 | Regla | Descripción |
 |---|---|
-| El checkbox es sagrado | Nunca se marca `[X]` sin que `verificar-dod` haya pasado en verde. |
+| El checkbox es sagrado | Nunca se marca `[X]` sin que `verificar-dod` haya pasado en verde y sin **Verificación Activa ("Cero Confianza Ciega")** del Orquestador. |
+| Verificación Activa y Auditoría en Frío obligatoria | El Orquestador inspecciona `git diff --stat`, archivos reales y salidas de tests/DoD con un Ejecutor distinto al autor, y despacha Auditoría en Frío obligatoria antes de cerrar Sub fases/Fases no triviales. |
+| Motor de inteligencia en `scripts/tablero.py` | Soporta estados `[!]` (bloqueada) y `[-]` (diferida), grafo `Depende de:` validado con `--validar-deps` y `--next`, análisis `--complejidad` para ruteo N2/N3 y notas incrementales con `--nota`. |
+| Gate TDD opcional (`scripts/verificar_dod.py`) | Permite registrar el fallo Red previo a la implementación (`--record-red --tarea <ID> --test-cmd "..."`) y exigir la evidencia Red→Green al cerrar (`--tarea <ID> --tdd`). |
 | Jerarquía de 3 niveles | El Orquestador delega Sub fases digeridas al Especialista persistente (`front`, `back`, etc.), quien lanza Ejecutores efímeros (N3) para cada Tarea atómica. |
 | Contexto acotado | Cada subagente recibe solo la Tarea + `*-standards` aplicables, no el plan completo. |
 
@@ -344,3 +351,6 @@ flowchart LR
 | Manifiesto `plugin.json` raíz para Antigravity | Asumir que `gemini-extension.json` seguía sirviendo al sucesor | `agy plugin validate` exige el manifiesto raíz (verificado con agy 1.3.4): sin él, la instalación falla; Gemini CLI quedó legacy (sunset consumer 18-jun-2026, enterprise/API-key vigentes) |
 | Visores HTML compañeros (`diseno_db.html` base drawDB y `architecture.html` base Archify multi-vista) compilados desde `.md` con Python stdlib | Empaquetar el editor React de drawDB o exigir JSONs con coordenadas manuales de Archify | Mantiene el `.md` como única fuente de verdad sin duplicación ni dependencias externas, soporta arquitecturas extensas mediante auto-layout por capas y drill-down de flujos, y valida sincronía en ms con `--check` (SHA-256) |
 | Suite determinista CLI (`suite.py`, `nueva_fase.py`, `verificar_dod.py`, `scaffold_project.py`, `install_hooks.py`, `auditar_coherencia.py`) + GitHub Actions CI | Depender exclusivamente del LLM para crear archivos de fase, evaluar gates DoD o auditar SQL/esquemas | Desacopla las invariantes mecánicas del modelo, ahorra tokens, permite operar el ciclo completo desde terminal o CI/CD y bloquea commits inválidos con Git hooks nativos |
+| Motor de inteligencia en `scripts/tablero.py` (estados `[!]`/`[-]`, grafo `Depende de:` con `--validar-deps`/`--next`, `--complejidad` y `--nota`) | Parseo lineal de checkboxes `[ ]`/`[X]` sin dependencias explícitas ni heurística de ruteo | Detecta ciclos/dependencias bloqueadas antes de despachar subagentes, sugiere el ruteo óptimo entre Nivel 2 y Nivel 3 y mantiene trazabilidad incremental en notas de ejecución |
+| Gate TDD opcional en `scripts/verificar_dod.py` (`--record-red` / `--tdd`) | Exigir TDD solo por disciplina textual o imponerlo rígidamente a toda tarea documental | Habilita verificación auditable Red→Green para tareas de lógica crítica mediante recibo local sin frenar tareas de configuración o documentación |
+| Verificación Activa del Orquestador ("Cero Confianza Ciega") y Auditoría en Frío obligatoria | Aprobar Sub fases/Fases por reporte verbal del especialista o dejar la Auditoría en Frío como opcional | Garantiza cero auto-aprobación: todo cierre no trivial y toda nueva Fase/plan/spec se valida contra diff real, tests re-ejecutados por un Ejecutor distinto y lectura en frío sin contexto |

@@ -1,4 +1,4 @@
-<!-- source-sha256: e03bb1eca83f8e7fde63825de6d1d58cf63db29a29006d6c87e85a50f9312130 -->
+<!-- source-sha256: b6c55dff2154119623001929c42220f9e3d1e83a9ef1b646d499e72508c33e2d -->
 <!DOCTYPE html>
 <html lang="es" data-theme="dark">
 <head>
@@ -1048,12 +1048,12 @@
   <script id="arch-data" type="application/json">
 {
   "meta": {
-    "title": "Arquitectura — project-suite (v1.8.0)",
+    "title": "Arquitectura — project-suite (v1.9.0)",
     "subtitle": "Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).",
     "flows_count": 8,
     "components_count": 70,
-    "invariants_count": 20,
-    "adrs_count": 14
+    "invariants_count": 23,
+    "adrs_count": 17
   },
   "views": [
     {
@@ -1150,7 +1150,7 @@
         },
         {
           "id": "Sistema",
-          "label": "🖥️ project-suite v1.8.0",
+          "label": "🖥️ project-suite v1.9.0",
           "color": "#4dabf7",
           "parent_id": null,
           "children": [
@@ -2639,12 +2639,24 @@
       "full_title": "6. Flujo 4 — Ejecución del plan (`construir`)",
       "is_flow": true,
       "flow_number": 4,
-      "description": "`plan_maestro.md` + `tareas.md` → subagente por Tarea (jerarquía de 3 niveles: Orquestador -> Especialista -> Ejecutor) → checkbox `[X]` solo si `verificar-dod` pasa.",
+      "description": "`plan_maestro.md` + `tareas.md` → `scripts/tablero.py --next --validar-deps --complejidad` → subagente por Tarea (jerarquía de 3 niveles: Orquestador -> Especialista -> Ejecutor) → Verificación Activa + `verificar-dod` (incluyendo gate TDD opcional `--record-red` / `--tdd`) → checkbox `[X]` solo si todo pasa.",
       "scripts": [],
       "invariants": [
         {
           "name": "El checkbox es sagrado",
-          "description": "Nunca se marca `[X]` sin que `verificar-dod` haya pasado en verde."
+          "description": "Nunca se marca `[X]` sin que `verificar-dod` haya pasado en verde y sin **Verificación Activa (\"Cero Confianza Ciega\")** del Orquestador."
+        },
+        {
+          "name": "Verificación Activa y Auditoría en Frío obligatoria",
+          "description": "El Orquestador inspecciona `git diff --stat`, archivos reales y salidas de tests/DoD con un Ejecutor distinto al autor, y despacha Auditoría en Frío obligatoria antes de cerrar Sub fases/Fases no triviales."
+        },
+        {
+          "name": "Motor de inteligencia en `scripts/tablero.py`",
+          "description": "Soporta estados `[!]` (bloqueada) y `[-]` (diferida), grafo `Depende de:` validado con `--validar-deps` y `--next`, análisis `--complejidad` para ruteo N2/N3 y notas incrementales con `--nota`."
+        },
+        {
+          "name": "Gate TDD opcional (`scripts/verificar_dod.py`)",
+          "description": "Permite registrar el fallo Red previo a la implementación (`--record-red --tarea <ID> --test-cmd \"...\"`) y exigir la evidencia Red→Green al cerrar (`--tarea <ID> --tdd`)."
         },
         {
           "name": "Jerarquía de 3 niveles",
@@ -2656,12 +2668,24 @@
         }
       ],
       "flow_meta": {
-        "pipeline": "`plan_maestro.md` + `tareas.md` → subagente por Tarea (jerarquía de 3 niveles: Orquestador -> Especialista -> Ejecutor) → checkbox `[X]` solo si `verificar-dod` pasa.",
+        "pipeline": "`plan_maestro.md` + `tareas.md` → `scripts/tablero.py --next --validar-deps --complejidad` → subagente por Tarea (jerarquía de 3 niveles: Orquestador -> Especialista -> Ejecutor) → Verificación Activa + `verificar-dod` (incluyendo gate TDD opcional `--record-red` / `--tdd`) → checkbox `[X]` solo si todo pasa.",
         "scripts": [],
         "invariants": [
           {
             "name": "El checkbox es sagrado",
-            "description": "Nunca se marca `[X]` sin que `verificar-dod` haya pasado en verde."
+            "description": "Nunca se marca `[X]` sin que `verificar-dod` haya pasado en verde y sin **Verificación Activa (\"Cero Confianza Ciega\")** del Orquestador."
+          },
+          {
+            "name": "Verificación Activa y Auditoría en Frío obligatoria",
+            "description": "El Orquestador inspecciona `git diff --stat`, archivos reales y salidas de tests/DoD con un Ejecutor distinto al autor, y despacha Auditoría en Frío obligatoria antes de cerrar Sub fases/Fases no triviales."
+          },
+          {
+            "name": "Motor de inteligencia en `scripts/tablero.py`",
+            "description": "Soporta estados `[!]` (bloqueada) y `[-]` (diferida), grafo `Depende de:` validado con `--validar-deps` y `--next`, análisis `--complejidad` para ruteo N2/N3 y notas incrementales con `--nota`."
+          },
+          {
+            "name": "Gate TDD opcional (`scripts/verificar_dod.py`)",
+            "description": "Permite registrar el fallo Red previo a la implementación (`--record-red --tarea <ID> --test-cmd \"...\"`) y exigir la evidencia Red→Green al cerrar (`--tarea <ID> --tdd`)."
           },
           {
             "name": "Jerarquía de 3 niveles",
@@ -2707,7 +2731,7 @@
         {
           "id": "f4_out",
           "label": "Salida",
-          "sublabel": "checkbox `[X]` solo si `verificar-dod` pasa.",
+          "sublabel": "checkbox `[X]` solo si todo pasa.",
           "role": "message-bus",
           "color": "#f97316",
           "icon": "📨",
@@ -3449,7 +3473,7 @@
       "name": "ADRs",
       "description": "Registro de Decisiones Arquitectónicas tomadas y descartadas",
       "diagram_type": "adrs_table",
-      "badge": "14",
+      "badge": "17",
       "components": [],
       "boundaries": [],
       "connections": []
@@ -3500,9 +3524,9 @@
       "id": "flow-4",
       "number": "4",
       "name": "6. Flujo 4 — Ejecución del plan (`construir`)",
-      "pipeline": "`plan_maestro.md` + `tareas.md` → subagente por Tarea (jerarquía de 3 niveles: Orquestador -> Especialista -> Ejecutor) → checkbox `[X]` solo si `verificar-dod` pasa.",
+      "pipeline": "`plan_maestro.md` + `tareas.md` → `scripts/tablero.py --next --validar-deps --complejidad` → subagente por Tarea (jerarquía de 3 niveles: Orquestador -> Especialista -> Ejecutor) → Verificación Activa + `verificar-dod` (incluyendo gate TDD opcional `--record-red` / `--tdd`) → checkbox `[X]` solo si todo pasa.",
       "scripts": [],
-      "invariants_count": 3
+      "invariants_count": 6
     },
     {
       "id": "flow-5",
@@ -3612,6 +3636,21 @@
       "decision": "Suite determinista CLI (`suite.py`, `nueva_fase.py`, `verificar_dod.py`, `scaffold_project.py`, `install_hooks.py`, `auditar_coherencia.py`) + GitHub Actions CI",
       "alternative": "Depender exclusivamente del LLM para crear archivos de fase, evaluar gates DoD o auditar SQL/esquemas",
       "rationale": "Desacopla las invariantes mecánicas del modelo, ahorra tokens, permite operar el ciclo completo desde terminal o CI/CD y bloquea commits inválidos con Git hooks nativos"
+    },
+    {
+      "decision": "Motor de inteligencia en `scripts/tablero.py` (estados `[!]`/`[-]`, grafo `Depende de:` con `--validar-deps`/`--next`, `--complejidad` y `--nota`)",
+      "alternative": "Parseo lineal de checkboxes `[ ]`/`[X]` sin dependencias explícitas ni heurística de ruteo",
+      "rationale": "Detecta ciclos/dependencias bloqueadas antes de despachar subagentes, sugiere el ruteo óptimo entre Nivel 2 y Nivel 3 y mantiene trazabilidad incremental en notas de ejecución"
+    },
+    {
+      "decision": "Gate TDD opcional en `scripts/verificar_dod.py` (`--record-red` / `--tdd`)",
+      "alternative": "Exigir TDD solo por disciplina textual o imponerlo rígidamente a toda tarea documental",
+      "rationale": "Habilita verificación auditable Red→Green para tareas de lógica crítica mediante recibo local sin frenar tareas de configuración o documentación"
+    },
+    {
+      "decision": "Verificación Activa del Orquestador (\"Cero Confianza Ciega\") y Auditoría en Frío obligatoria",
+      "alternative": "Aprobar Sub fases/Fases por reporte verbal del especialista o dejar la Auditoría en Frío como opcional",
+      "rationale": "Garantiza cero auto-aprobación: todo cierre no trivial y toda nueva Fase/plan/spec se valida contra diff real, tests re-ejecutados por un Ejecutor distinto y lectura en frío sin contexto"
     }
   ],
   "search_index": [
@@ -4183,7 +4222,7 @@
     {
       "id": "view-flow-4",
       "title": "Flujo 4",
-      "subtitle": "`plan_maestro.md` + `tareas.md` → subagente por Tarea (jerarquía de 3 niveles: Orquestador -> Especialista -> Ejecutor) → checkbox `[X]` solo si `verificar-dod` pasa.",
+      "subtitle": "`plan_maestro.md` + `tareas.md` → `scripts/tablero.py --next --validar-deps --complejidad` → subagente por Tarea (jerarquía de 3 niveles: Orquestador -> Especialista -> Ejecutor) → Verificación Activa + `verificar-dod` (incluyendo gate TDD opcional `--record-red` / `--tdd`) → checkbox `[X]` solo si todo pasa.",
       "category": "vista",
       "targetViewId": "flow-4"
     },
@@ -4206,7 +4245,7 @@
     {
       "id": "comp-f4_out",
       "title": "Salida",
-      "subtitle": "checkbox `[X]` solo si `verificar-dod` pasa. · Flujo 4",
+      "subtitle": "checkbox `[X]` solo si todo pasa. · Flujo 4",
       "category": "componente",
       "targetViewId": "flow-4",
       "nodeId": "f4_out"
@@ -4214,7 +4253,28 @@
     {
       "id": "inv-El checkbox es sagrado",
       "title": "El checkbox es sagrado",
-      "subtitle": "Nunca se marca `[X]` sin que `verificar-dod` haya pasado en verde. · Flujo 4",
+      "subtitle": "Nunca se marca `[X]` sin que `verificar-dod` haya pasado en verde y sin **Verificación Activa (\"Cero Confianza Ciega\")** del Orquestador. · Flujo 4",
+      "category": "invariante",
+      "targetViewId": "flow-4"
+    },
+    {
+      "id": "inv-Verificación Activa y Auditoría en Frío obligatoria",
+      "title": "Verificación Activa y Auditoría en Frío obligatoria",
+      "subtitle": "El Orquestador inspecciona `git diff --stat`, archivos reales y salidas de tests/DoD con un Ejecutor distinto al autor, y despacha Auditoría en Frío obligatoria antes de cerrar Sub fases/Fases no triviales. · Flujo 4",
+      "category": "invariante",
+      "targetViewId": "flow-4"
+    },
+    {
+      "id": "inv-Motor de inteligencia en `scripts/tablero.py`",
+      "title": "Motor de inteligencia en `scripts/tablero.py`",
+      "subtitle": "Soporta estados `[!]` (bloqueada) y `[-]` (diferida), grafo `Depende de:` validado con `--validar-deps` y `--next`, análisis `--complejidad` para ruteo N2/N3 y notas incrementales con `--nota`. · Flujo 4",
+      "category": "invariante",
+      "targetViewId": "flow-4"
+    },
+    {
+      "id": "inv-Gate TDD opcional (`scripts/verificar_dod.py`)",
+      "title": "Gate TDD opcional (`scripts/verificar_dod.py`)",
+      "subtitle": "Permite registrar el fallo Red previo a la implementación (`--record-red --tarea <ID> --test-cmd \"...\"`) y exigir la evidencia Red→Green al cerrar (`--tarea <ID> --tdd`). · Flujo 4",
       "category": "invariante",
       "targetViewId": "flow-4"
     },
@@ -4620,6 +4680,27 @@
       "id": "adr-Suite determinista CLI (`suite",
       "title": "Suite determinista CLI (`suite.py`, `nueva_fase.py`, `verificar_dod.py`, `scaffold_project.py`, `install_hooks.py`, `auditar_coherencia.py`) + GitHub Actions CI",
       "subtitle": "Desacopla las invariantes mecánicas del modelo, ahorra tokens, permite operar el ciclo completo desde terminal o CI/CD y bloquea commits inválidos con Git hooks nativos",
+      "category": "adr",
+      "targetViewId": "adrs"
+    },
+    {
+      "id": "adr-Motor de inteligencia en `scri",
+      "title": "Motor de inteligencia en `scripts/tablero.py` (estados `[!]`/`[-]`, grafo `Depende de:` con `--validar-deps`/`--next`, `--complejidad` y `--nota`)",
+      "subtitle": "Detecta ciclos/dependencias bloqueadas antes de despachar subagentes, sugiere el ruteo óptimo entre Nivel 2 y Nivel 3 y mantiene trazabilidad incremental en notas de ejecución",
+      "category": "adr",
+      "targetViewId": "adrs"
+    },
+    {
+      "id": "adr-Gate TDD opcional en `scripts/",
+      "title": "Gate TDD opcional en `scripts/verificar_dod.py` (`--record-red` / `--tdd`)",
+      "subtitle": "Habilita verificación auditable Red→Green para tareas de lógica crítica mediante recibo local sin frenar tareas de configuración o documentación",
+      "category": "adr",
+      "targetViewId": "adrs"
+    },
+    {
+      "id": "adr-Verificación Activa del Orques",
+      "title": "Verificación Activa del Orquestador (\"Cero Confianza Ciega\") y Auditoría en Frío obligatoria",
+      "subtitle": "Garantiza cero auto-aprobación: todo cierre no trivial y toda nueva Fase/plan/spec se valida contra diff real, tests re-ejecutados por un Ejecutor distinto y lectura en frío sin contexto",
       "category": "adr",
       "targetViewId": "adrs"
     }
