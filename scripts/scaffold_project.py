@@ -462,6 +462,43 @@ def build_orchestration_config(
     }
 
 
+def detect_duplicate_installations(
+    root: Path,
+    home_dir: Path | None = None,
+) -> list[dict[str, str]]:
+    """Detecta copias locales del plugin en `root` coexistiendo con instalaciones globales en `home_dir`."""
+    resolved_root = Path(root)
+    resolved_home = Path(home_dir) if home_dir is not None else Path.home()
+
+    local_candidates = (
+        (".agents/", resolved_root / ".agents"),
+        (".opencode/skills/", resolved_root / ".opencode" / "skills"),
+        (".claude/plugins/", resolved_root / ".claude" / "plugins"),
+    )
+    global_candidates = (
+        ("~/.claude/plugins", resolved_home / ".claude" / "plugins"),
+        ("~/.gemini/config/plugins", resolved_home / ".gemini" / "config" / "plugins"),
+        ("~/.config/opencode", resolved_home / ".config" / "opencode"),
+    )
+
+    local_hits = [label for label, p in local_candidates if p.is_dir()]
+    global_hits = [label for label, p in global_candidates if p.is_dir()]
+
+    findings: list[dict[str, str]] = []
+    if local_hits and global_hits:
+        for local_label in local_hits:
+            for global_label in global_hits:
+                findings.append({
+                    "local": local_label,
+                    "global": global_label,
+                    "message": (
+                        f"Copia local '{local_label}' en {resolved_root} coexiste con "
+                        f"instalación global '{global_label}'; puede causar duplicación de skills/hooks."
+                    ),
+                })
+    return findings
+
+
 def scaffold_project(
     target_dir: Path,
     project_name: str,
@@ -615,6 +652,10 @@ def scaffold_project(
             }
             tablero.escribir_indice(tablero_context)
 
+    duplicate_installations = detect_duplicate_installations(resolved_target)
+    for finding in duplicate_installations:
+        print(f"AVISO: {finding['message']}", file=sys.stderr)
+
     return {
         "target_dir": str(resolved_target),
         "project_name": project_name,
@@ -627,6 +668,7 @@ def scaffold_project(
         "orchestration": orch_cfg,
         "gitignore": str(gitignore_file),
         "companions": [str(p) for p in companions_created],
+        "duplicate_installations": duplicate_installations,
     }
 
 

@@ -469,6 +469,46 @@ class TestScaffoldProject(unittest.TestCase):
             self.assertTrue(data["reuseSpecialists"])
             self.assertEqual(data["parallelSuffix"], "-2")
 
+    def test_detect_duplicate_installations(self) -> None:
+        """Detecta coexistencia de copias locales en root e instalaciones globales en home_dir."""
+        with tempfile.TemporaryDirectory() as tmp_root, tempfile.TemporaryDirectory() as tmp_home:
+            repo_root = Path(tmp_root)
+            home_dir = Path(tmp_home)
+
+            # Sin copias locales ni globales -> lista vacia
+            self.assertEqual(
+                scaffold_project.detect_duplicate_installations(repo_root, home_dir=home_dir),
+                [],
+            )
+
+            # Solo copia local sin global -> lista vacia
+            (repo_root / ".agents").mkdir(parents=True)
+            self.assertEqual(
+                scaffold_project.detect_duplicate_installations(repo_root, home_dir=home_dir),
+                [],
+            )
+
+            # Coexistencia local (.agents/, .opencode/skills/) + global (~/.claude/plugins, ~/.config/opencode)
+            (repo_root / ".opencode" / "skills").mkdir(parents=True)
+            (home_dir / ".claude" / "plugins").mkdir(parents=True)
+            (home_dir / ".config" / "opencode").mkdir(parents=True)
+
+            findings = scaffold_project.detect_duplicate_installations(repo_root, home_dir=home_dir)
+            self.assertEqual(len(findings), 4)
+            locals_found = {f["local"] for f in findings}
+            globals_found = {f["global"] for f in findings}
+            self.assertEqual(locals_found, {".agents/", ".opencode/skills/"})
+            self.assertEqual(globals_found, {"~/.claude/plugins", "~/.config/opencode"})
+
+            # scaffold_project no debe abortar aunque existan instalaciones duplicadas
+            res = scaffold_project.scaffold_project(
+                target_dir=repo_root,
+                project_name="DupCheckApp",
+                compile_companions=False,
+                plugin_root=ROOT,
+            )
+            self.assertEqual(res["project_name"], "DupCheckApp")
+
 
 if __name__ == "__main__":
     unittest.main()

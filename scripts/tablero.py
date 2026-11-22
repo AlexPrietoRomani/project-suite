@@ -17,6 +17,27 @@ import subprocess
 import sys
 from pathlib import Path
 
+CURRENT_DIR = Path(__file__).resolve().parent
+if str(CURRENT_DIR) not in sys.path:
+    sys.path.insert(0, str(CURRENT_DIR))
+
+try:
+    from scripts.locks import FileLock, atomic_write_text  # type: ignore[import-not-found]
+except ImportError:
+    try:
+        from locks import FileLock, atomic_write_text  # type: ignore[no-redef]
+    except ImportError:
+        from contextlib import nullcontext
+
+        def FileLock(root, name, timeout_s=60.0, poll_s=0.1, owner="", cmd=""):  # type: ignore[misc]
+            return nullcontext()
+
+        def atomic_write_text(path, text, encoding="utf-8", expected_sha256=None, retries=5, retry_delay_s=0.05):  # type: ignore[misc]
+            target = Path(path)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding=encoding)
+            return target
+
 ARCHIVO_TRACK = Path(".project-suite") / "track"
 ORIGEN = ".project-suite-origen.json"
 
@@ -264,16 +285,26 @@ def parse_and_rollup_texto(contenido: str) -> str:
     return cuerpo.rstrip() + "\n"
 
 
+def _actualizar_rollup_unlocked(fase_path: Path) -> bool:
+    """Aplica roll-up al archivo de fase sin adquirir lock (uso interno bajo FileLock)."""
+    if not fase_path.is_file():
+        return False
+    expected_hash = sha256(fase_path)
+    texto_original = fase_path.read_text(encoding="utf-8")
+    texto_nuevo = parse_and_rollup_texto(texto_original)
+    if texto_nuevo != texto_original:
+        atomic_write_text(fase_path, texto_nuevo, encoding="utf-8", expected_sha256=expected_hash)
+        return True
+    return False
+
+
 def actualizar_rollup(fase_path: Path) -> bool:
     """Aplica roll-up al archivo de fase en disco si cambio algo. Devuelve True si cambio."""
     if not fase_path.is_file():
         return False
-    texto_original = fase_path.read_text(encoding="utf-8")
-    texto_nuevo = parse_and_rollup_texto(texto_original)
-    if texto_nuevo != texto_original:
-        fase_path.write_text(texto_nuevo, encoding="utf-8")
-        return True
-    return False
+    raiz = raiz_repo(fase_path.parent)
+    with FileLock(raiz, "board", timeout_s=15.0, owner="tablero", cmd="actualizar_rollup"):
+        return _actualizar_rollup_unlocked(fase_path)
 
 
 def entradas_de_las_fases(carpeta: Path) -> list:
@@ -337,18 +368,20 @@ def _reemplazar_bloque(texto: str, bloque: str) -> str:
 
 def escribir_indice(r: dict) -> bool:
     """Regenera roll-ups de las Fases y el bloque del indice en tareas.md. True si cambio algo."""
-    cambios_fases = False
-    if r["fases"].is_dir():
-        for f in sorted(r["fases"].glob("F*.md")):
-            if actualizar_rollup(f):
-                cambios_fases = True
+    with FileLock(r["raiz"], "board", timeout_s=15.0, owner="tablero", cmd="escribir_indice"):
+        cambios_fases = False
+        if r["fases"].is_dir():
+            for f in sorted(r["fases"].glob("F*.md")):
+                if _actualizar_rollup_unlocked(f):
+                    cambios_fases = True
 
-    actual = r["tablero"].read_text(encoding="utf-8")
-    nuevo = _reemplazar_bloque(actual, bloque_markdown(entradas_de_las_fases(r["fases"])))
-    if nuevo == actual:
-        return cambios_fases
-    r["tablero"].write_text(nuevo, encoding="utf-8")
-    return True
+        expected_hash = sha256(r["tablero"])
+        actual = r["tablero"].read_text(encoding="utf-8")
+        nuevo = _reemplazar_bloque(actual, bloque_markdown(entradas_de_las_fases(r["fases"])))
+        if nuevo == actual:
+            return cambios_fases
+        atomic_write_text(r["tablero"], nuevo, encoding="utf-8", expected_sha256=expected_hash)
+        return True
 
 
 def verificar_indice(r: dict) -> bool:
@@ -496,24 +529,34 @@ def sincronizar(worktree: Path, raiz: Path = None) -> tuple:
                         f"'{f.name}'. Los cambios fuera de esta Fase solo se permiten desde master/main."
                     )
 
-    aplicados, divergentes = [], []
-    for rel, hash_origen in registro["archivos"].items():
-        origen, destino = worktree / rel, raiz / rel
-        if not origen.exists():
-            continue
-        hash_actual = sha256(destino)
-        if hash_actual != hash_origen and hash_actual != sha256(origen):
-            divergentes.append(rel)
-            continue
-        destino.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(origen, destino)
-        if destino.name.endswith(".md") and "fases" in destino.parts:
-            actualizar_rollup(destino)
-        registro["archivos"][rel] = sha256(destino)
-        aplicados.append(rel)
+    with FileLock(raiz, "board", timeout_s=15.0, owner="tablero", cmd="sincronizar"):
+        aplicados, divergentes = [], []
+        for rel, hash_origen in registro["archivos"].items():
+            origen, destino = worktree / rel, raiz / rel
+            if not origen.exists():
+                continue
+            hash_actual = sha256(destino)
+            if hash_actual != hash_origen and hash_actual != sha256(origen):
+                divergentes.append(rel)
+                continue
+            destino.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write_text(
+                destino,
+                origen.read_text(encoding="utf-8"),
+                encoding="utf-8",
+                expected_sha256=hash_actual,
+            )
+            if destino.name.endswith(".md") and "fases" in destino.parts:
+                _actualizar_rollup_unlocked(destino)
+            registro["archivos"][rel] = sha256(destino)
+            aplicados.append(rel)
 
-    registro_path.write_text(json.dumps(registro, indent=2, ensure_ascii=False), encoding="utf-8")
-    return aplicados, divergentes
+        atomic_write_text(
+            registro_path,
+            json.dumps(registro, indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        return aplicados, divergentes
 
 
 def crear_worktree(r: dict, pedido: str) -> Path:
@@ -1001,90 +1044,92 @@ def agregar_nota_tarea(r: dict, tarea_id: str, mensaje: str, timestamp: str = No
     marca_tiempo = timestamp or datetime.now().strftime("%Y-%m-%d %H:%M")
     linea_nota = f"  - {marca_tiempo} — {mensaje.strip()}"
 
-    for archivo in sorted(r["fases"].glob("F*.md")):
-        texto_orig = archivo.read_text(encoding="utf-8")
-        lineas = texto_orig.splitlines()
-        en_indice_fase = False
-        en_bloque_codigo = False
-        tarea_idx = None
+    with FileLock(r["raiz"], "board", timeout_s=15.0, owner="tablero", cmd=f"nota {tarea_id}"):
+        for archivo in sorted(r["fases"].glob("F*.md")):
+            expected_hash = sha256(archivo)
+            texto_orig = archivo.read_text(encoding="utf-8")
+            lineas = texto_orig.splitlines()
+            en_indice_fase = False
+            en_bloque_codigo = False
+            tarea_idx = None
 
-        for i, linea in enumerate(lineas):
-            stripped = linea.strip()
-            if stripped == MARCA_FASE_INICIO:
-                en_indice_fase = True
-                continue
-            if stripped == MARCA_FASE_FIN:
-                en_indice_fase = False
-                continue
-            if en_indice_fase:
-                continue
-            if stripped.startswith("```"):
-                en_bloque_codigo = not en_bloque_codigo
-                continue
-            if en_bloque_codigo:
-                continue
-
-            mt = PATRON_TAREA.match(linea)
-            if mt and mt.group(3) == tarea_id:
-                tarea_idx = i
-                break
-
-        if tarea_idx is None:
-            continue
-
-        # Determinar el fin del bloque de la Tarea (antes de #### / ### / ## / --- / EOF)
-        end_idx = len(lineas)
-        en_bloque_codigo = False
-        for j in range(tarea_idx + 1, len(lineas)):
-            stripped = lineas[j].strip()
-            if stripped.startswith("```"):
-                en_bloque_codigo = not en_bloque_codigo
-                continue
-            if en_bloque_codigo:
-                continue
-            if (
-                PATRON_TAREA.match(lineas[j])
-                or PATRON_SUBFASE.match(lineas[j])
-                or PATRON_FASE.match(lineas[j])
-                or re.match(r"^#{1,4}\s+", lineas[j])
-                or stripped == "---"
-            ):
-                end_idx = j
-                break
-
-        notas_idx = None
-        en_bloque_codigo = False
-        for j in range(tarea_idx + 1, end_idx):
-            stripped = lineas[j].strip()
-            if stripped.startswith("```"):
-                en_bloque_codigo = not en_bloque_codigo
-                continue
-            if en_bloque_codigo:
-                continue
-            if PATRON_NOTAS_EJECUCION.match(lineas[j]):
-                notas_idx = j
-                break
-
-        if notas_idx is not None:
-            ultima_nota_idx = notas_idx
-            for k in range(notas_idx + 1, end_idx):
-                if lineas[k].strip() == "":
+            for i, linea in enumerate(lineas):
+                stripped = linea.strip()
+                if stripped == MARCA_FASE_INICIO:
+                    en_indice_fase = True
                     continue
-                if re.match(r"^\s{2,}[-*]\s+", lineas[k]):
-                    ultima_nota_idx = k
-                else:
-                    break
-            lineas.insert(ultima_nota_idx + 1, linea_nota)
-        else:
-            insert_idx = end_idx
-            while insert_idx > tarea_idx + 1 and lineas[insert_idx - 1].strip() == "":
-                insert_idx -= 1
-            lineas.insert(insert_idx, linea_nota)
-            lineas.insert(insert_idx, "- **Notas de ejecución:**")
+                if stripped == MARCA_FASE_FIN:
+                    en_indice_fase = False
+                    continue
+                if en_indice_fase:
+                    continue
+                if stripped.startswith("```"):
+                    en_bloque_codigo = not en_bloque_codigo
+                    continue
+                if en_bloque_codigo:
+                    continue
 
-        nuevo_texto = "\n".join(lineas).rstrip() + "\n"
-        archivo.write_text(nuevo_texto, encoding="utf-8")
-        return archivo
+                mt = PATRON_TAREA.match(linea)
+                if mt and mt.group(3) == tarea_id:
+                    tarea_idx = i
+                    break
+
+            if tarea_idx is None:
+                continue
+
+            # Determinar el fin del bloque de la Tarea (antes de #### / ### / ## / --- / EOF)
+            end_idx = len(lineas)
+            en_bloque_codigo = False
+            for j in range(tarea_idx + 1, len(lineas)):
+                stripped = lineas[j].strip()
+                if stripped.startswith("```"):
+                    en_bloque_codigo = not en_bloque_codigo
+                    continue
+                if en_bloque_codigo:
+                    continue
+                if (
+                    PATRON_TAREA.match(lineas[j])
+                    or PATRON_SUBFASE.match(lineas[j])
+                    or PATRON_FASE.match(lineas[j])
+                    or re.match(r"^#{1,4}\s+", lineas[j])
+                    or stripped == "---"
+                ):
+                    end_idx = j
+                    break
+
+            notas_idx = None
+            en_bloque_codigo = False
+            for j in range(tarea_idx + 1, end_idx):
+                stripped = lineas[j].strip()
+                if stripped.startswith("```"):
+                    en_bloque_codigo = not en_bloque_codigo
+                    continue
+                if en_bloque_codigo:
+                    continue
+                if PATRON_NOTAS_EJECUCION.match(lineas[j]):
+                    notas_idx = j
+                    break
+
+            if notas_idx is not None:
+                ultima_nota_idx = notas_idx
+                for k in range(notas_idx + 1, end_idx):
+                    if lineas[k].strip() == "":
+                        continue
+                    if re.match(r"^\s{2,}[-*]\s+", lineas[k]):
+                        ultima_nota_idx = k
+                    else:
+                        break
+                lineas.insert(ultima_nota_idx + 1, linea_nota)
+            else:
+                insert_idx = end_idx
+                while insert_idx > tarea_idx + 1 and lineas[insert_idx - 1].strip() == "":
+                    insert_idx -= 1
+                lineas.insert(insert_idx, linea_nota)
+                lineas.insert(insert_idx, "- **Notas de ejecución:**")
+
+            nuevo_texto = "\n".join(lineas).rstrip() + "\n"
+            atomic_write_text(archivo, nuevo_texto, encoding="utf-8", expected_sha256=expected_hash)
+            return archivo
 
     return None
 

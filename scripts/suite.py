@@ -30,6 +30,8 @@ SUBCOMMAND_SCRIPTS: dict[str, str] = {
     "hooks": "install_hooks.py",
     "validate": "validate_plugin.py",
     "sync": "sync_opencode.py",
+    "lock": "locks.py",
+    "mutate": "mutar.py",
 }
 
 
@@ -193,10 +195,19 @@ def collect_repo_status(root: Path = ROOT) -> dict[str, Any]:
     if scripts_dir.is_dir():
         scripts_count = len(list(scripts_dir.glob("*.py")))
 
+    duplicate_installations: list[dict[str, str]] = []
+    _ensure_scripts_in_path(root)
+    try:
+        from scaffold_project import detect_duplicate_installations
+        duplicate_installations = detect_duplicate_installations(root)
+    except Exception:
+        duplicate_installations = []
+
     return {
         "version": version,
         "mode": mode,
         "scripts_count": scripts_count,
+        "duplicate_installations": duplicate_installations,
         "architecture_html": {
             "exists": arch_exists,
             "synced": arch_synced,
@@ -359,6 +370,8 @@ def build_parser() -> argparse.ArgumentParser:
   hooks        Instalación y validación de git hooks deterministas (install_hooks.py)
   validate     Validación exhaustiva de manifiestos y presupuesto (validate_plugin.py)
   sync         Sincronización de skills hacia .opencode (sync_opencode.py)
+  lock         Ejecución serializada con lock cooperativo (locks.py)
+  mutate       Prueba de mutación puntual con restauración segura (mutar.py)
   html         Compilación y verificación de visores HTML (render_arch/render_db)
   status       Resumen ejecutivo determinista de salud del repositorio
 """,

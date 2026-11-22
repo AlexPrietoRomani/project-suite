@@ -57,9 +57,21 @@ import argparse
 import datetime
 import json
 from pathlib import Path
+import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from typing import Any
+
+CURRENT_DIR = Path(__file__).resolve().parent
+if str(CURRENT_DIR) not in sys.path:
+    sys.path.insert(0, str(CURRENT_DIR))
+
+try:
+    from scripts.locks import FileLock, LockBusyError  # type: ignore[import-not-found]
+except ImportError:
+    from locks import FileLock, LockBusyError  # type: ignore[no-redef]
 
 # Subdirectorios estándar que contienen código fuente de Python a auditar
 PYTHON_SOURCE_DIRECTORIES: tuple[str, ...] = ("scripts", "src", "tests")
@@ -220,29 +232,38 @@ def check_board_sync(root: Path, track: str | None = None) -> dict[str, Any]:
     return {"status": "FAIL", "message": msg}
 
 
-def run_project_tests(root: Path, test_cmd: str | None = None) -> dict[str, Any]:
+def run_project_tests(
+    root: Path,
+    test_cmd: str | None = None,
+    lock_timeout: float = 120.0,
+    no_wait: bool = False,
+) -> dict[str, Any]:
     """
-    Ejecuta la suite de pruebas automatizadas del proyecto o un comando explícito.
+    Ejecuta la suite de pruebas automatizadas del proyecto o un comando explícito bajo lock.
 
     Si se proporciona `test_cmd`, lo ejecuta directamente. De lo contrario, detecta si
     existen archivos test_*.py bajo tests/ y corre el descubrimiento estándar de unittest.
-
-    Args:
-        root (Path): Ruta raíz del repositorio o proyecto a analizar.
-        test_cmd (str | None, opcional): Comando personalizado para ejecutar pruebas.
-
-    Returns:
-        dict[str, Any]: Diccionario con estado ('PASS', 'FAIL' o 'SKIP'), comando ejecutado,
-        código de salida y resumen del output de las pruebas.
+    Serializa la ejecución concurrente con `FileLock(root, "test-runner")`.
     """
+    effective_timeout = 0.0 if no_wait else float(lock_timeout)
+
     if test_cmd:
-        res = subprocess.run(
-            test_cmd,
-            shell=True,
-            cwd=str(root),
-            capture_output=True,
-            text=True,
-        )
+        try:
+            with FileLock(root, "test-runner", timeout_s=effective_timeout, owner="verificar_dod", cmd=test_cmd):
+                res = subprocess.run(
+                    test_cmd,
+                    shell=True,
+                    cwd=str(root),
+                    capture_output=True,
+                    text=True,
+                )
+        except LockBusyError as exc:
+            return {
+                "status": "FAIL",
+                "command": test_cmd,
+                "returncode": 2,
+                "output_summary": str(exc),
+            }
         combined_output = (res.stdout + "\n" + res.stderr).strip()
         summary = combined_output[-500:].strip() if len(combined_output) > 500 else combined_output
         status = "PASS" if res.returncode == 0 else "FAIL"
@@ -264,21 +285,201 @@ def run_project_tests(root: Path, test_cmd: str | None = None) -> dict[str, Any]
         }
 
     cmd = [sys.executable, "-m", "unittest", "discover", "-s", "tests"]
-    res = subprocess.run(
-        cmd,
-        cwd=str(root),
-        capture_output=True,
-        text=True,
-    )
+    command_str = f"{sys.executable} -m unittest discover -s tests"
+    try:
+        with FileLock(root, "test-runner", timeout_s=effective_timeout, owner="verificar_dod", cmd=command_str):
+            res = subprocess.run(
+                cmd,
+                cwd=str(root),
+                capture_output=True,
+                text=True,
+            )
+    except LockBusyError as exc:
+        return {
+            "status": "FAIL",
+            "command": command_str,
+            "returncode": 2,
+            "output_summary": str(exc),
+        }
     combined_output = (res.stdout + "\n" + res.stderr).strip()
     summary = combined_output[-500:].strip() if len(combined_output) > 500 else combined_output
     status = "PASS" if res.returncode == 0 else "FAIL"
-    command_str = f"{sys.executable} -m unittest discover -s tests"
     return {
         "status": status,
         "command": command_str,
         "returncode": res.returncode,
         "output_summary": summary,
+    }
+
+
+def _inject_no_randomly_for_pytest(test_cmd: str) -> str:
+    """Inyecta `-p no:randomly` cuando el comando invoca pytest sin esa bandera."""
+    if re.search(r"\bpytest\b", test_cmd) and "-p no:randomly" not in test_cmd:
+        return re.sub(r"\bpytest\b", "pytest -p no:randomly", test_cmd, count=1)
+    return test_cmd
+
+
+def parse_test_outcomes(output: str) -> dict[str, str]:
+    """Parsea resultados individuales de pytest -v y unittest -v en {test_id: PASS|FAIL|SKIP}."""
+    outcomes: dict[str, str] = {}
+    pending_unittest_id: str | None = None
+
+    pytest_verbose_re = re.compile(r"^(\S+::\S+)\s+(PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS)\b")
+    pytest_summary_re = re.compile(r"^(FAILED|ERROR)\s+(\S+::\S+)")
+    unittest_single_re = re.compile(
+        r"^([^\s(]+ \([^)]+\))\s+\.\.\.\s+(ok|FAIL|ERROR|skipped.*|expected failure|unexpected success)\s*$"
+    )
+    unittest_header_re = re.compile(r"^([^\s(]+ \([^)]+\))\s*$")
+    unittest_tail_re = re.compile(
+        r"\.\.\.\s+(ok|FAIL|ERROR|skipped.*|expected failure|unexpected success)\s*$"
+    )
+    unittest_summary_re = re.compile(r"^(FAIL|ERROR):\s+([^\s(]+ \([^)]+\))\s*$")
+
+    def map_pytest(tok: str) -> str:
+        if tok in ("PASSED", "XFAIL"):
+            return "PASS"
+        if tok == "SKIPPED":
+            return "SKIP"
+        return "FAIL"
+
+    def map_unittest(tok: str) -> str:
+        if tok == "ok" or tok == "expected failure":
+            return "PASS"
+        if tok.startswith("skipped"):
+            return "SKIP"
+        return "FAIL"
+
+    for raw_line in output.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+
+        m_py_v = pytest_verbose_re.match(line)
+        if m_py_v:
+            outcomes[m_py_v.group(1)] = map_pytest(m_py_v.group(2))
+            pending_unittest_id = None
+            continue
+
+        m_py_s = pytest_summary_re.match(line)
+        if m_py_s:
+            outcomes.setdefault(m_py_s.group(2), "FAIL")
+            pending_unittest_id = None
+            continue
+
+        m_ut_single = unittest_single_re.match(line)
+        if m_ut_single:
+            outcomes[m_ut_single.group(1)] = map_unittest(m_ut_single.group(2))
+            pending_unittest_id = None
+            continue
+
+        if pending_unittest_id is not None:
+            m_tail = unittest_tail_re.search(line)
+            if m_tail:
+                outcomes[pending_unittest_id] = map_unittest(m_tail.group(1))
+                pending_unittest_id = None
+                continue
+            pending_unittest_id = None
+
+        m_ut_hdr = unittest_header_re.match(line)
+        if m_ut_hdr:
+            pending_unittest_id = m_ut_hdr.group(1)
+            continue
+
+        m_ut_sum = unittest_summary_re.match(line)
+        if m_ut_sum:
+            outcomes.setdefault(m_ut_sum.group(2), "FAIL")
+
+    return outcomes
+
+
+def attribute_red_tests(root: Path, base_ref: str, test_cmd: str) -> dict[str, Any]:
+    """Compara tests en HEAD vs un git worktree temporal en `base_ref` y los clasifica."""
+    resolved_root = Path(root).resolve()
+    effective_cmd = _inject_no_randomly_for_pytest(test_cmd)
+
+    head_proc = subprocess.run(
+        effective_cmd,
+        shell=True,
+        cwd=str(resolved_root),
+        capture_output=True,
+        text=True,
+    )
+    head_output = (head_proc.stdout + "\n" + head_proc.stderr).strip()
+    head_outcomes = parse_test_outcomes(head_output)
+
+    wt_dir = Path(tempfile.mkdtemp(prefix="ps-wt-attr-"))
+    base_outcomes: dict[str, str] = {}
+    base_rc = 0
+    try:
+        subprocess.run(
+            ["git", "worktree", "add", "--detach", str(wt_dir), base_ref],
+            cwd=str(resolved_root),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        base_proc = subprocess.run(
+            effective_cmd,
+            shell=True,
+            cwd=str(wt_dir),
+            capture_output=True,
+            text=True,
+        )
+        base_rc = base_proc.returncode
+        base_output = (base_proc.stdout + "\n" + base_proc.stderr).strip()
+        base_outcomes = parse_test_outcomes(base_output)
+    finally:
+        subprocess.run(
+            ["git", "worktree", "remove", "--force", str(wt_dir)],
+            cwd=str(resolved_root),
+            capture_output=True,
+            text=True,
+        )
+        shutil.rmtree(wt_dir, ignore_errors=True)
+        subprocess.run(
+            ["git", "worktree", "prune"],
+            cwd=str(resolved_root),
+            capture_output=True,
+            text=True,
+        )
+
+    rojo_nuevo: list[str] = []
+    rojo_preexistente: list[str] = []
+    verde: list[str] = []
+    no_corrio: list[str] = []
+
+    all_ids = sorted(set(head_outcomes.keys()) | set(base_outcomes.keys()))
+    for tid in all_ids:
+        head_st = head_outcomes.get(tid)
+        base_st = base_outcomes.get(tid)
+        if head_st == "FAIL":
+            if base_st == "FAIL":
+                rojo_preexistente.append(tid)
+            else:
+                rojo_nuevo.append(tid)
+        elif head_st == "PASS":
+            verde.append(tid)
+        else:
+            # SKIP o ausente en HEAD habiendo corrido en base
+            no_corrio.append(tid)
+
+    # Respaldo ante error de coleccion/sintaxis donde no se parsearon tests individuales
+    if not all_ids and head_proc.returncode != 0:
+        if base_rc != 0:
+            rojo_preexistente.append("<suite>")
+        else:
+            rojo_nuevo.append("<suite>")
+
+    return {
+        "status": "FAIL" if rojo_nuevo else "PASS",
+        "base_ref": base_ref,
+        "test_cmd": effective_cmd,
+        "head_returncode": head_proc.returncode,
+        "base_returncode": base_rc,
+        "rojo_nuevo": rojo_nuevo,
+        "rojo_preexistente": rojo_preexistente,
+        "verde": verde,
+        "no_corrio": no_corrio,
     }
 
 
@@ -457,6 +658,8 @@ def run_dod_verification(
     write_receipt: bool = True,
     agent_name: str = DEFAULT_AGENT_NAME,
     tdd: bool = False,
+    lock_timeout: float = 120.0,
+    no_wait: bool = False,
 ) -> dict[str, Any]:
     """
     Orquesta todos los chequeos de calidad DoD y emite el dict consolidado de veredicto.
@@ -472,6 +675,8 @@ def run_dod_verification(
         write_receipt (bool, opcional): Indica si debe escribirse el recibo JSONL. Por defecto True.
         agent_name (str, opcional): Nombre del agente auditor. Por defecto 'deterministic-cli'.
         tdd (bool, opcional): Si es True, exige evidencia RED previa en .project-suite/tdd-state.json.
+        lock_timeout (float, opcional): Segundos de espera del lock test-runner. Por defecto 120.0.
+        no_wait (bool, opcional): Si es True, falla inmediatamente si el lock test-runner está ocupado.
 
     Returns:
         dict[str, Any]: Diccionario con tarea_id, overall_status, desglose de ítems y receipt_path.
@@ -484,7 +689,12 @@ def run_dod_verification(
             "output_summary": "Pruebas omitidas por bandera --skip-tests",
         }
     else:
-        tests_res = run_project_tests(root, test_cmd=test_cmd)
+        tests_res = run_project_tests(
+            root,
+            test_cmd=test_cmd,
+            lock_timeout=lock_timeout,
+            no_wait=no_wait,
+        )
 
     lint_res = check_python_syntax_clean(root)
     docs_res = check_docs_sync(root)
@@ -575,6 +785,27 @@ def build_cli_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Activa el check tdd_red_evidence exigiendo evidencia RED previa para --tarea.",
     )
+    parser.add_argument(
+        "--lock-timeout",
+        type=float,
+        default=120.0,
+        help="Segundos maximos de espera para el lock test-runner (default: 120.0).",
+    )
+    parser.add_argument(
+        "--no-wait",
+        action="store_true",
+        help="Falla inmediatamente si el lock test-runner esta ocupado.",
+    )
+    parser.add_argument(
+        "--atribuir-rojos",
+        action="store_true",
+        help="Compara tests fallidos en HEAD contra --base mediante un worktree temporal.",
+    )
+    parser.add_argument(
+        "--base",
+        default="HEAD~1",
+        help="Referencia base de git para --atribuir-rojos (default: HEAD~1).",
+    )
     return parser
 
 
@@ -595,6 +826,33 @@ def main(argv: list[str] | None = None) -> int:
     if not root_path.exists():
         print(f"ERROR: La ruta raíz especificada no existe: {root_path}", file=sys.stderr)
         return 1
+
+    if args.atribuir_rojos:
+        if not args.test_cmd:
+            err_msg = "ERROR: --atribuir-rojos requiere especificar --test-cmd \"<comando>\"."
+            if args.json:
+                print(json.dumps({"status": "FAIL", "message": err_msg}, indent=2, ensure_ascii=False))
+            else:
+                print(err_msg, file=sys.stderr)
+            return 1
+        try:
+            attr_res = attribute_red_tests(root=root_path, base_ref=args.base, test_cmd=args.test_cmd)
+        except Exception as exc:
+            err_msg = f"ERROR ejecutando atribucion de rojos contra {args.base}: {exc}"
+            if args.json:
+                print(json.dumps({"status": "FAIL", "message": err_msg}, indent=2, ensure_ascii=False))
+            else:
+                print(err_msg, file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps(attr_res, indent=2, ensure_ascii=False))
+        else:
+            print(f"Atribucion de rojos (base={attr_res['base_ref']}):")
+            print(f"  - rojo_nuevo ({len(attr_res['rojo_nuevo'])}): {', '.join(attr_res['rojo_nuevo']) or 'ninguno'}")
+            print(f"  - rojo_preexistente ({len(attr_res['rojo_preexistente'])}): {', '.join(attr_res['rojo_preexistente']) or 'ninguno'}")
+            print(f"  - verde ({len(attr_res['verde'])})")
+            print(f"  - no_corrio ({len(attr_res['no_corrio'])})")
+        return 1 if attr_res["rojo_nuevo"] else 0
 
     if args.record_red:
         if not args.test_cmd:
@@ -625,6 +883,8 @@ def main(argv: list[str] | None = None) -> int:
         test_cmd=args.test_cmd,
         write_receipt=not args.no_receipt,
         tdd=args.tdd,
+        lock_timeout=args.lock_timeout,
+        no_wait=args.no_wait,
     )
 
     if args.json:
