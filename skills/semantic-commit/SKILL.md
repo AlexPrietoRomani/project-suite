@@ -31,17 +31,36 @@ Antes de realizar cualquier acción destructiva o de escritura, debes seguir est
 
 Sigue estrictamente la convención de "Conventional Commits". 
 
-**Estructura y Sintaxis Bash:**
-Para evitar errores de consola con saltos de línea, DEBES usar múltiples flags `-m` en la terminal. El primer `-m` es el título, el segundo `-m` es el cuerpo:
-`git commit -m "<tipo>(<alcance opcional>): <descripción breve en español>" -m "<descripción detallada en español explicando qué se realizó y por qué>"`
+**Estructura y Sintaxis Segura (anti-expansión en shell):**
+**⚠️ Riesgo crítico en Windows/bash:** NUNCA uses backticks (`` `...` ``) ni `$(...)` dentro de `-m "..."` con comillas dobles: la shell los evalúa y ejecuta como sustitución de comandos antes de pasarlos a `git`.
+Para evitar expansiones accidentales y problemas con saltos de línea, usa **obligatoriamente** como método seguro por defecto:
+- **En bash/zsh:** heredoc con delimitador entre comillas simples **`git commit -F - <<'EOF'`** (las comillas simples en `'EOF'` desactivan toda expansión de `` ` `` y `$()`).
+- **En Windows PowerShell (o multiplataforma):** escribe el mensaje en un archivo temporal UTF-8 y ejecuta **`git commit -F <tmp>`**, borrando `<tmp>` inmediatamente después.
 
 **Reglas de Idioma y Detalle:**
 1.  **Idioma:** El `<tipo>` siempre debe ir en **inglés** (`feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`). El resto del mensaje DEBE estar en **español**.
-2.  **Detalle Obligatorio:** El segundo `-m` (el cuerpo) nunca debe estar vacío. Explica qué modificaste, dónde y el motivo de la decisión técnica.
+2.  **Detalle Obligatorio:** El cuerpo (a partir de la línea 3, tras una línea en blanco) nunca debe estar vacío. Explica qué modificaste, dónde y el motivo de la decisión técnica.
 
-**Ejemplo de Comando Exacto:**
+**Ejemplo de Comando Seguro (bash/zsh):**
 ```bash
-git commit -m "fix(metrics): corrige almacenamiento de métricas en MLflow" -m "Se consolidó la estructura de bloque de MLflow en b2_1_evaluator_models.py. Antes las métricas de accuracy por clase no se guardaban debido a llamadas múltiples al start_run. Todo se unificó en una misma sesión."
+git commit -F - <<'EOF'
+fix(metrics): corrige almacenamiento de métricas en MLflow
+
+Se consolidó la estructura de bloque de MLflow en b2_1_evaluator_models.py.
+Antes las métricas de accuracy por clase no se guardaban debido a llamadas
+múltiples al start_run. Todo se unificó en una misma sesión.
+EOF
+```
+
+**Ejemplo de Comando Seguro (Windows PowerShell con archivo temporal UTF-8):**
+```powershell
+@'
+fix(metrics): corrige almacenamiento de métricas en MLflow
+
+Se consolidó la estructura de bloque de MLflow en b2_1_evaluator_models.py.
+'@ | Set-Content -Encoding utf8 .git\COMMIT_MSG_TMP
+git commit -F .git\COMMIT_MSG_TMP
+Remove-Item .git\COMMIT_MSG_TMP
 ```
 
 # 2.1 Autoría y coautoría (por defecto: COAUTORÍA LLM ACTIVADA PARA EL MODELO ACTIVO)
@@ -66,5 +85,5 @@ Debes ejecutar el trabajo siguiendo estrictamente este orden:
     * Si hay ambigüedad o dudas, **detente y pregunta** al usuario.
 3.  **Ejecución por Grupo:** Por cada grupo lógico aprobado:
     * Ejecuta `git add <archivo1> <archivo2>...` (No uses `git add .` a menos que todo el repositorio pertenezca al mismo grupo semántico).
-    * Ejecuta el `git commit -m "..." -m "..."`.
+    * Ejecuta `git commit -F - <<'EOF'` (en bash/zsh) o `git commit -F <tmp>` con archivo temporal UTF-8 (en PowerShell, borrándolo después); evita `-m "..."` cuando el mensaje pueda contener backticks o `$()`.
 4.  **Resumen Final:** Entrega un listado conciso (`git log --oneline -n <cantidad>`) de los commits recién creados y recuerda amablemente al usuario ejecutar `git push` cuando esté listo.

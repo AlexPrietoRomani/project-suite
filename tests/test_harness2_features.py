@@ -442,7 +442,7 @@ class TestFase11Features(unittest.TestCase):
         self.assertIn("auditoria-en-frio.md", review_text)
 
     def test_codex_manifests_exist_and_version_synced(self) -> None:
-        """Verifica que los manifiestos de Codex existan y estén sincronizados en la versión 1.9.1."""
+        """Verifica que los manifiestos de Codex existan y estén sincronizados en la versión 1.9.2."""
         claude_path = ROOT / ".claude-plugin" / "plugin.json"
         codex_path = ROOT / ".codex-plugin" / "plugin.json"
         market_path = ROOT / ".agents" / "plugins" / "marketplace.json"
@@ -455,15 +455,15 @@ class TestFase11Features(unittest.TestCase):
         codex_data = json.loads(codex_path.read_text(encoding="utf-8"))
         market_data = json.loads(market_path.read_text(encoding="utf-8"))
 
-        self.assertEqual(claude_data.get("version"), "1.9.1")
-        self.assertEqual(codex_data.get("version"), "1.9.1")
+        self.assertEqual(claude_data.get("version"), "1.9.2")
+        self.assertEqual(codex_data.get("version"), "1.9.2")
         self.assertEqual(codex_data.get("version"), claude_data.get("version"))
         self.assertEqual(codex_data.get("skills"), "./skills/")
         self.assertEqual(codex_data.get("commands"), "./commands/")
 
         ps_plugins = [p for p in market_data.get("plugins", []) if p.get("name") == "project-suite"]
         self.assertEqual(len(ps_plugins), 1, "Debe existir project-suite en marketplace.json")
-        self.assertEqual(ps_plugins[0].get("version"), "1.9.1")
+        self.assertEqual(ps_plugins[0].get("version"), "1.9.2")
 
     def test_validate_plugin_detects_duplicate_opencode_plugin(self) -> None:
         """Verifica que validate_plugin() detecte error si opencode.json declara redundante project-suite.mjs."""
@@ -622,6 +622,44 @@ class TestFase14HigieneTokensYMcpV2(unittest.TestCase):
         for rel in SURFACE_SPEC["always_on_files"]:
             n = len((ROOT / rel).read_text(encoding="utf-8"))
             self.assertLess(n, SURFACE_SPEC["max_file_chars"], f"{rel} excede 6000 chars: {n}")
+
+
+class TestFase15HardeningOperativo(unittest.TestCase):
+    """Pruebas estructurales para el hardening operativo de Fase 15 (v1.9.2)."""
+
+    def test_semantic_commit_uses_safe_file_or_heredoc(self) -> None:
+        """Verifica que semantic-commit/SKILL.md exija -F / <<'EOF' y advierta sobre backticks."""
+        sc = (ROOT / "skills" / "semantic-commit" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("git commit -F - <<'EOF'", sc)
+        self.assertIn("git commit -F <tmp>", sc)
+        self.assertIn("backticks", sc)
+
+    def test_pull_request_safe_merge_and_stacked_prs_guard(self) -> None:
+        """Verifica que pull-request/SKILL.md no use --delete-branch por defecto y exija MERGED + gh pr list --base."""
+        pr = (ROOT / "skills" / "pull-request" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertNotIn("--merge --delete-branch", pr)
+        self.assertIn("gh pr merge <url-o-numero> --merge", pr)
+        self.assertIn("MERGED", pr)
+        self.assertIn("gh pr list --base", pr)
+        self.assertIn("protectedBranches", pr)
+
+    def test_plantilla_entrega_exists_and_linked_in_construir(self) -> None:
+        """Verifica que plantilla-entrega.md exista con 'Qué NO se verificó' y esté enlazada desde construir."""
+        tpl = ROOT / "skills" / "construir" / "references" / "plantilla-entrega.md"
+        self.assertTrue(tpl.exists(), f"Falta {tpl}")
+        tpl_text = tpl.read_text(encoding="utf-8")
+        self.assertIn("Qué NO se verificó", tpl_text)
+        self.assertIn("Listo para revisión", tpl_text)
+
+        construir = (ROOT / "skills" / "construir" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("plantilla-entrega.md", construir)
+
+    def test_init_mentions_duplicate_installations_and_config_json(self) -> None:
+        """Verifica que commands/init.md documente instalaciones duplicadas y .project-suite/config.json."""
+        init_md = (ROOT / "commands" / "init.md").read_text(encoding="utf-8")
+        self.assertIn("instalaciones duplicadas", init_md.lower())
+        self.assertIn(".project-suite/config.json", init_md)
+        self.assertIn("protectedBranches", init_md)
 
 
 if __name__ == "__main__":

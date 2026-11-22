@@ -24,8 +24,9 @@ Contexto opcional del usuario (título sugerido, alcance, notas): `$ARGUMENTS`
 Antes de redactar nada, mira el estado real. Esto determina a qué paso saltas.
 
 1. Rama y base:
-   - `git rev-parse --abbrev-ref HEAD` — rama actual (no debe ser main/master).
-   - Detecta la base: `git symbolic-ref refs/remotes/origin/HEAD` o `git branch -r`. Si existe `origin/main` úsala; si no, `master`. En adelante `<base>` = la detectada.
+   - `git rev-parse --abbrev-ref HEAD` — rama actual (no debe ser ninguna rama protegida).
+   - Lee `baseBranch` y `protectedBranches` desde `.project-suite/config.json` si existe (fallback: `git symbolic-ref refs/remotes/origin/HEAD` → `main` o `master`; `protectedBranches` por defecto: `main`, `master`, `integracion`, `develop`). En adelante `<base>` = la rama base resuelta.
+   - Comprueba también si existen PRs apilados sobre la rama actual: `gh pr list --base <rama> --state open`.
 2. `git status -sb` — ¿hay cambios sin commitear? ¿la rama está `ahead`/`behind`?
 3. `git log --oneline <base>..HEAD` — commits que entran al PR.
 4. `git diff --stat <base>...HEAD` — archivos y magnitud.
@@ -82,11 +83,22 @@ Comprueba: `gh auth status` (o `gh --version`).
    | **Rebase (`--rebase`)** | Reaplica los commits **sin** merge commit (línea recta) | Historial lineal conservando cada commit; evítalo si otros ya basaron trabajo en la rama. |
 
    Nota para el usuario: vía `gh pr merge` los tres ocurren del lado del servidor, sin riesgo de `--force` en local.
-4. **Mergear con el método elegido** (o `--merge` por defecto; recomienda borrar la rama remota ya integrada):
-   ```bash
-   gh pr merge <url-o-numero> --merge --delete-branch   # cambia a --squash / --rebase si el usuario lo eligió
-   ```
-   Reporta resultado: mergeado a `<base>` y rama borrada.
+4. **Mergear con el método elegido** (o `--merge` por defecto; **NUNCA** incluyas `--delete-branch` en el comando de merge):
+   - Antes de mergear o pensar en borrar la rama, comprueba si hay PRs apilados encima:
+     ```bash
+     gh pr list --base <rama> --state open
+     ```
+     Si devuelve algún PR abierto, **advierte al usuario y NO borres la rama** (dejarla viva evita cerrar o romper los PRs apilados).
+   - Ejecuta el merge sin borrar la rama:
+     ```bash
+     gh pr merge <url-o-numero> --merge   # cambia a --squash / --rebase si el usuario lo eligió
+     ```
+   - **Borrado seguro de la rama remota (opcional y posterior):** solo después de confirmar las **cuatro** condiciones siguientes puedes ofrecer y ejecutar `git push origin --delete <rama>`:
+     1. `gh pr view <url-o-numero> --json state --jq .state` devuelve exactamente `MERGED`.
+     2. `<rama>` NO pertenece a `protectedBranches` (`main`, `master`, `integracion`, `develop` o las definidas en `.project-suite/config.json`).
+     3. `gh pr list --base <rama> --state open` sigue vacío (sin PRs apilados).
+     4. Confirmación explícita del usuario.
+   Reporta resultado: mergeado a `<base>` (y si la rama se conservó o se borró tras las validaciones).
 
 ## Ruta B — sin `gh` (o no autenticado): entregar link + cuerpo
 Deriva `owner/repo` de la URL del remoto (`git@github.com:OWNER/REPO.git` o `https://github.com/OWNER/REPO.git`) y arma el link de comparación:

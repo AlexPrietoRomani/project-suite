@@ -1,4 +1,4 @@
-<!-- source-sha256: e950ab03a0e779cd392a4c2f8cd2e81a63a37cb7260423bde6e544f1f442c999 -->
+<!-- source-sha256: 7858d144171706ae062730f384cbba4e83fa3265f0ffca3024a1cb11e3f49acb -->
 <!DOCTYPE html>
 <html lang="es" data-theme="dark">
 <head>
@@ -1048,12 +1048,12 @@
   <script id="arch-data" type="application/json">
 {
   "meta": {
-    "title": "Arquitectura — project-suite (v1.9.1)",
+    "title": "Arquitectura — project-suite (v1.9.2)",
     "subtitle": "Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).",
     "flows_count": 8,
     "components_count": 70,
     "invariants_count": 23,
-    "adrs_count": 18
+    "adrs_count": 19
   },
   "views": [
     {
@@ -1150,7 +1150,7 @@
         },
         {
           "id": "Sistema",
-          "label": "🖥️ project-suite v1.9.1",
+          "label": "🖥️ project-suite v1.9.2",
           "color": "#4dabf7",
           "parent_id": null,
           "children": [
@@ -3473,7 +3473,7 @@
       "name": "ADRs",
       "description": "Registro de Decisiones Arquitectónicas tomadas y descartadas",
       "diagram_type": "adrs_table",
-      "badge": "18",
+      "badge": "19",
       "components": [],
       "boundaries": [],
       "connections": []
@@ -3656,6 +3656,11 @@
       "decision": "Política MCP v2 (CLI/Script primero + `\"x-project-suite\": {\"startup\": \"off\"}` bajo demanda) y compactación de descripciones `always-on` (<= 200 chars/skill, `< 5000` chars totales)",
       "alternative": "Activar servidores MCP pesados (`enabled: true`) en cada sesión y mantener descripciones frontmatter extensas con referencias incrustadas",
       "rationale": "Reduce drásticamente el overhead de tokens `always-on` en el catálogo de skills, evita procesos/tools MCP ociosos mediante carga perezosa / Tool Search y prioriza CLIs deterministas (`npx playwright test`, `scripts/suite.py`)"
+    },
+    {
+      "decision": "Hardening operativo v1.9.2 (candados multi-sesión `locks.py`, atribución de rojos `--atribuir-rojos`, mutaciones `mutar.py`, `.project-suite/config.json`, commits `git commit -F` y PRs sin `--delete-branch` ni ruptura de apilados)",
+      "alternative": "Ejecución concurrente sin lock, commits `-m \"...\"` vulnerables a backticks en shell y `--delete-branch` automático",
+      "rationale": "Evita colisiones de `pytest` entre sesiones, protege ramas protegidas y PRs apilados (`gh pr list --base` + `MERGED`), elimina expansiones de shell en commits y estandariza handoffs N2→N1 con `plantilla-entrega.md`"
     }
   ],
   "search_index": [
@@ -4713,6 +4718,13 @@
       "id": "adr-Política MCP v2 (CLI/Script pr",
       "title": "Política MCP v2 (CLI/Script primero + `\"x-project-suite\": {\"startup\": \"off\"}` bajo demanda) y compactación de descripciones `always-on` (<= 200 chars/skill, `< 5000` chars totales)",
       "subtitle": "Reduce drásticamente el overhead de tokens `always-on` en el catálogo de skills, evita procesos/tools MCP ociosos mediante carga perezosa / Tool Search y prioriza CLIs deterministas (`npx playwright test`, `scripts/suite.py`)",
+      "category": "adr",
+      "targetViewId": "adrs"
+    },
+    {
+      "id": "adr-Hardening operativo v1.9.2 (ca",
+      "title": "Hardening operativo v1.9.2 (candados multi-sesión `locks.py`, atribución de rojos `--atribuir-rojos`, mutaciones `mutar.py`, `.project-suite/config.json`, commits `git commit -F` y PRs sin `--delete-branch` ni ruptura de apilados)",
+      "subtitle": "Evita colisiones de `pytest` entre sesiones, protege ramas protegidas y PRs apilados (`gh pr list --base` + `MERGED`), elimina expansiones de shell en commits y estandariza handoffs N2→N1 con `plantilla-entrega.md`",
       "category": "adr",
       "targetViewId": "adrs"
     }
