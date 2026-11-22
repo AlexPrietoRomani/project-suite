@@ -67,6 +67,9 @@ PYTHON_SOURCE_DIRECTORIES: tuple[str, ...] = ("scripts", "src", "tests")
 # Nombre predeterminado del agente de auditoría determinista
 DEFAULT_AGENT_NAME: str = "deterministic-cli"
 
+# Ruta relativa del estado TDD RED persistido por tarea
+TDD_STATE_REL_PATH: Path = Path(".project-suite") / "tdd-state.json"
+
 
 def check_python_syntax_clean(root: Path) -> dict[str, Any]:
     """
@@ -279,6 +282,122 @@ def run_project_tests(root: Path, test_cmd: str | None = None) -> dict[str, Any]
     }
 
 
+def record_red_evidence(root: Path, tarea_id: str, test_cmd: str) -> dict[str, Any]:
+    """
+    Ejecuta el comando de prueba para registrar evidencia RED previa (test fallando).
+
+    Exige que el comando retorne un código de salida distinto de cero; si retorna 0,
+    no persiste evidencia y reporta FAIL explicando que el test ya pasa.
+
+    Args:
+        root (Path): Ruta raíz del proyecto.
+        tarea_id (str): Identificador de la Tarea (ej. T12.2.1).
+        test_cmd (str): Comando de prueba a ejecutar.
+
+    Returns:
+        dict[str, Any]: Diccionario con el resultado del registro RED.
+    """
+    test_result = run_project_tests(root, test_cmd=test_cmd)
+    if test_result["returncode"] == 0:
+        return {
+            "status": "FAIL",
+            "recorded": False,
+            "tarea_id": tarea_id,
+            "test_cmd": test_cmd,
+            "exit_code": 0,
+            "summary": test_result["output_summary"],
+            "message": (
+                f"El comando de prueba para {tarea_id} retornó exit code 0: "
+                "el test ya pasa y no constituye evidencia RED."
+            ),
+        }
+
+    state_path = root / TDD_STATE_REL_PATH
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+
+    state_data: dict[str, Any] = {"tasks": {}}
+    if state_path.is_file():
+        try:
+            loaded = json.loads(state_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                state_data = loaded
+        except Exception:
+            state_data = {"tasks": {}}
+
+    if not isinstance(state_data.get("tasks"), dict):
+        state_data["tasks"] = {}
+
+    record = {
+        "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "test_cmd": test_cmd,
+        "exit_code": test_result["returncode"],
+        "summary": test_result["output_summary"],
+    }
+    state_data["tasks"][tarea_id] = record
+    state_path.write_text(json.dumps(state_data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    return {
+        "status": "PASS",
+        "recorded": True,
+        "tarea_id": tarea_id,
+        "state_path": str(state_path),
+        **record,
+        "message": f"Evidencia RED registrada para {tarea_id} (exit_code={test_result['returncode']}).",
+    }
+
+
+def check_tdd_red_evidence(root: Path, tarea_id: str) -> dict[str, Any]:
+    """
+    Valida que exista un registro RED previo para `tarea_id` en .project-suite/tdd-state.json.
+
+    Args:
+        root (Path): Ruta raíz del proyecto.
+        tarea_id (str): Identificador de la Tarea evaluada.
+
+    Returns:
+        dict[str, Any]: Diccionario con estado ('PASS' o 'FAIL') y mensaje descriptivo.
+    """
+    state_path = root / TDD_STATE_REL_PATH
+    if not state_path.is_file():
+        return {
+            "status": "FAIL",
+            "message": (
+                f"No existe {TDD_STATE_REL_PATH.as_posix()}; "
+                f"registra evidencia RED con --record-red --tarea {tarea_id} --test-cmd \"...\"."
+            ),
+        }
+
+    try:
+        state_data = json.loads(state_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        return {
+            "status": "FAIL",
+            "message": f"Archivo {TDD_STATE_REL_PATH.as_posix()} inválido: {exc}",
+        }
+
+    tasks = state_data.get("tasks") if isinstance(state_data, dict) else None
+    entry = tasks.get(tarea_id) if isinstance(tasks, dict) else None
+    if not isinstance(entry, dict):
+        return {
+            "status": "FAIL",
+            "message": f"No existe evidencia RED registrada para la tarea {tarea_id} en {TDD_STATE_REL_PATH.as_posix()}.",
+        }
+
+    exit_code = entry.get("exit_code")
+    timestamp = entry.get("timestamp")
+    if exit_code is None or exit_code == 0 or not timestamp:
+        return {
+            "status": "FAIL",
+            "message": f"Registro RED inválido para {tarea_id}: se requiere exit_code != 0 y timestamp.",
+        }
+
+    return {
+        "status": "PASS",
+        "message": f"Evidencia RED verificada ({timestamp}, exit_code={exit_code})",
+        "record": entry,
+    }
+
+
 def write_dod_receipt(
     root: Path,
     tarea_id: str,
@@ -319,6 +438,7 @@ def write_dod_receipt(
             "lint": extract_status(items_dict.get("lint"), "PASS"),
             "docs_sync": extract_status(items_dict.get("docs_sync"), "PASS"),
             "tablero": extract_status(items_dict.get("tablero"), "SKIP"),
+            "tdd": extract_status(items_dict.get("tdd_red_evidence"), "SKIP"),
         },
         "agente": agent_name,
     }
@@ -336,6 +456,7 @@ def run_dod_verification(
     test_cmd: str | None = None,
     write_receipt: bool = True,
     agent_name: str = DEFAULT_AGENT_NAME,
+    tdd: bool = False,
 ) -> dict[str, Any]:
     """
     Orquesta todos los chequeos de calidad DoD y emite el dict consolidado de veredicto.
@@ -350,6 +471,7 @@ def run_dod_verification(
         test_cmd (str | None, opcional): Comando custom de pruebas. Por defecto None.
         write_receipt (bool, opcional): Indica si debe escribirse el recibo JSONL. Por defecto True.
         agent_name (str, opcional): Nombre del agente auditor. Por defecto 'deterministic-cli'.
+        tdd (bool, opcional): Si es True, exige evidencia RED previa en .project-suite/tdd-state.json.
 
     Returns:
         dict[str, Any]: Diccionario con tarea_id, overall_status, desglose de ítems y receipt_path.
@@ -368,21 +490,26 @@ def run_dod_verification(
     docs_res = check_docs_sync(root)
     board_res = check_board_sync(root)
 
-    failed = any(
-        res.get("status") == "FAIL"
-        for res in (tests_res, lint_res, docs_res, board_res)
-    )
+    items: dict[str, Any] = {
+        "tests": tests_res,
+        "lint": lint_res,
+        "docs_sync": docs_res,
+        "tablero": board_res,
+    }
+    checks_to_eval = [tests_res, lint_res, docs_res, board_res]
+
+    if tdd:
+        tdd_res = check_tdd_red_evidence(root, tarea_id)
+        items["tdd_red_evidence"] = tdd_res
+        checks_to_eval.append(tdd_res)
+
+    failed = any(res.get("status") == "FAIL" for res in checks_to_eval)
     overall_status = "FAIL" if failed else "PASS"
 
     report: dict[str, Any] = {
         "tarea_id": tarea_id,
         "overall_status": overall_status,
-        "items": {
-            "tests": tests_res,
-            "lint": lint_res,
-            "docs_sync": docs_res,
-            "tablero": board_res,
-        },
+        "items": items,
         "receipt_path": None,
     }
 
@@ -438,6 +565,16 @@ def build_cli_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Imprime el resultado completo en formato JSON por stdout.",
     )
+    parser.add_argument(
+        "--record-red",
+        action="store_true",
+        help="Ejecuta --test-cmd exigiendo fallo (!= 0) y registra evidencia RED en .project-suite/tdd-state.json.",
+    )
+    parser.add_argument(
+        "--tdd",
+        action="store_true",
+        help="Activa el check tdd_red_evidence exigiendo evidencia RED previa para --tarea.",
+    )
     return parser
 
 
@@ -459,12 +596,35 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: La ruta raíz especificada no existe: {root_path}", file=sys.stderr)
         return 1
 
+    if args.record_red:
+        if not args.test_cmd:
+            err_msg = "ERROR: --record-red requiere especificar --test-cmd \"<comando>\"."
+            if args.json:
+                print(json.dumps({
+                    "status": "FAIL",
+                    "recorded": False,
+                    "tarea_id": args.tarea,
+                    "message": err_msg,
+                }, indent=2, ensure_ascii=False))
+            else:
+                print(err_msg, file=sys.stderr)
+            return 1
+
+        red_res = record_red_evidence(root=root_path, tarea_id=args.tarea, test_cmd=args.test_cmd)
+        if args.json:
+            print(json.dumps(red_res, indent=2, ensure_ascii=False))
+        else:
+            stream = sys.stdout if red_res["status"] == "PASS" else sys.stderr
+            print(red_res["message"], file=stream)
+        return 0 if red_res["status"] == "PASS" else 1
+
     report = run_dod_verification(
         root=root_path,
         tarea_id=args.tarea,
         skip_tests=args.skip_tests,
         test_cmd=args.test_cmd,
         write_receipt=not args.no_receipt,
+        tdd=args.tdd,
     )
 
     if args.json:
@@ -494,6 +654,9 @@ def main(argv: list[str] | None = None) -> int:
 
         print(f"  [{board_info['status']}] Coherencia de tablero ({board_info.get('message', '')})")
         print(f"  [{tests_info['status']}] Suite de pruebas ({tests_info.get('command') or 'ninguno'})")
+        if "tdd_red_evidence" in items:
+            tdd_info = items["tdd_red_evidence"]
+            print(f"  [{tdd_info['status']}] Evidencia TDD RED ({tdd_info.get('message', '')})")
 
         print("-" * 70)
         print(f"VEREDICTO FINAL: {report['overall_status']}")
