@@ -16,6 +16,9 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import validate_plugin  # noqa: E402
+
 IGNORE = shutil.ignore_patterns(".git", "node_modules", "__pycache__", "docs", ".project-suite")
 
 
@@ -104,5 +107,83 @@ with tempfile.TemporaryDirectory() as tmp:
         f"python syntax check not enforced:\n{r.stdout}{r.stderr}"
     )
     broken_script.unlink()
+
+    # 7) frontmatter() soporta escalares multilinea > / >- / | / |- y mide longitud real > 400
+    assert validate_plugin.EXPECTED_COMMANDS == {
+        "init.md",
+        "nueva-fase.md",
+        "modo.md",
+        "track.md",
+        "fase.md",
+        "review.md",
+        "audit.md",
+        "help.md",
+    }, f"EXPECTED_COMMANDS inesperado: {validate_plugin.EXPECTED_COMMANDS}"
+
+    fm_folded = tree / "skills" / "testear" / "SKILL.md"
+    orig_skill = fm_folded.read_text(encoding="utf-8")
+    folded_md = (
+        "---\n"
+        "name: testear\n"
+        "description: >\n"
+        "  Primera linea con clave: valor\n"
+        "  segunda linea folded\n"
+        "---\n\nCuerpo\n"
+    )
+    fm_folded.write_text(folded_md, encoding="utf-8")
+    parsed_folded = validate_plugin.frontmatter(fm_folded)
+    assert parsed_folded is not None
+    assert parsed_folded["description"] == "Primera linea con clave: valor segunda linea folded", (
+        f"folded frontmatter incorrecto: {parsed_folded}"
+    )
+
+    literal_md = (
+        "---\n"
+        "name: testear\n"
+        "description: |-\n"
+        "  Linea uno literal\n"
+        "  Linea dos literal\n"
+        "---\n\nCuerpo\n"
+    )
+    fm_folded.write_text(literal_md, encoding="utf-8")
+    parsed_literal = validate_plugin.frontmatter(fm_folded)
+    assert parsed_literal is not None
+    assert parsed_literal["description"] == "Linea uno literal\nLinea dos literal", (
+        f"literal frontmatter incorrecto: {parsed_literal}"
+    )
+
+    # Descripcion multilinea > que supera 400 chars debe fallar la validacion
+    long_folded_md = (
+        "---\n"
+        "name: testear\n"
+        "description: >\n"
+        f"  {'A' * 210}\n"
+        f"  {'B' * 210}\n"
+        "---\n\nCuerpo\n"
+    )
+    fm_folded.write_text(long_folded_md, encoding="utf-8")
+    r = run(tree)
+    assert r.returncode == 1 and "max 400" in r.stdout, (
+        f"multiline folded > 400 chars not caught:\n{r.stdout}{r.stderr}"
+    )
+
+    # Descripcion multilinea | que supera 400 chars debe fallar la validacion
+    long_literal_md = long_folded_md.replace("description: >", "description: |", 1)
+    fm_folded.write_text(long_literal_md, encoding="utf-8")
+    r = run(tree)
+    assert r.returncode == 1 and "max 400" in r.stdout, (
+        f"multiline literal | > 400 chars not caught:\n{r.stdout}{r.stderr}"
+    )
+    fm_folded.write_text(orig_skill, encoding="utf-8")
+
+    # 8) Faltante de cualquiera de los 8 comandos esperados (ej. audit.md) -> salida 1
+    audit_cmd = tree / "commands" / "audit.md"
+    orig_audit_cmd = audit_cmd.read_text(encoding="utf-8")
+    audit_cmd.unlink()
+    r = run(tree)
+    assert r.returncode == 1 and "missing command: commands/audit.md" in r.stdout, (
+        f"missing command commands/audit.md not detected:\n{r.stdout}{r.stderr}"
+    )
+    audit_cmd.write_text(orig_audit_cmd, encoding="utf-8")
 
 print("test_validate_plugin OK")

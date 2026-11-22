@@ -29,8 +29,18 @@ SURFACE_SPEC = {
 
 SCRIPT_REF_RE = re.compile(r"\bscripts/([A-Za-z0-9_.-]+\.py)\b")
 FM = re.compile(r"^---\s*\n(.*?)\n---\s*\n", re.S)
+BLOCK_SCALAR_RE = re.compile(r"^[|>][+-]?\d*$")
 
-EXPECTED_COMMANDS = {"init.md", "nueva-fase.md", "modo.md", "track.md", "fase.md"}
+EXPECTED_COMMANDS = {
+    "init.md",
+    "nueva-fase.md",
+    "modo.md",
+    "track.md",
+    "fase.md",
+    "review.md",
+    "audit.md",
+    "help.md",
+}
 EXPECTED_TEMPLATES = {
     "plantilla_description_proyecto.md",
     "plantilla_architecture.md",
@@ -66,16 +76,71 @@ EXPECTED_SKILLS = {
 }
 
 
+def _frontmatter_raw_values(path: Path) -> dict[str, str]:
+    """Extrae el valor literal en la linea de encabezado de cada clave top-level."""
+    match = FM.match(path.read_text(encoding="utf-8"))
+    if not match:
+        return {}
+    raw: dict[str, str] = {}
+    for line in match.group(1).splitlines():
+        line_match = re.match(r"^([A-Za-z0-9_-]+):\s*(.*)$", line)
+        if line_match:
+            raw[line_match.group(1)] = line_match.group(2).strip()
+    return raw
+
+
 def frontmatter(path: Path) -> dict[str, str] | None:
-    """Extrae el frontmatter YAML elemental de un archivo Markdown."""
+    """Extrae el frontmatter YAML elemental de un archivo Markdown.
+
+    Soporta escalares de bloque multilinea (`>`, `>-`, `|`, `|-`) acumulando
+    lineas indentadas hasta la siguiente clave de primer nivel o el cierre `---`.
+    """
     match = FM.match(path.read_text(encoding="utf-8"))
     if not match:
         return None
     fm: dict[str, str] = {}
-    for line in match.group(1).splitlines():
-        line_match = re.match(r"^([A-Za-z0-9_-]+):\s*(.*)$", line)
-        if line_match:
-            fm[line_match.group(1)] = line_match.group(2).strip()
+    lines = match.group(1).splitlines()
+    i = 0
+    while i < len(lines):
+        line_match = re.match(r"^([A-Za-z0-9_-]+):\s*(.*)$", lines[i])
+        if not line_match:
+            i += 1
+            continue
+        key = line_match.group(1)
+        val = line_match.group(2).strip()
+        if BLOCK_SCALAR_RE.match(val):
+            folded = val.startswith(">")
+            block_lines: list[str] = []
+            j = i + 1
+            while j < len(lines):
+                nxt = lines[j]
+                if nxt.strip() == "":
+                    block_lines.append("")
+                    j += 1
+                    continue
+                if not nxt[0].isspace():
+                    break
+                block_lines.append(nxt)
+                j += 1
+            non_empty = [ln for ln in block_lines if ln.strip() != ""]
+            indent = min((len(ln) - len(ln.lstrip(" \t")) for ln in non_empty), default=0)
+            stripped = [ln[indent:] if len(ln) >= indent else "" for ln in block_lines]
+            if folded:
+                parts: list[str] = []
+                for ln in stripped:
+                    if ln == "":
+                        parts.append("\n")
+                    elif not parts or parts[-1].endswith("\n"):
+                        parts.append(ln)
+                    else:
+                        parts.append(" " + ln)
+                fm[key] = "".join(parts).strip()
+            else:
+                fm[key] = "\n".join(stripped).strip()
+            i = j
+        else:
+            fm[key] = val
+            i += 1
     return fm
 
 
@@ -333,8 +398,9 @@ def validate_plugin(root: Path = ROOT) -> list[str]:
         desc = fm.get("description", "")
         if len(desc) > 400:
             err(f"{rel}: 'description' is {len(desc)} chars (max 400); trim it to keep the skills listing cheap")
+        raw_fm = _frontmatter_raw_values(skill)
         for k in ("description", "when_to_use"):
-            v = fm.get(k, "")
+            v = raw_fm.get(k, "")
             if ": " in v and v[:1] not in "'\">|":
                 err(f"{rel}: '{k}' has an unquoted ': ' (invalid YAML); wrap it in quotes")
         skill_names.add(d)
