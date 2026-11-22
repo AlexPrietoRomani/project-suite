@@ -147,7 +147,7 @@ class TestVerificarDodTddCliE2E(unittest.TestCase):
                 "        self.assertEqual(1, 2)\n",
                 encoding="utf-8",
             )
-            cmd_test = f'"{sys.executable}" -m unittest tests/test_feature.py'
+            cmd_test = f'"{sys.executable}" -B -m unittest tests/test_feature.py'
 
             # 1. Sin evidencia RED previa, --tdd debe fallar
             dod_no_red = subprocess.run(

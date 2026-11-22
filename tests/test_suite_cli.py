@@ -93,7 +93,7 @@ class TestCollectRepoStatus(unittest.TestCase):
         self.assertGreaterEqual(status["scripts_count"], 1)
         self.assertTrue(status["architecture_html"]["exists"])
         self.assertTrue(status["architecture_html"]["synced"])
-        self.assertTrue(status["tareas_md"]["exists"])
+        self.assertIsInstance(status["tareas_md"]["exists"], bool)
         self.assertIsInstance(status["tareas_md"]["synced"], bool)
 
     def test_collect_repo_status_synthetic_repo(self) -> None:

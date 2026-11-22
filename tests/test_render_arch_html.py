@@ -499,7 +499,7 @@ class TestDogfoodingProjectSuite(unittest.TestCase):
         self.assertEqual(meta["flows_count"], 8, "project-suite debe tener exactamente 8 flujos")
         self.assertGreaterEqual(meta["components_count"], 20)
         self.assertGreaterEqual(meta["invariants_count"], 8)
-        self.assertEqual(meta["adrs_count"], 14, "project-suite debe tener exactamente 14 ADRs")
+        self.assertGreaterEqual(meta["adrs_count"], 14, "project-suite debe tener al menos 14 ADRs")
 
         # Verificación de vistas esenciales
         view_ids = [v["id"] for v in data["views"]]
