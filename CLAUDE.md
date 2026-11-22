@@ -3,7 +3,7 @@
 > This repo IS the project-suite plugin. These rules are for an agent helping maintain/extend it — not the rules `init` generates for a TARGET project (those live in `templates/generated/rules-body.tmpl.md`).
 
 ## Before doing anything
-1. Read `docs/description_proyecto.md`, `docs/architecture/architecture.md`, `docs/plan/plan_maestro.md`, `docs/task/tareas.md`, and `VERSIONING.md`.
+1. Read `docs/description_proyecto.md`, `docs/architecture/architecture.md`, `VERSIONING.md`, and the active track's plan and split board (`python scripts/tablero.py --rutas` → `plan_maestro.md`, cover `tareas.md`, and `fases/FNN-*.md`).
 
 ## Versioning (strict)
 2. Any new skill, command, agent, MCP server, or dependency → bump MINOR in `.claude-plugin/plugin.json`. Any fix → bump PATCH. See `VERSIONING.md`. The `check-version-bump` pre-commit hook enforces this — don't bypass it with `--no-verify` unless the heuristic is genuinely wrong.

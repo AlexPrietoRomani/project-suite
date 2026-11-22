@@ -1,6 +1,6 @@
 ---
 name: visualizar-datos
-description: 'Visualizaciones de datos on-demand durante el desarrollo (ETL, ciencia de datos, apps web): estáticas (matplotlib/seaborn/ggplot2, perfiles de journal) o interactivas (Plotly, Shiny o standalone). CARGA cuando pidan graficar, visualizar, explorar o depurar datos. NO para la figura final de un reporte/artículo (eso es research-suite:graficar-datos).'
+description: 'Visualizaciones de datos on-demand durante desarrollo: estáticas (matplotlib/seaborn/ggplot2) o interactivas (Plotly/Shiny). CARGA al graficar, explorar o depurar datos (no figuras finales).'
 when_to_use: Exploracion o depuracion de datos en un pipeline ETL o de ciencia de datos; generar un chart o dashboard interactivo para una app web; cualquier visualizacion de datos que no sea la figura final de un documento.
 allowed-tools: Read Grep Write Edit Bash Skill mcp__context7__resolve-library-id mcp__context7__query-docs
 ---

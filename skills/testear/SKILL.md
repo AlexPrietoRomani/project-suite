@@ -1,6 +1,6 @@
 ---
 name: testear
-description: Materializa y corre los dos niveles de test obligatorios de una Tarea/Sub fase (unitario + simulacion de usuario) leyendo el plan y los Golden Data. Detecta el runner (pytest/Jest/Vitest/testthat/cargo test) y E2E (Playwright), escribe los tests y reporta pass/fail por AC. CARGA cuando haya que crear o correr los tests de una tarea.
+description: 'Materializa y corre los dos niveles de test obligatorios de una Tarea/Sub fase (unitario + simulación de usuario) según plan y Golden Data. CARGA cuando haya que crear o correr tests de una tarea.'
 when_to_use: Durante construir, o cuando el usuario pida escribir/correr los tests de una tarea del plan.
 allowed-tools: Read Grep Glob Write Edit Bash Skill
 ---

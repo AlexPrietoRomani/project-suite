@@ -7,7 +7,7 @@ const ESTRICTO_TEXT =
   'MODO ESTRICTO (project-suite) — antes de escribir código para cualquier cambio nuevo, corre\n' +
   '/project-suite:nueva-fase. No marques una Tarea como [X] en el tablero del track activo\n' +
   '(`python scripts/tablero.py --rutas`) sin que verificar-dod haya pasado en verde. Al cerrar\n' +
-  'cada Sub fase, corre `tablero.py --indice` y `--sync`. Todo commit va por semantic-commit;\n' +
+  'cada Sub fase, corre `tablero.py --indice` (y `--sync` si estás en una worktree de `/fase`). Todo commit va por semantic-commit;\n' +
   'toda PR por pull-request. Si el cambio toca architecture.md o el modelo de datos\n' +
   '(diseno_db.md), corre auditar-coherencia ANTES de commitear. Ante cualquier bloqueo,\n' +
   'consulta docs/logs/log.md primero.';

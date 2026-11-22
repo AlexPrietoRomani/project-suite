@@ -34,7 +34,9 @@ Jerarquía de 3 niveles (`Orquestador -> Especialista -> Ejecutor`):
 ## Commands
 - `/init [idea]` — scaffold a new spec-driven project
 - `/nueva-fase [cambio]` — gate: draft new Fase before coding
-- `/modo [estricto|relajado|off]` — change ambient reminder intensity
+- `/fase [FNN|SFx.y]` — open dedicated worktree & branch for a Fase/Subfase
+- `/track [<slug>|nuevo ...]` — list, switch or create parallel plan tracks
+- `/modo [estricto|relajado|off|orquestacion]` — change mode or orchestration topology
 - `/review [commit]` — diff vs plan coherence check
 - `/audit` — full repo drift audit vs architecture.md and diseno_db.md
 - `/help` — quick reference
@@ -51,7 +53,7 @@ Jerarquía de 3 niveles (`Orquestador -> Especialista -> Ejecutor`):
 
 This repository **is** the `project-suite` plugin. Canonical source:
 - `skills/<name>/SKILL.md` — the 22 skills (single source of truth)
-- `commands/*.md` — the 6 commands
+- `commands/*.md` — the 8 commands
 - `.mcp.json` — bundled MCP servers (empty by design; servers are opt-in per project via `init`)
 - `templates/` — the 7 doc templates + `templates/generated/`
 - `.claude-plugin/` — Claude Code plugin manifest

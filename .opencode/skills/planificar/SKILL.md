@@ -40,7 +40,7 @@ Convierte la especificación técnica del proyecto en un plan de construcción a
    - Reproduce el bloque de **Fuentes de contexto obligatorias**, la nota de **Bitácora de Incidentes** (`docs/logs/log.md`) y las **Convenciones de Checkboxes** (`[ ]` pendiente, `[/]` en progreso, `[X]` completado).
    - Usa los **identificadores** correlativos: Fase `F{n}`, Sub fase `SF{f}.{n}`, Tarea `T{f}.{sf}.{n}`, Acción `A{f}.{sf}.{t}.{n}`.
    - Respeta el **invariante de progreso (roll-up):** una Tarea se marca `[X]` solo si todas sus Acciones están `[X]` y sus AC/tests pasan limpios; una Sub fase se completa cuando todas sus Tareas lo están; una Fase, cuando todas sus Sub fases lo están.
-   - Baja hasta el nivel de **Acción** (`A{...}` con Objetivo/Input/Output/Proceso/Tests/AC), que es lo que distingue `tareas.md` del Plan Maestro.
+   - Baja hasta el nivel de **Acción** (`A{...}` con Objetivo/Input/Output/Proceso/Tests/AC), que es lo que distingue al tablero partido (`fases/FNN-*.md`) del Plan Maestro (`tareas.md` queda solo como portada e índice).
    - Por **cada Tarea**, incluye entre el **Entregable** y los **AC/Tests** los dos bloques que la hacen autoexplicativa:
      - **🧠 Explicación:** qué es cada parte y *por qué* se hace así (concepto + decisión de diseño), en lenguaje claro.
      - **💡 Cómo hacerlo (ejemplo):** uno o más bloques de **código o comando real y adaptable** con el fence del lenguaje correcto según el stack (` ```python `, ` ```bash `, ` ```sql `, ` ```yaml `, ` ```rust `, ` ```typescript `, etc.). Si una Tarea repite un patrón ya ejemplificado, referencia la Tarea/documento donde está el ejemplo en vez de duplicarlo.
@@ -50,16 +50,16 @@ Convierte la especificación técnica del proyecto en un plan de construcción a
 
 7. **Auditoría en Frío del plan (gate previo al estado terminal).** Antes de cerrar, valida el plan con Ejecutores de Nivel 3 **sin contexto previo** según [`../especificar/references/auditoria-en-frio.md`](../especificar/references/auditoria-en-frio.md): verifica con la lente `comprehension` que cada Tarea sea autoexplicativa para un Especialista/Ejecutor sin contexto de la conversación, y con `zoom-out`/`design-critic` que el desglose no sobre-ingenierice ni deje invariantes sin test. Clasifica los hallazgos con el triage (`fix-now | fix-in-fase | descartar`) y corrige los `fix-now` en el plan antes de continuar.
 
-8. **Estado terminal:** deja `docs/plan/plan_maestro.md` y `docs/task/tareas.md` escritos y coherentes entre sí (mismos IDs de Fase/Sub fase/Tarea), con la Auditoría en Frío aplicada, y sugiere continuar con la skill `construir` para ejecutar el plan por fases.
+8. **Estado terminal:** deja el `plan_maestro.md`, la portada `tareas.md` y los archivos `fases/FNN-*.md` del track activo (rutas: `python scripts/tablero.py --rutas`) escritos y coherentes entre sí (mismos IDs de Fase/Sub fase/Tarea), con la Auditoría en Frío aplicada, y sugiere continuar con la skill `construir` para ejecutar el plan por fases.
 
 ## Reglas / Salida
 
 - **Genera el Plan Maestro y el tablero partido:** `plan_maestro.md` (desde `templates/plantilla_plan.md`) y el tablero del track —portada `tareas.md` + una Fase por archivo bajo `fases/` (desde `templates/plantilla_tareas.md`)—. **`tareas.md` nunca contiene Fases:** un tablero monolítico llega a decenas de miles de líneas, y entonces mirar una Sub fase carga todo y dos sesiones que lo editan se pisan. El índice se regenera con `python scripts/tablero.py --indice`, nunca a mano. Deben ser trazables entre sí: cada `F/SF/T` del tablero corresponde a una entrada del Plan Maestro.
-- **Niveles de anidamiento estrictos:** el Plan Maestro llega **solo hasta Tarea**; las **Acciones atómicas** (`A{...}`) existen únicamente en `tareas.md`.
+- **Niveles de anidamiento estrictos:** el Plan Maestro llega **solo hasta Tarea**; las **Acciones atómicas** (`A{...}`) existen únicamente en el tablero (`fases/FNN-*.md`).
 - **Tests obligatorios en TODOS los niveles:** cada Fase, Sub fase, Tarea y Acción declara sus **Test Unitario** y **Test de Simulación de Usuario**. Nunca omitas ninguno de los dos niveles; sin ellos el nivel está incompleto.
 - **Definition of Done:** el Plan Maestro incluye el Apéndice A (DoD global) como contrato de cierre de cada Tarea; el gate operativo lo aplica luego la skill `verificar-dod`.
 - **Cero placeholders y cero secciones en blanco:** no dejes `[Nombre de...]`, `TBD` ni celdas de ejemplo sin rellenar. Borra de las plantillas las secciones opcionales que no apliquen al proyecto (regla de las plantillas) en vez de dejarlas vacías.
 - **Fundado en la spec:** toda Fase/Tarea deriva de `description_proyecto.md`, `architecture/architecture.md` o `db/diseno_db.md`; no planifiques features fuera del alcance especificado.
-- **Referencias cruzadas correctas:** las rutas relativas dentro de `tareas.md` apuntan a los documentos reales (`../description_proyecto.md`, `../plan/plan_maestro.md`, `../db/diseno_db.md`, `../logs/log.md`).
+- **Referencias cruzadas correctas:** las rutas relativas en `tareas.md` suben un nivel (`../description_proyecto.md`, `../plan/plan_maestro.md`, `../db/diseno_db.md`, `../logs/log.md`) y dentro de `fases/FNN-*.md` suben dos (`../../description_proyecto.md`, `../../plan/plan_maestro.md`, `../../db/diseno_db.md`, `../../logs/log.md`).
 - **Replanificación:** en modo incremental (nueva Fase), lee los documentos existentes, anexa la Fase con IDs correlativos que no colisionen y preserva el contenido previo; no reescribas el plan completo.
 - **Estado terminal:** con ambos documentos listos, sugiere invocar la skill `construir` para materializar el plan.

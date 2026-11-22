@@ -1,6 +1,6 @@
 ---
 name: pull-request
-description: 'Flujo completo de Pull Request desde los commits reales de la rama actual (vs main/master): redacta título y cuerpo, crea el PR con gh y, tras confirmación, lo mergea a main/master; sin gh entrega el link de comparación. Úsalo cuando la rama esté lista o el usuario diga "haz el PR", "abre el pull request", "súbelo a main". Si faltan commits, delega en semantic-commit.'
+description: 'Flujo de PR desde commits reales (vs main/master): redacta título/cuerpo, crea PR con gh y mergea tras confirmar. Úsalo con "haz el PR" o "súbelo a main". Si faltan commits, usa semantic-commit.'
 allowed-tools: Bash(git status *) Bash(git log *) Bash(git diff *) Bash(git branch *) Bash(git remote *) Bash(git rev-parse *) Bash(git push origin *) Bash(gh *) Read Grep Skill
 ---
 

@@ -8,13 +8,15 @@ allowed-tools: Read
 
 Muestra la lista de comandos y skills disponibles, con una linea de que hace cada uno.
 
-## Comandos
+## Comandos (8)
 
 | Comando | Que hace |
 |---|---|
 | `/init [idea]` | Arranca un proyecto: entrevista de diseno, genera docs/, escribe CLAUDE.md/AGENTS.md, arma .gitignore. |
 | `/nueva-fase [cambio]` | Gate spec-driven: evalua si un cambio amerita una nueva Fase y la redacta ANTES de codear. |
-| `/modo [estricto/relajado/off]` | Cambia o consulta la intensidad del recordatorio ambiental. |
+| `/fase [FNN\|SFx.y]` | Abre una worktree y rama dedicada para una Fase/Subfase y sincroniza el tablero con `--sync`. |
+| `/track [<slug>\|nuevo]` | Lista, activa o crea planes paralelos (tracks) dentro del mismo repositorio. |
+| `/modo [estricto/relajado/off/orquestacion]` | Cambia la intensidad del recordatorio ambiental o la topología de orquestación. |
 | `/review [commit]` | Revisa el diff actual contra el plan: detecta codigo sin planificar o que contradice la spec. |
 | `/audit` | Audita TODO el repo contra architecture.md y diseno_db.md: detecta drift global. |
 | `/help` | Esta ayuda. |

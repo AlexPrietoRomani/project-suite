@@ -1,6 +1,6 @@
 ---
 name: generar-diagramas
-description: 'Genera diagramas Mermaid (por defecto) o Graphviz desde el código real o una spec: flowchart, secuencia, clases, estados, ER, gantt, C4, mindmap, timeline, sankey y más. Úsalo cuando pidan un diagrama, diagrama ER, de secuencia, flowchart, mapa mental, gantt, o visualizar un pipeline/flujo/esquema. Graphviz solo si lo piden o para Streamlit.'
+description: 'Genera diagramas Mermaid (por defecto) o Graphviz desde código real o spec (flowchart, secuencia, ER, C4, gantt, clases, estados). Úsalo cuando pidan un diagrama o visualizar un flujo/esquema.'
 allowed-tools: Read Grep Bash(ls *) Bash(python *) mcp__context7__resolve-library-id mcp__context7__query-docs WebSearch WebFetch
 ---
 
