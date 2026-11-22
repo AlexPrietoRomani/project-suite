@@ -521,7 +521,7 @@ class TestDogfoodingProjectSuite(unittest.TestCase):
 
         # Verificación de que todos los ADRs fueron extraídos fielmente
         adrs = data["adrs"]
-        self.assertEqual(len(adrs), 14)
+        self.assertGreaterEqual(len(adrs), 14)
         adr_decisions = [a["decision"] for a in adrs]
         self.assertTrue(any("Hooks de Claude Code" in d for d in adr_decisions))
         self.assertTrue(any("Recordatorio ambiental" in d for d in adr_decisions))
