@@ -63,9 +63,29 @@ python scripts/sync_opencode.py
 
 ## 5. Despliegue
 
-No aplica un "despliegue" tradicional — se distribuye como marketplace local (`/plugin marketplace add <ruta>`) o, a futuro, vía npm (`@alexprietoromani/project-suite`).
+No aplica un "despliegue" tradicional — se distribuye como marketplace local (`/plugin marketplace add <ruta>`) o vía npm (`@alexprietoromani/project-suite`).
 
-Para publicar en npm:
+### Publicación automática en npm (GitHub Actions)
+
+El workflow `.github/workflows/publish-npm.yml` automatiza la publicación de `@alexprietoromani/project-suite` en npm:
+
+- **Cómo se dispara:**
+  - Creando y empujando un tag semver `vX.Y.Z`:
+    ```bash
+    git tag v1.9.0
+    git push origin v1.9.0
+    ```
+    *(También se dispara al crear un GitHub Release que genere el tag `vX.Y.Z`.)*
+  - Manualmente desde GitHub: **Actions → Publish to npm → Run workflow** (incluye opción `dry_run: true` para simular sin publicar).
+- **Qué garantiza el pipeline:**
+  - Ejecuta todos los gates de validación de `.github/workflows/ci.yml`.
+  - Verifica que el tag `vX.Y.Z` coincida exactamente con `"version"` en `package.json`.
+  - Es **idempotente**: si la versión ya existe publicada en npm, omite el `npm publish` sin fallar.
+- **Configuración única (elegir una):**
+  - **Opción A (Recomendada) — npm Trusted Publishing (OIDC, sin tokens):** en `npmjs.com` → paquete `@alexprietoromani/project-suite` → **Settings → Trusted Publisher → GitHub Actions**, vincular el repositorio `AlexPrietoRomani/project-suite` y el workflow `publish-npm.yml`.
+  - **Opción B — Token clásico/granular:** crear el secreto `NPM_TOKEN` en **GitHub Repo Settings → Secrets and variables → Actions**.
+
+**Publicación manual (fallback local):**
 ```bash
 npm login
 npm publish --access public

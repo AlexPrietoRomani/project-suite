@@ -315,7 +315,7 @@ flowchart LR
     CACHE[("Cache de Claude Code\n~/.claude/plugins/cache/<marketplace>/project-suite/<version>/")]
     SESSION["Sesion activa de Claude Code / opencode"]
 
-    SRC -->|"npm publish"| NPM
+    SRC -->|".github/workflows/publish-npm.yml\n(tags v* / workflow_dispatch)"| NPM
     SRC -->|"/plugin marketplace add + install\n(copia versionada)"| CACHE
     NPM -->|"opencode: { plugin: [...] }"| SESSION
     CACHE -->|"carga al iniciar"| SESSION
@@ -327,7 +327,7 @@ flowchart LR
 
 **Notas de despliegue:**
 - **Claude Code:** marketplace local, caché versionada por `plugin.json`.
-- **opencode:** desde npm (`@alexprietoromani/project-suite`) o checkout local (`.opencode/plugins/project-suite.mjs`).
+- **opencode / npm (`@alexprietoromani/project-suite`):** publicación automatizada mediante `.github/workflows/publish-npm.yml` al empujar tags `v*` (o por `workflow_dispatch`, con opción `dry_run`); corre los gates de `ci.yml`, valida coherencia tag ↔ `package.json` de forma idempotente y autentica con **npm Trusted Publishing (OIDC)** o `NPM_TOKEN`. También puede usarse desde checkout local (`.opencode/plugins/project-suite.mjs`).
 - **Antigravity:** `agy plugin install <url-o-ruta>` — requiere el `plugin.json` raíz (1.5.0+), validado con `agy plugin validate`. `gemini-extension.json` se conserva para el Gemini CLI legacy (enterprise/API-key).
 - **OpenAI Codex:** manifiesto nativo `.codex-plugin/plugin.json` y catálogo `.agents/plugins/marketplace.json`, que exponen las 22 skills, comandos y `.mcp.json` con soporte completo.
 - La caché se indexa por número de versión — sin bump de `plugin.json`, `/plugin marketplace update` puede no detectar cambios.
