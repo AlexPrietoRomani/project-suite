@@ -487,7 +487,7 @@ test('opencode.json at repo root does not contain duplicate project-suite.mjs pl
   }
 });
 
-test('Codex manifest .codex-plugin/plugin.json and .agents/plugins/marketplace.json match version 1.9.1', () => {
+test('Codex manifest .codex-plugin/plugin.json and .agents/plugins/marketplace.json match version 1.9.2', () => {
   const codexPluginPath = path.join(REPO_ROOT, '.codex-plugin', 'plugin.json');
   const marketplacePath = path.join(REPO_ROOT, '.agents', 'plugins', 'marketplace.json');
   const claudePluginPath = path.join(REPO_ROOT, '.claude-plugin', 'plugin.json');
@@ -501,14 +501,14 @@ test('Codex manifest .codex-plugin/plugin.json and .agents/plugins/marketplace.j
   const claudePlugin = JSON.parse(fs.readFileSync(claudePluginPath, 'utf8'));
 
   assert.equal(codexPlugin.name, 'project-suite');
-  assert.equal(codexPlugin.version, '1.9.1');
+  assert.equal(codexPlugin.version, '1.9.2');
   assert.equal(codexPlugin.skills, './skills/');
   assert.equal(codexPlugin.commands, './commands/');
 
   const suiteEntry = marketplace.plugins.find((p) => p.name === 'project-suite');
   assert.ok(suiteEntry, 'project-suite must be present in marketplace.plugins');
-  assert.equal(suiteEntry.version, '1.9.1');
+  assert.equal(suiteEntry.version, '1.9.2');
 
-  assert.equal(claudePlugin.version, '1.9.1');
+  assert.equal(claudePlugin.version, '1.9.2');
   assert.equal(codexPlugin.version, claudePlugin.version);
 });

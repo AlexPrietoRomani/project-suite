@@ -14,6 +14,9 @@ const {
   getTrack,
   getTrackPath,
   DEFAULT_MODE,
+  DEFAULT_TOOLS_CONFIG,
+  getToolsConfigPath,
+  getToolsConfig,
 } = require('../../hooks/project-suite-config');
 
 function mkTempRepo() {
@@ -138,4 +141,33 @@ test('getTrack returns null for an empty track file', () => {
   fs.mkdirSync(path.dirname(getTrackPath(dir)), { recursive: true });
   fs.writeFileSync(getTrackPath(dir), '   \n');
   assert.equal(getTrack(dir), null);
+});
+
+test('getToolsConfig returns defaults when config.json does not exist or is invalid', () => {
+  const repo = mkTempRepo();
+  assert.deepEqual(getToolsConfig(repo), DEFAULT_TOOLS_CONFIG);
+
+  fs.mkdirSync(path.dirname(getToolsConfigPath(repo)), { recursive: true });
+  fs.writeFileSync(getToolsConfigPath(repo), '{invalid json');
+  assert.deepEqual(getToolsConfig(repo), DEFAULT_TOOLS_CONFIG);
+});
+
+test('getToolsConfig reads .project-suite/config.json and sanitizes unsafe shell characters', () => {
+  const repo = mkTempRepo();
+  fs.mkdirSync(path.dirname(getToolsConfigPath(repo)), { recursive: true });
+  fs.writeFileSync(
+    getToolsConfigPath(repo),
+    JSON.stringify({
+      pythonBin: 'uv run python',
+      boardTool: 'tools/board.py',
+      baseBranch: 'develop; rm -rf /',
+      protectedBranches: ['main', 'release && evil', 'integracion'],
+    })
+  );
+
+  const cfg = getToolsConfig(repo);
+  assert.equal(cfg.pythonBin, 'uv run python');
+  assert.equal(cfg.boardTool, 'tools/board.py');
+  assert.equal(cfg.baseBranch, DEFAULT_TOOLS_CONFIG.baseBranch);
+  assert.deepEqual(cfg.protectedBranches, ['main', 'integracion']);
 });

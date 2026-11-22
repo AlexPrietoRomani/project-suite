@@ -52,3 +52,16 @@ test('the estricto text omits the track line when there is none', () => {
 test('off returns an empty string regardless of the track', () => {
   assert.equal(getInstructions('off', 'cartilla_1065'), '');
 });
+
+test('getInstructions interpolates pythonBin and boardTool from toolsConfig without breaking defaults', () => {
+  assert.equal(
+    getInstructions('estricto', null, { pythonBin: 'python', boardTool: 'scripts/tablero.py' }),
+    ESTRICTO_TEXT
+  );
+  const custom = getInstructions('estricto', null, {
+    pythonBin: 'py -3',
+    boardTool: 'tools/custom_board.py',
+  });
+  assert.match(custom, /py -3 tools\/custom_board\.py --rutas/);
+  assert.match(custom, /`tools\/custom_board\.py --indice`/);
+});

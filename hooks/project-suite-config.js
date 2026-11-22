@@ -252,6 +252,56 @@ function setOrchestrationConfig(partialConfig, repoRoot, env = process.env) {
   return merged;
 }
 
+const DEFAULT_TOOLS_CONFIG = {
+  pythonBin: 'python',
+  boardTool: 'scripts/tablero.py',
+  baseBranch: 'main',
+  protectedBranches: ['main', 'master', 'integracion', 'develop'],
+};
+
+const UNSAFE_TOOL_CHARS_RE = /[\r\n;`]|&&|\|\|/;
+
+function getToolsConfigPath(repoRoot) {
+  return path.join(getModeDir(repoRoot), 'config.json');
+}
+
+function sanitizeToolString(value, fallback) {
+  if (typeof value !== 'string') return fallback;
+  const trimmed = value.trim();
+  if (!trimmed || UNSAFE_TOOL_CHARS_RE.test(trimmed)) return fallback;
+  return trimmed;
+}
+
+function getToolsConfig(repoRoot) {
+  const defaults = {
+    pythonBin: DEFAULT_TOOLS_CONFIG.pythonBin,
+    boardTool: DEFAULT_TOOLS_CONFIG.boardTool,
+    baseBranch: DEFAULT_TOOLS_CONFIG.baseBranch,
+    protectedBranches: [...DEFAULT_TOOLS_CONFIG.protectedBranches],
+  };
+
+  let raw = null;
+  try {
+    raw = JSON.parse(fs.readFileSync(getToolsConfigPath(repoRoot), 'utf8'));
+  } catch (e) {
+    return defaults;
+  }
+
+  if (!raw || typeof raw !== 'object') return defaults;
+  const src = raw.tools && typeof raw.tools === 'object' ? { ...raw, ...raw.tools } : raw;
+
+  const branches = Array.isArray(src.protectedBranches)
+    ? src.protectedBranches.map((b) => sanitizeToolString(b, null)).filter(Boolean)
+    : [];
+
+  return {
+    pythonBin: sanitizeToolString(src.pythonBin, defaults.pythonBin),
+    boardTool: sanitizeToolString(src.boardTool, defaults.boardTool),
+    baseBranch: sanitizeToolString(src.baseBranch, defaults.baseBranch),
+    protectedBranches: branches.length > 0 ? branches : defaults.protectedBranches,
+  };
+}
+
 module.exports = {
   DEFAULT_MODE,
   VALID_MODES,
@@ -275,4 +325,7 @@ module.exports = {
   getModelPreset,
   getOrchestrationConfig,
   setOrchestrationConfig,
+  DEFAULT_TOOLS_CONFIG,
+  getToolsConfigPath,
+  getToolsConfig,
 };

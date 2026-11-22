@@ -18,10 +18,19 @@ const RELAJADO_TEXT =
   'semantic-commit y pull-request para el historial. Revisa la coherencia de architecture.md/\n' +
   'diseno_db.md periódicamente — no hace falta en cada commit.';
 
-function getInstructions(mode, track) {
+function getInstructions(mode, track, toolsConfig) {
   const effective = normalizeMode(mode) || DEFAULT_MODE;
   if (effective === 'off') return '';
-  const base = effective === 'relajado' ? RELAJADO_TEXT : ESTRICTO_TEXT;
+  let base = effective === 'relajado' ? RELAJADO_TEXT : ESTRICTO_TEXT;
+  if (effective !== 'relajado' && toolsConfig) {
+    const py = (toolsConfig.pythonBin || '').trim() || 'python';
+    const bt = (toolsConfig.boardTool || '').trim() || 'scripts/tablero.py';
+    if (py !== 'python' || bt !== 'scripts/tablero.py') {
+      base = base
+        .replace('python scripts/tablero.py', py + ' ' + bt)
+        .replace('`tablero.py --indice`', '`' + bt + ' --indice`');
+    }
+  }
   return track ? base + '\nTrack activo: ' + track + ' (cambiar con /project-suite:track).' : base;
 }
 

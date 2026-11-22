@@ -45,6 +45,7 @@ const {
   getMode,
   setMode,
   normalizeMode,
+  getToolsConfig,
 } = require('../../hooks/project-suite-config');
 const { ensureModeFile } = require('../../hooks/project-suite-runtime');
 const { getInstructions } = require('../../hooks/project-suite-instructions');
@@ -149,7 +150,7 @@ export default {
       const repoRoot = findRepoRootCached();
       if (!isProjectSuiteRepo(repoRoot)) return;
       ensureModeFile(repoRoot);
-      const text = getInstructions(getMode(repoRoot));
+      const text = getInstructions(getMode(repoRoot), null, getToolsConfig(repoRoot));
       if (text) event.system.push({ type: 'text', text });
     };
     await ctx.session.hook('context', addRuleset);
@@ -182,7 +183,7 @@ export default {
         const repoRoot = findRepoRootCached();
         if (!isProjectSuiteRepo(repoRoot)) return;
         ensureModeFile(repoRoot);
-        const text = getInstructions(getMode(repoRoot));
+        const text = getInstructions(getMode(repoRoot), null, getToolsConfig(repoRoot));
         if (text) output.system.push(text);
       },
 
