@@ -1,4 +1,4 @@
-# Arquitectura — project-suite (v1.9.0)
+# Arquitectura — project-suite (v1.9.1)
 
 > Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).
 
@@ -12,7 +12,7 @@ flowchart TB
         U1["👤 Desarrollador\n(Claude Code / opencode / Antigravity / Codex)"]
     end
 
-    subgraph Sistema["🖥️ project-suite v1.9.0"]
+    subgraph Sistema["🖥️ project-suite v1.9.1"]
         PLUGIN["Skills + Comandos + Hooks + Compiladores HTML"]
     end
 
@@ -354,3 +354,4 @@ flowchart LR
 | Motor de inteligencia en `scripts/tablero.py` (estados `[!]`/`[-]`, grafo `Depende de:` con `--validar-deps`/`--next`, `--complejidad` y `--nota`) | Parseo lineal de checkboxes `[ ]`/`[X]` sin dependencias explícitas ni heurística de ruteo | Detecta ciclos/dependencias bloqueadas antes de despachar subagentes, sugiere el ruteo óptimo entre Nivel 2 y Nivel 3 y mantiene trazabilidad incremental en notas de ejecución |
 | Gate TDD opcional en `scripts/verificar_dod.py` (`--record-red` / `--tdd`) | Exigir TDD solo por disciplina textual o imponerlo rígidamente a toda tarea documental | Habilita verificación auditable Red→Green para tareas de lógica crítica mediante recibo local sin frenar tareas de configuración o documentación |
 | Verificación Activa del Orquestador ("Cero Confianza Ciega") y Auditoría en Frío obligatoria | Aprobar Sub fases/Fases por reporte verbal del especialista o dejar la Auditoría en Frío como opcional | Garantiza cero auto-aprobación: todo cierre no trivial y toda nueva Fase/plan/spec se valida contra diff real, tests re-ejecutados por un Ejecutor distinto y lectura en frío sin contexto |
+| Política MCP v2 (CLI/Script primero + `"x-project-suite": {"startup": "off"}` bajo demanda) y compactación de descripciones `always-on` (<= 200 chars/skill, `< 5000` chars totales) | Activar servidores MCP pesados (`enabled: true`) en cada sesión y mantener descripciones frontmatter extensas con referencias incrustadas | Reduce drásticamente el overhead de tokens `always-on` en el catálogo de skills, evita procesos/tools MCP ociosos mediante carga perezosa / Tool Search y prioriza CLIs deterministas (`npx playwright test`, `scripts/suite.py`) |

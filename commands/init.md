@@ -62,19 +62,20 @@ Ejecuta estos pasos en orden. Cada paso que delega en una skill usa el tool `Ski
    - Si `VERSION_WORK` = `yes`: no los ignora (se versionan).
    - Si el repo ya tenía esos archivos trackeados y pasan a ignorados, retíralos del índice con `git rm --cached` (sin borrarlos del disco).
 
-7. **MCP por proyecto (opt-in, nunca global).**
-   El plugin no empaqueta servidores MCP: cada server arranca un proceso en cada sesión, así que solo se escribe en el repo que lo va a usar.
-   - **App web/UI** (tipo del paso 2): agregar `playwright` para los tests de simulación de usuario.
+7. **MCP por proyecto (política `mcp-v2`: opt-in y bajo demanda, nunca global).**
+   - **Regla CLI/Script primero (Code Mode):** prefiere siempre CLIs y scripts locales (`npx playwright test`, `python scripts/suite.py`, `python scripts/tablero.py`) antes que cargar decenas de herramientas MCP en el contexto de cada turno. Agrega un MCP **solo cuando aporte estado persistente o navegador real interactivo**.
+   - **App web/UI** (tipo del paso 2): ofrece `playwright` para los tests E2E interactivos (prefiriendo `npx playwright test` para suites reproducibles).
    - **`codegraphcontext`** (indexa el código en un grafo, ~250 MB de RSS por sesión medidos —uvx + worker + kuzu—): preguntar con AskUserQuestion si se quiere; default **no** para repos chicos o sin código aún.
    - **Verificar el runner de cada server antes de escribirlo** (`command -v`): `npx` para playwright y `uvx` para codegraphcontext. Si falta el runner, informar (ej. `uvx no está instalado — usa 'pipx install uv' o 'uv tool install uv'; se omite codegraphcontext`) y **omitir ese server** sin abortar el resto del scaffold.
+   - **Bajo demanda (`startup: "off"`) y carga perezosa:** para evitar que MCPs pesados (`playwright`, `codegraphcontext`) arranquen procesos o inflen el prompt al inicio, configura por defecto `"x-project-suite": {"startup": "off"}` en `.mcp.json` (lo que genera `"enabled": false` en `opencode.json` para activarlos solo bajo demanda). En harnesses compatibles (Claude Code / Tool Search), habilita la carga perezosa (*lazy loading / Tool Search*) de herramientas MCP.
    Escribir solo los servers elegidos **y con runner presente** en `.mcp.json` (Claude Code), con versiones pinneadas (verificar la última estable al generar: `npm view @playwright/mcp version`; PyPI para codegraphcontext):
    ```json
    {"mcpServers":{
-     "playwright":{"type":"stdio","command":"npx","args":["-y","@playwright/mcp@0.0.83"]},
-     "codegraphcontext":{"type":"stdio","command":"uvx","args":["--with","kuzu","codegraphcontext==0.6.13","mcp","start"]}
+     "playwright":{"type":"stdio","command":"npx","args":["-y","@playwright/mcp@0.0.83"],"x-project-suite":{"startup":"off"}},
+     "codegraphcontext":{"type":"stdio","command":"uvx","args":["--with","kuzu","codegraphcontext==0.6.13","mcp","start"],"x-project-suite":{"startup":"off"}}
    }}
    ```
-   Si se generó `AGENTS.md` (opencode), escribir los mismos servers en el bloque `mcp` de `opencode.json` con el formato `{"type":"local","command":[...],"enabled":true}`.
+   Si se generó `AGENTS.md` (opencode), escribir los mismos servers en el bloque `mcp` de `opencode.json` con `"enabled": false` por defecto (`{"type":"local","command":[...],"enabled":false}`) para activación bajo demanda.
    Si no se eligió ningún server (o ninguno tiene runner), **no** crear `.mcp.json` ni bloque `mcp`.
 
 8. **Git inicial (opcional).**

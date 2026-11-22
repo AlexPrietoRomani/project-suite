@@ -1,4 +1,4 @@
-<!-- source-sha256: 265648267434ade14a36bb7d8b08f5c0fb9416a6841b216754a3be45b7d56c95 -->
+<!-- source-sha256: e950ab03a0e779cd392a4c2f8cd2e81a63a37cb7260423bde6e544f1f442c999 -->
 <!DOCTYPE html>
 <html lang="es" data-theme="dark">
 <head>
@@ -1048,12 +1048,12 @@
   <script id="arch-data" type="application/json">
 {
   "meta": {
-    "title": "Arquitectura — project-suite (v1.9.0)",
+    "title": "Arquitectura — project-suite (v1.9.1)",
     "subtitle": "Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).",
     "flows_count": 8,
     "components_count": 70,
     "invariants_count": 23,
-    "adrs_count": 17
+    "adrs_count": 18
   },
   "views": [
     {
@@ -1150,7 +1150,7 @@
         },
         {
           "id": "Sistema",
-          "label": "🖥️ project-suite v1.9.0",
+          "label": "🖥️ project-suite v1.9.1",
           "color": "#4dabf7",
           "parent_id": null,
           "children": [
@@ -3473,7 +3473,7 @@
       "name": "ADRs",
       "description": "Registro de Decisiones Arquitectónicas tomadas y descartadas",
       "diagram_type": "adrs_table",
-      "badge": "17",
+      "badge": "18",
       "components": [],
       "boundaries": [],
       "connections": []
@@ -3651,6 +3651,11 @@
       "decision": "Verificación Activa del Orquestador (\"Cero Confianza Ciega\") y Auditoría en Frío obligatoria",
       "alternative": "Aprobar Sub fases/Fases por reporte verbal del especialista o dejar la Auditoría en Frío como opcional",
       "rationale": "Garantiza cero auto-aprobación: todo cierre no trivial y toda nueva Fase/plan/spec se valida contra diff real, tests re-ejecutados por un Ejecutor distinto y lectura en frío sin contexto"
+    },
+    {
+      "decision": "Política MCP v2 (CLI/Script primero + `\"x-project-suite\": {\"startup\": \"off\"}` bajo demanda) y compactación de descripciones `always-on` (<= 200 chars/skill, `< 5000` chars totales)",
+      "alternative": "Activar servidores MCP pesados (`enabled: true`) en cada sesión y mantener descripciones frontmatter extensas con referencias incrustadas",
+      "rationale": "Reduce drásticamente el overhead de tokens `always-on` en el catálogo de skills, evita procesos/tools MCP ociosos mediante carga perezosa / Tool Search y prioriza CLIs deterministas (`npx playwright test`, `scripts/suite.py`)"
     }
   ],
   "search_index": [
@@ -4701,6 +4706,13 @@
       "id": "adr-Verificación Activa del Orques",
       "title": "Verificación Activa del Orquestador (\"Cero Confianza Ciega\") y Auditoría en Frío obligatoria",
       "subtitle": "Garantiza cero auto-aprobación: todo cierre no trivial y toda nueva Fase/plan/spec se valida contra diff real, tests re-ejecutados por un Ejecutor distinto y lectura en frío sin contexto",
+      "category": "adr",
+      "targetViewId": "adrs"
+    },
+    {
+      "id": "adr-Política MCP v2 (CLI/Script pr",
+      "title": "Política MCP v2 (CLI/Script primero + `\"x-project-suite\": {\"startup\": \"off\"}` bajo demanda) y compactación de descripciones `always-on` (<= 200 chars/skill, `< 5000` chars totales)",
+      "subtitle": "Reduce drásticamente el overhead de tokens `always-on` en el catálogo de skills, evita procesos/tools MCP ociosos mediante carga perezosa / Tool Search y prioriza CLIs deterministas (`npx playwright test`, `scripts/suite.py`)",
       "category": "adr",
       "targetViewId": "adrs"
     }

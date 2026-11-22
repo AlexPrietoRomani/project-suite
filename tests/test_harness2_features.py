@@ -31,6 +31,7 @@ from scripts.validate_plugin import (
     check_python_compiles,
     check_script_references,
     collect_surface_census,
+    frontmatter,
     validate_plugin,
 )
 
@@ -441,7 +442,7 @@ class TestFase11Features(unittest.TestCase):
         self.assertIn("auditoria-en-frio.md", review_text)
 
     def test_codex_manifests_exist_and_version_synced(self) -> None:
-        """Verifica que los manifiestos de Codex existan y estén sincronizados en la versión 1.9.0."""
+        """Verifica que los manifiestos de Codex existan y estén sincronizados en la versión 1.9.1."""
         claude_path = ROOT / ".claude-plugin" / "plugin.json"
         codex_path = ROOT / ".codex-plugin" / "plugin.json"
         market_path = ROOT / ".agents" / "plugins" / "marketplace.json"
@@ -454,15 +455,15 @@ class TestFase11Features(unittest.TestCase):
         codex_data = json.loads(codex_path.read_text(encoding="utf-8"))
         market_data = json.loads(market_path.read_text(encoding="utf-8"))
 
-        self.assertEqual(claude_data.get("version"), "1.9.0")
-        self.assertEqual(codex_data.get("version"), "1.9.0")
+        self.assertEqual(claude_data.get("version"), "1.9.1")
+        self.assertEqual(codex_data.get("version"), "1.9.1")
         self.assertEqual(codex_data.get("version"), claude_data.get("version"))
         self.assertEqual(codex_data.get("skills"), "./skills/")
         self.assertEqual(codex_data.get("commands"), "./commands/")
 
         ps_plugins = [p for p in market_data.get("plugins", []) if p.get("name") == "project-suite"]
         self.assertEqual(len(ps_plugins), 1, "Debe existir project-suite en marketplace.json")
-        self.assertEqual(ps_plugins[0].get("version"), "1.9.0")
+        self.assertEqual(ps_plugins[0].get("version"), "1.9.1")
 
     def test_validate_plugin_detects_duplicate_opencode_plugin(self) -> None:
         """Verifica que validate_plugin() detecte error si opencode.json declara redundante project-suite.mjs."""
@@ -541,6 +542,86 @@ class TestFase12DocsAndGovernance(unittest.TestCase):
         self.assertIn("[-]", tmpl)
         self.assertIn("- **Depende de:**", tmpl)
         self.assertIn("- **Notas de ejecución:**", tmpl)
+
+
+class TestFase14HigieneTokensYMcpV2(unittest.TestCase):
+    """Pruebas estructurales de higiene documental, compactación de tokens y política MCP v2."""
+
+    def test_caveman_boundaries_and_no_generic_autotrigger(self) -> None:
+        """Verifica que caveman excluya docs/*.md y docstrings, y no tenga auto-trigger genérico."""
+        caveman = (ROOT / "skills" / "caveman" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertNotIn("Also auto-triggers when token efficiency is requested", caveman)
+        self.assertIn("docs/*.md", caveman)
+        self.assertIn("comments/docstrings", caveman)
+        self.assertIn("write normal", caveman)
+
+    def test_commands_count_and_help_agents_synced(self) -> None:
+        """Verifica que AGENTS.md, commands/help.md y package.json reflejen los 8 comandos (/fase, /track)."""
+        agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+        help_md = (ROOT / "commands" / "help.md").read_text(encoding="utf-8")
+        pkg = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
+
+        self.assertIn("8 commands", agents)
+        self.assertIn("/fase", agents)
+        self.assertIn("/track", agents)
+        self.assertIn("orquestacion", agents)
+
+        self.assertIn("Comandos (8)", help_md)
+        self.assertIn("/fase", help_md)
+        self.assertIn("/track", help_md)
+        self.assertIn("orquestacion", help_md)
+
+        self.assertIn("8 commands", pkg.get("description", ""))
+
+    def test_webapp_reference_extracted_and_skills_listing_compact(self) -> None:
+        """Verifica la referencia extraída de webapp-standards y skills_listing_chars < 5000."""
+        ref_path = ROOT / "skills" / "webapp-standards" / "references" / "estructura-y-deploy.md"
+        self.assertTrue(ref_path.exists(), f"Falta {ref_path}")
+        ref_text = ref_path.read_text(encoding="utf-8")
+        self.assertIn("tests/", ref_text)
+        self.assertNotIn("test/", ref_text)
+
+        webapp_skill = (ROOT / "skills" / "webapp-standards" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("estructura-y-deploy.md", webapp_skill)
+        self.assertNotIn("test/", webapp_skill)
+
+        heavies = (
+            "caveman",
+            "pull-request",
+            "auditar-coherencia",
+            "webapp-standards",
+            "construir",
+            "visualizar-datos",
+            "generar-diagramas",
+            "testear",
+            "verificar-dod",
+        )
+        for name in heavies:
+            fm = frontmatter(ROOT / "skills" / name / "SKILL.md")
+            self.assertIsNotNone(fm)
+            desc = fm.get("description", "")
+            self.assertLessEqual(len(desc), 200, f"{name} description excede 200 chars ({len(desc)})")
+
+        census = collect_surface_census(ROOT)
+        self.assertLess(census["skills_listing_chars"], 5000)
+
+    def test_mcp_v2_policy_in_init_command(self) -> None:
+        """Verifica que commands/init.md documente CLI primero y startup off bajo demanda."""
+        init_md = (ROOT / "commands" / "init.md").read_text(encoding="utf-8")
+        self.assertIn("CLI/Script primero", init_md)
+        self.assertIn('"startup":"off"', init_md)
+        self.assertIn('"enabled":false', init_md)
+        self.assertIn("Tool Search", init_md)
+
+    def test_surface_spec_strict_compliance(self) -> None:
+        """Verifica cumplimiento estricto de SURFACE_SPEC (<6000 por archivo, <16000 total)."""
+        errs = check_always_on_budget(ROOT)
+        self.assertEqual(errs, [], f"SURFACE_SPEC violado: {errs}")
+        census = collect_surface_census(ROOT)
+        self.assertLess(census["always_on_chars"], SURFACE_SPEC["always_on_max"])
+        for rel in SURFACE_SPEC["always_on_files"]:
+            n = len((ROOT / rel).read_text(encoding="utf-8"))
+            self.assertLess(n, SURFACE_SPEC["max_file_chars"], f"{rel} excede 6000 chars: {n}")
 
 
 if __name__ == "__main__":
