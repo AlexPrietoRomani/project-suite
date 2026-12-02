@@ -1,4 +1,4 @@
-# Arquitectura — project-suite (v1.9.2)
+# Arquitectura — project-suite (v1.10.0)
 
 > Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).
 
@@ -12,7 +12,7 @@ flowchart TB
         U1["👤 Desarrollador\n(Claude Code / opencode / Antigravity / Codex)"]
     end
 
-    subgraph Sistema["🖥️ project-suite v1.9.2"]
+    subgraph Sistema["🖥️ project-suite v1.10.0"]
         PLUGIN["Skills + Comandos + Hooks + Compiladores HTML"]
     end
 
@@ -62,6 +62,7 @@ flowchart LR
         RARCH["scripts/render_arch_html.py\n+ templates/html/arch_viewer.html"]
         LIDX["scripts/log_index.py\n+ indice-cues"]
         VAL["scripts/validate_plugin.py\n+ SurfaceSpec & census"]
+        MCPA["scripts/mcp_audit.py\n+ suite.py mcp-audit"]
     end
 
     HOOKSCC --> CFG
@@ -79,7 +80,7 @@ flowchart LR
     style CDX fill:#1a102e,stroke:#a855f7,color:#d8b4fe
 ```
 
-Una sola fuente de lógica (`hooks/project-suite-*.js`), dos entrypoints delgados por herramienta — evita duplicar la resolución de modo entre Claude Code y opencode. Los compiladores Python stdlib (`render_db_html.py` y `render_arch_html.py`) transforman `diseno_db.md` y `architecture.md` en visores HTML standalone sin requerir dependencias externas. Asimismo, `scripts/log_index.py` indexa la memoria de Cues transferibles en `docs/logs/log.md`, mientras `scripts/validate_plugin.py` audita el presupuesto context `always-on` (`SurfaceSpec`) y emite el censo cuantitativo de superficie (`--census`).
+Una sola fuente de lógica (`hooks/project-suite-*.js`), dos entrypoints delgados por herramienta — evita duplicar la resolución de modo entre Claude Code y opencode. Los compiladores Python stdlib (`render_db_html.py` y `render_arch_html.py`) transforman `diseno_db.md` y `architecture.md` en visores HTML standalone sin requerir dependencias externas. Asimismo, `scripts/log_index.py` indexa la memoria de Cues transferibles en `docs/logs/log.md`, `scripts/mcp_audit.py` (invocable vía `scripts/suite.py mcp-audit`) audita la huella de tokens de servidores MCP configurados, y `scripts/validate_plugin.py` audita el presupuesto context `always-on` (`SurfaceSpec`) y emite el censo cuantitativo de superficie (`--census`).
 
 ### 2.1 Puente dual de OpenCode (v1/v2)
 
@@ -97,9 +98,9 @@ La arquitectura de ejecución y gobernanza de `project-suite` organiza el trabaj
 
 ```mermaid
 flowchart TD
-    N1["Nivel 1: Orquestador\n(fable/opus | sol | argon)\nVisión global • Digiere fases • Cero código directo"]
-    N2["Nivel 2: Especialistas\n(sonnet | terra | flash)\nfront • back • db • qa • docs • plugin\nSesión persistente y reutilizable (sufijo -2 para paralelismo)"]
-    N3["Nivel 3: Ejecutores\n(haiku | luna | flash_lite)\nSubagentes efímeros (1 tarea) • DoD • Reportes • Auditoría en Frío"]
+    N1["Nivel 1: Orquestador\n(fable/opus | sol | neon)\nVisión global • Digiere fases • Cero código directo"]
+    N2["Nivel 2: Especialistas\n(sonnet | terra | hydrogen)\nfront • back • db • qa • docs • plugin\nSesión persistente y reutilizable (sufijo -2 para paralelismo)"]
+    N3["Nivel 3: Ejecutores\n(haiku | luna | flash)\nSubagentes efímeros (1 tarea) • DoD • Reportes • Auditoría en Frío"]
 
     N1 -->|"delega Sub fases digeridas"| N2
     N2 -->|"desglosa en Tareas atómicas"| N3
@@ -113,7 +114,7 @@ flowchart TD
 | Nivel | Rol y Alcance | Reglas de Ciclo de Vida |
 |---|---|---|
 | **Nivel 1 — Orquestador** | Sesión principal del usuario. Mantiene la visión estratégica del proyecto, digiere las Fases y Sub fases del Plan Maestro antes de delegarlas y evalúa los entregables devueltos. **No escribe código de aplicación directamente**. | Coordina el flujo global. Puede lanzar directamente subagentes de Nivel 3 (Ejecutores) para reportes, validaciones de DoD o Auditorías en Frío sin ensuciar su contexto. Excepcionalmente lanza Nivel 2 si requiere razonamiento pesado. |
-| **Nivel 2 — Especialista** | Sesiones persistentes por dominio (`front`, `back`, `db`, `qa`, `docs`, `plugin`). Recibe del Orquestador Fases o Sub fases ya digeridas con contratos y Criterios de Aceptación (AC) acotados. | **Reutilización obligatoria:** siempre se reutiliza la misma sesión/chat del especialista para todas las tareas de su dominio. Solo se lanza un segundo especialista con sufijo `-2` (ej. `front-2`) al paralelizar procesos simultáneos del mismo dominio. |
+| **Nivel 2 — Especialista** | Sesiones persistentes por dominio (`front`, `back`, `db`, `qa`, `docs`, `plugin`). Recibe del Orquestador Fases o Sub fases ya digeridas con contratos y Criterios de Aceptación (AC) acotados. | **Nombres cortos sin descripción de tarea** (`conteo-back` ✅ vs `conteo-back: ...` ❌) y **reutilización obligatoria** de la sesión. Sufijo `-2` solo en paralelismo independiente sin tocar los mismos archivos. Al cerrar y verificar una Fase, enviar `/clear` tras persistir todo en el repo. |
 | **Nivel 3 — Ejecutor** | Subagentes rápidos, ligeros y efímeros con contexto mínimo para una sola tarea o acción atómica. | Lanzados por el Especialista (para resolver Tareas pequeñas) o por el Orquestador (para reportes puntuales, validaciones o Auditorías en Frío). Nacen, ejecutan la tarea y terminan liberando la ventana del nivel superior. |
 
 #### Presets de Modelos por Agente
@@ -122,8 +123,10 @@ flowchart TD
 |---|---|---|---|
 | **Claude Code** | `fable` / `opus` | `sonnet` (Sonnet 5.5) | `haiku` (Haiku 5.5) *(fallback a `sonnet` solo si requiere razonamiento pesado)* |
 | **Codex** | `sol` | `terra` | `luna` |
-| **Antigravity** | `argon` (`pro`) | `flash` (Gemini 3.8 Flash, reutilizado por `conversationId`) | `flash_lite` (Flash Lite) o `flash` efímero de 1 sola tarea |
-| **OpenCode** | Según proveedor activo (`opus` / `sol` / `argon` / `model`) | Modelo especialista (`sonnet` / `terra` / `flash` / `model`) | Modelo ejecutor (`haiku` / `luna` / `flash_lite` / `small_model`) |
+| **Antigravity** | `neon` (`gemini-4-neon-medium`) | `hydrogen` (`gemini-4-hydrogen-medium`, reutilizado por `conversationId` o `agy -p --model`) | `flash` (efímero de 1 tarea, o `invoke_subagent` `pro\|flash\|flash_lite`) |
+| **OpenCode** | Según proveedor activo (`opus` / `sol` / `neon` / `model`) | Modelo especialista (`sonnet` / `terra` / `hydrogen` / `model`) | Modelo ejecutor (`haiku` / `luna` / `flash` / `small_model`) |
+
+La skill **`orquestador`** (23ª skill) permite activar explícitamente en la sesión el **Modo Orquestador** (por defecto, delega y verifica) o el **Modo Directo/Simple** (ejecución directa en el mismo chat manteniendo `testear`, `verificar-dod` y `semantic-commit`).
 
 #### Topologías y Política de Visibilidad (`.project-suite/orchestration.json`)
 
@@ -150,7 +153,7 @@ Para combatir el **sesgo de autor** (releer especificaciones, planes o código c
 ### 2.4 Soporte Nativo para OpenAI Codex
 
 Desde la versión **1.8.0**, project-suite cuenta con soporte nativo de primera clase para **OpenAI Codex**:
-- **Manifiestos dedicados:** `.codex-plugin/plugin.json` y el catálogo `.agents/plugins/marketplace.json` exponen nativamente las 22 skills, los comandos y `.mcp.json` además de `AGENTS.md`.
+- **Manifiestos dedicados:** `.codex-plugin/plugin.json` y el catálogo `.agents/plugins/marketplace.json` exponen nativamente las 23 skills, los comandos y `.mcp.json` además de `AGENTS.md`.
 - **Limpieza de configuración:** Se elimina la duplicación de `"plugin"` redundante en `opencode.json`, normalizando la convivencia de Codex con otros arneses.
 - **Validación automatizada:** `scripts/validate_plugin.py` verifica la paridad entre los manifiestos de Claude Code, Antigravity, OpenCode y Codex garantizando coherencia en versión, descripciones y presupuesto de superficie context `always-on`.
 
@@ -329,7 +332,7 @@ flowchart LR
 - **Claude Code:** marketplace local, caché versionada por `plugin.json`.
 - **opencode / npm (`@alexprietoromani/project-suite`):** publicación automatizada mediante `.github/workflows/publish-npm.yml` al empujar tags `v*` (o por `workflow_dispatch`, con opción `dry_run`); corre los gates de `ci.yml`, valida coherencia tag ↔ `package.json` de forma idempotente y autentica con **npm Trusted Publishing (OIDC)** o `NPM_TOKEN`. También puede usarse desde checkout local (`.opencode/plugins/project-suite.mjs`).
 - **Antigravity:** `agy plugin install <url-o-ruta>` — requiere el `plugin.json` raíz (1.5.0+), validado con `agy plugin validate`. `gemini-extension.json` se conserva para el Gemini CLI legacy (enterprise/API-key).
-- **OpenAI Codex:** manifiesto nativo `.codex-plugin/plugin.json` y catálogo `.agents/plugins/marketplace.json`, que exponen las 22 skills, comandos y `.mcp.json` con soporte completo.
+- **OpenAI Codex:** manifiesto nativo `.codex-plugin/plugin.json` y catálogo `.agents/plugins/marketplace.json`, que exponen las 23 skills, comandos y `.mcp.json` con soporte completo.
 - La caché se indexa por número de versión — sin bump de `plugin.json`, `/plugin marketplace update` puede no detectar cambios.
 - No hay build/compilación de código de aplicación — el plugin es Markdown + JS/Python interpretados directamente.
 
@@ -356,3 +359,4 @@ flowchart LR
 | Verificación Activa del Orquestador ("Cero Confianza Ciega") y Auditoría en Frío obligatoria | Aprobar Sub fases/Fases por reporte verbal del especialista o dejar la Auditoría en Frío como opcional | Garantiza cero auto-aprobación: todo cierre no trivial y toda nueva Fase/plan/spec se valida contra diff real, tests re-ejecutados por un Ejecutor distinto y lectura en frío sin contexto |
 | Política MCP v2 (CLI/Script primero + `"x-project-suite": {"startup": "off"}` bajo demanda) y compactación de descripciones `always-on` (<= 200 chars/skill, `< 5000` chars totales) | Activar servidores MCP pesados (`enabled: true`) en cada sesión y mantener descripciones frontmatter extensas con referencias incrustadas | Reduce drásticamente el overhead de tokens `always-on` en el catálogo de skills, evita procesos/tools MCP ociosos mediante carga perezosa / Tool Search y prioriza CLIs deterministas (`npx playwright test`, `scripts/suite.py`) |
 | Hardening operativo v1.9.2 (candados multi-sesión `locks.py`, atribución de rojos `--atribuir-rojos`, mutaciones `mutar.py`, `.project-suite/config.json`, commits `git commit -F` y PRs sin `--delete-branch` ni ruptura de apilados) | Ejecución concurrente sin lock, commits `-m "..."` vulnerables a backticks en shell y `--delete-branch` automático | Evita colisiones de `pytest` entre sesiones, protege ramas protegidas y PRs apilados (`gh pr list --base` + `MERGED`), elimina expansiones de shell en commits y estandariza handoffs N2→N1 con `plantilla-entrega.md` |
+| Fase 16 v1.10.0: skill `orquestador` (23ª skill, modos `orquestador`/`directo` + `/clear`), preset Antigravity `neon -> hydrogen -> flash` (`agy -p --model` / `invoke_subagent`), invariantes verificables PDD-Kit, regla `klav` (cero exposición de `.env`) y `scripts/mcp_audit.py` (`suite.py mcp-audit`) | Dejar el modo de sesión implícito, mantener preset Antigravity desactualizado, mezclar invariantes críticos dentro de E2E, permitir lectura de `.env` y carecer de auditoría de tokens MCP | Estandariza el arranque de sesión (`orquestador` vs `directo`) con nombres cortos y limpieza `/clear` post-fase, alinea modelos Gemini 4, separa invariantes críticos verificables por propiedades/`mutar.py`, prohíbe exponer secretos al contexto del LLM y mide el ahorro de tokens MCP con `agy mcp disable/enable` |

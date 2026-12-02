@@ -61,7 +61,7 @@ class TestSurfaceValidatorAndCensus(unittest.TestCase):
         self.assertLessEqual(census["always_on_chars"], SURFACE_SPEC["always_on_max"])
         self.assertGreater(census["skills_listing_chars"], 1000)
         self.assertLessEqual(census["skills_listing_chars"], SURFACE_SPEC["skills_listing_max"])
-        self.assertEqual(census["skills"], 22)
+        self.assertEqual(census["skills"], 23)
         self.assertGreaterEqual(census["scripts"], 5)
         self.assertEqual(census["templates"], 7)
 
@@ -351,7 +351,7 @@ class TestCliAndHarnessIntegration(unittest.TestCase):
         data = json.loads(res.stdout)
         self.assertIn("always_on_chars", data)
         self.assertIn("skills", data)
-        self.assertEqual(data["skills"], 22)
+        self.assertEqual(data["skills"], 23)
 
     def test_cli_log_index_check_and_query(self) -> None:
         """Simula la invocacion CLI de python scripts/log_index.py con flags --check y --query."""
@@ -442,7 +442,7 @@ class TestFase11Features(unittest.TestCase):
         self.assertIn("auditoria-en-frio.md", review_text)
 
     def test_codex_manifests_exist_and_version_synced(self) -> None:
-        """Verifica que los manifiestos de Codex existan y estén sincronizados en la versión 1.9.2."""
+        """Verifica que los manifiestos de Codex existan y estén sincronizados en la versión 1.10.0."""
         claude_path = ROOT / ".claude-plugin" / "plugin.json"
         codex_path = ROOT / ".codex-plugin" / "plugin.json"
         market_path = ROOT / ".agents" / "plugins" / "marketplace.json"
@@ -455,15 +455,15 @@ class TestFase11Features(unittest.TestCase):
         codex_data = json.loads(codex_path.read_text(encoding="utf-8"))
         market_data = json.loads(market_path.read_text(encoding="utf-8"))
 
-        self.assertEqual(claude_data.get("version"), "1.9.2")
-        self.assertEqual(codex_data.get("version"), "1.9.2")
+        self.assertEqual(claude_data.get("version"), "1.10.0")
+        self.assertEqual(codex_data.get("version"), "1.10.0")
         self.assertEqual(codex_data.get("version"), claude_data.get("version"))
         self.assertEqual(codex_data.get("skills"), "./skills/")
         self.assertEqual(codex_data.get("commands"), "./commands/")
 
         ps_plugins = [p for p in market_data.get("plugins", []) if p.get("name") == "project-suite"]
         self.assertEqual(len(ps_plugins), 1, "Debe existir project-suite en marketplace.json")
-        self.assertEqual(ps_plugins[0].get("version"), "1.9.2")
+        self.assertEqual(ps_plugins[0].get("version"), "1.10.0")
 
     def test_validate_plugin_detects_duplicate_opencode_plugin(self) -> None:
         """Verifica que validate_plugin() detecte error si opencode.json declara redundante project-suite.mjs."""
@@ -660,6 +660,80 @@ class TestFase15HardeningOperativo(unittest.TestCase):
         self.assertIn("instalaciones duplicadas", init_md.lower())
         self.assertIn(".project-suite/config.json", init_md)
         self.assertIn("protectedBranches", init_md)
+
+
+class TestFase16OrquestadorPddMcpAudit(unittest.TestCase):
+    """Pruebas estructurales para Fase 16 (v1.10.0): skill orquestador, PDD-Kit, klav y mcp-audit."""
+
+    def test_orquestador_skill_structure_modes_and_antigravity_preset(self) -> None:
+        """Verifica skills/orquestador/SKILL.md: frontmatter <= 190, modos, /clear, agy -p y preset neon/hydrogen/flash."""
+        skill_path = ROOT / "skills" / "orquestador" / "SKILL.md"
+        self.assertTrue(skill_path.exists(), f"Falta {skill_path}")
+        fm = frontmatter(skill_path)
+        self.assertIsNotNone(fm)
+        self.assertEqual(fm.get("name"), "orquestador")
+        desc = fm.get("description", "")
+        self.assertLessEqual(len(desc), 190, f"description de orquestador excede 190 chars ({len(desc)})")
+
+        content = skill_path.read_text(encoding="utf-8")
+        low = content.lower()
+        self.assertIn("orquestador", low)
+        self.assertIn("directo", low)
+        self.assertIn("/clear", content)
+        self.assertIn("agy -p", content)
+        self.assertIn("neon", content)
+        self.assertIn("hydrogen", content)
+        self.assertIn("flash", content)
+        self.assertIn("conteo-back", content)
+
+        orq_ref = (
+            ROOT / "skills" / "construir" / "references" / "orquestacion-3-niveles.md"
+        ).read_text(encoding="utf-8")
+        for token in ("neon", "hydrogen", "flash", "agy -p", "/clear", "conteo-back"):
+            self.assertIn(token, orq_ref, f"Falta '{token}' en orquestacion-3-niveles.md")
+
+    def test_pdd_kit_verifiable_invariants_documented(self) -> None:
+        """Verifica que especificar, planificar y plantilla-entrega documenten invariantes críticos verificables."""
+        targets = (
+            ROOT / "skills" / "especificar" / "SKILL.md",
+            ROOT / "skills" / "planificar" / "SKILL.md",
+            ROOT / "skills" / "construir" / "references" / "plantilla-entrega.md",
+        )
+        for path in targets:
+            txt = path.read_text(encoding="utf-8")
+            self.assertIn("Invariantes críticos verificables", txt, f"Falta sección de invariantes en {path}")
+            self.assertIn("PDD-Kit", txt, f"Falta referencia PDD-Kit en {path}")
+            self.assertIn("scripts/mutar.py", txt, f"Falta scripts/mutar.py en {path}")
+
+    def test_klav_secrets_and_mcp_audit_documented(self) -> None:
+        """Verifica regla de cero exposición de secretos (klav) y mcp-audit en backend-standards e init.md."""
+        targets = (
+            ROOT / "skills" / "backend-standards" / "SKILL.md",
+            ROOT / "commands" / "init.md",
+        )
+        for path in targets:
+            txt = path.read_text(encoding="utf-8")
+            self.assertIn("klav", txt, f"Falta regla klav en {path}")
+            self.assertIn(".env.example", txt, f"Falta .env.example en {path}")
+            self.assertIn("scripts/suite.py mcp-audit", txt, f"Falta mcp-audit en {path}")
+            self.assertIn("agy mcp", txt, f"Falta agy mcp disable/enable en {path}")
+
+    def test_always_on_surface_spec_and_23_skills_synced(self) -> None:
+        """Verifica SURFACE_SPEC (<6000/archivo, <16000 total) y 23 skills + orquestador + preset Antigravity."""
+        errs = check_always_on_budget(ROOT)
+        self.assertEqual(errs, [], f"SURFACE_SPEC violado: {errs}")
+        census = collect_surface_census(ROOT)
+        self.assertEqual(census["skills"], 23)
+        self.assertLess(census["always_on_chars"], SURFACE_SPEC["always_on_max"])
+        for rel in SURFACE_SPEC["always_on_files"]:
+            n = len((ROOT / rel).read_text(encoding="utf-8"))
+            self.assertLess(n, SURFACE_SPEC["max_file_chars"], f"{rel} excede 6000 chars: {n}")
+
+        for rel in ("AGENTS.md", "CLAUDE.md", "templates/generated/rules-body.tmpl.md"):
+            txt = (ROOT / rel).read_text(encoding="utf-8")
+            self.assertIn("orquestador", txt, f"Falta orquestador en {rel}")
+            self.assertIn("23 skills", txt, f"Falta '23 skills' en {rel}")
+            self.assertIn("neon -> hydrogen -> flash", txt, f"Falta preset neon -> hydrogen -> flash en {rel}")
 
 
 if __name__ == "__main__":

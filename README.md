@@ -5,10 +5,10 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.9.2-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.10.0-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837?style=flat-square" alt="npm package">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20opencode%20%7C%20Antigravity%20%7C%20Codex-111111?style=flat-square" alt="Works with Claude Code, opencode, Antigravity and Codex">
-  <img src="https://img.shields.io/badge/skills-22-111111?style=flat-square" alt="22 skills">
+  <img src="https://img.shields.io/badge/skills-23-111111?style=flat-square" alt="23 skills">
   <img src="https://img.shields.io/badge/commands-8-111111?style=flat-square" alt="8 commands">
   <img src="https://img.shields.io/badge/license-MIT-111111?style=flat-square" alt="MIT license">
 </p>
@@ -131,7 +131,7 @@ When each Sub fase closes, `construir` contrasts what was learned against the pe
 
 | Script | Responsibility | Key Flags / Commands |
 |---|---|---|
-| `scripts/suite.py` | Unified project governance CLI. Single entry point for status checks and maintenance. | `status`, `verify`, `sync`, `audit`, `hooks`, `dod` |
+| `scripts/suite.py` | Unified project governance CLI. Single entry point for status checks and maintenance. | `status`, `verify`, `sync`, `audit`, `hooks`, `dod`, `mcp-audit` |
 | `scripts/scaffold_project.py` | Deterministic spec-driven project scaffolder. Generates templates, rules, and configuration. | `--visibility`, `--agent`, `--orchestration`, `--stack`, `--rules` |
 | `scripts/nueva_fase.py` | Deterministic new Fase generator. Scaffolds `fases/FNN-slug.md`, updates `plan_maestro.md`, and rebuilds the board index with zero drift. | `--title`, `--objetivo`, `--subfases` |
 | `scripts/verificar_dod.py` | Deterministic Definition of Done gate. Evaluates tests, coverage, DB drift, and emits auditable JSONL receipts. | `--fase`, `--subfase`, `--tarea`, `--json` (writes to `docs/logs/recibos/`) |
@@ -145,9 +145,9 @@ Project-suite coordinates execution across a 3-level hierarchy (`Orchestrator ->
 
 ```mermaid
 flowchart TD
-    N1["Level 1: Orchestrator\n(fable/opus | sol | argon)\nGlobal vision • Digests phases • No direct code"]
-    N2["Level 2: Specialists\n(sonnet | terra | flash)\nfront • back • db • qa • docs • plugin\nPersistent session (reuse chat, -2 for concurrency)"]
-    N3["Level 3: Executors\n(haiku | luna | flash_lite)\nEphemeral subagents • 1 task • DoD • Reports • Cold Audit"]
+    N1["Level 1: Orchestrator\n(fable/opus | sol | neon)\nGlobal vision • Digests phases • No direct code"]
+    N2["Level 2: Specialists\n(sonnet | terra | hydrogen)\nfront • back • db • qa • docs • plugin\nPersistent session (reuse chat, -2 for concurrency)"]
+    N3["Level 3: Executors\n(haiku | luna | flash)\nEphemeral subagents • 1 task • DoD • Reports • Cold Audit"]
 
     N1 -->|"delegates digested subphases"| N2
     N2 -->|"breaks down into atomic tasks"| N3
@@ -168,8 +168,8 @@ flowchart TD
 |---|---|---|---|
 | **Claude Code** | `fable` / `opus` | `sonnet` (Sonnet 5.5) | `haiku` (Haiku 5.5) *(fallback to `sonnet` for heavy reasoning)* |
 | **Codex** | `sol` | `terra` | `luna` |
-| **Antigravity** | `argon` (`pro`) | `flash` (Gemini Flash, reused via `conversationId`) | `flash_lite` (Flash Lite) or ephemeral 1-task `flash` |
-| **OpenCode** | Active provider (`opus` / `sol` / `argon` / `model`) | Domain model (`sonnet` / `terra` / `flash` / `model`) | Lightweight model (`haiku` / `luna` / `flash_lite` / `small_model`) |
+| **Antigravity** | `neon` (`gemini-4-neon-medium`) | `hydrogen` (`gemini-4-hydrogen-medium`, reused via `conversationId` or `agy -p --model`) | `flash` (ephemeral 1-task, or `invoke_subagent` `pro\|flash\|flash_lite`) |
+| **OpenCode** | Active provider (`opus` / `sol` / `neon` / `model`) | Domain model (`sonnet` / `terra` / `hydrogen` / `model`) | Lightweight model (`haiku` / `luna` / `flash` / `small_model`) |
 
 ### Private vs. Public Repositories (`.project-suite/orchestration.json`)
 
@@ -200,7 +200,7 @@ Findings are triaged by the Orchestrator into `fix-now` (immediate resolution be
 | `/audit` | Audits the WHOLE repo against `architecture.md` and `diseno_db.md`: detects global drift. |
 | `/help` | Quick reference for commands and skills. |
 
-## Skills (22)
+## Skills (23)
 
 **Documents:** `especificar` (description + architecture + DB design), `planificar` (master plan + board), `bitacora` (incident log), `ejecucion` (setup/deploy guide).
 
@@ -208,7 +208,7 @@ Findings are triaged by the Orchestrator into `fix-now` (immediate resolution be
 
 **Architecture and language standards:** `frontend-standards`, `backend-standards`, `python`, `r`, `rust`, `astro`, `sql`, `ts`, `webapp`.
 
-**Packaged:** `generar-diagramas` (Mermaid), `semantic-commit`, `pull-request`, `caveman`, `visualizar-datos`.
+**Packaged:** `orquestador` (Orchestrator vs. Direct/Simple session mode), `generar-diagramas` (Mermaid), `semantic-commit`, `pull-request`, `caveman`, `visualizar-datos`.
 
 ## Install
 
@@ -249,7 +249,7 @@ One default export (`.opencode/plugins/project-suite.mjs`) serves both APIs: v2 
 
 The repo ships a tree generated from the same source:
 
-- `.opencode/skills/` — the 22 skills (native opencode SKILL.md)
+- `.opencode/skills/` — the 23 skills (native opencode SKILL.md)
 - `.opencode/command/` — `/init`, `/nueva-fase`, `/modo`, `/track`, `/fase`, `/review`, `/audit`, `/help`
 - `.opencode/plugins/project-suite.mjs` — the dual-contract plugin (v1 `server()` + v2 `setup(ctx)`)
 - `.opencode/plugins/index.js` — autodiscovery entrypoint for OpenCode v2 (re-exports the plugin; v2 discovers local plugins by convention without any JSON registration)
@@ -270,13 +270,13 @@ Antigravity CLI (`agy`) is the successor to Gemini CLI — a new Go-based termin
 agy plugin install https://github.com/AlexPrietoRomani/project-suite
 ```
 
-The plugin root ships a `plugin.json` manifest; `agy plugin validate` processes the 22 skills and converts the 8 commands into skills (so they are typed in chat, e.g. `/review` as a message, instead of being picked from a slash menu). Known limitation: the lifecycle hooks (ambient mode reminder) are wired for Claude Code and opencode only, not for Antigravity yet.
+The plugin root ships a `plugin.json` manifest; `agy plugin validate` processes the 23 skills and converts the 8 commands into skills (so they are typed in chat, e.g. `/review` as a message, instead of being picked from a slash menu). Known limitation: the lifecycle hooks (ambient mode reminder) are wired for Claude Code and opencode only, not for Antigravity yet.
 
 ### OpenAI Codex
 
 project-suite provides native, first-class support for OpenAI Codex:
 
-- **Manifests:** `.codex-plugin/plugin.json` exposes the 22 skills (`skills/`), the 8 commands (`commands/`), and `.mcp.json`. The catalog `.agents/plugins/marketplace.json` allows discovery and local installation.
+- **Manifests:** `.codex-plugin/plugin.json` exposes the 23 skills (`skills/`), the 8 commands (`commands/`), and `.mcp.json`. The catalog `.agents/plugins/marketplace.json` allows discovery and local installation.
 - **Rules & Instructions:** Consumes `AGENTS.md` natively for system-level instructions and governance rules.
 - **Orchestration:** Fully supports the 3-level hierarchical model using Codex presets (`sol` Orchestrator -> `terra` Specialist -> `luna` Executor).
 
@@ -285,7 +285,7 @@ Example `.codex-plugin/plugin.json`:
 ```json
 {
   "name": "project-suite",
-  "version": "1.9.2",
+  "version": "1.10.0",
   "description": "Spec-driven project scaffolder and governor",
   "skills": "./skills/",
   "commands": "./commands/",
@@ -365,7 +365,7 @@ If the package is private, use an internal registry and change `publishConfig.ac
 | Claude Code | ✅ Full | `/plugin marketplace add AlexPrietoRomani/project-suite` |
 | opencode | ✅ Full | v2: `{ "plugins": [...] }` in `opencode.json`/`cli.json` or `opencode plugin add`; v1: `{ "plugin": [...] }` |
 | Antigravity CLI | ✅ Full | `agy plugin install https://github.com/AlexPrietoRomani/project-suite` |
-| Codex | ✅ Full | Native support via `.codex-plugin/plugin.json` and `.agents/plugins/marketplace.json` (exposes all 22 skills, commands, `.mcp.json` and `AGENTS.md`) |
+| Codex | ✅ Full | Native support via `.codex-plugin/plugin.json` and `.agents/plugins/marketplace.json` (exposes all 23 skills, commands, `.mcp.json` and `AGENTS.md`) |
 | Gemini CLI | ⚠️ Legacy (enterprise / API keys) | `gemini extensions install https://github.com/AlexPrietoRomani/project-suite` |
 | Cursor / Windsurf | 🔜 Coming soon | Requires `.cursor/rules/` and `.windsurf/rules/` |
 

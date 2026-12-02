@@ -1,7 +1,7 @@
 {
   "name": "@alexprietoromani/project-suite",
-  "version": "1.9.2",
-  "description": "Spec-driven project scaffolder/governor: plan first, build in phases, enforce quality gates. 22 skills, 8 commands, works with Claude Code, OpenAI Codex, and opencode.",
+  "version": "1.10.0",
+  "description": "Spec-driven project scaffolder/governor: plan first, build in phases, enforce quality gates. 23 skills, 8 commands, works with Claude Code, OpenAI Codex, and opencode.",
   "keywords": ["opencode-plugin", "claude-code-plugin", "codex-plugin", "spec-driven", "planning", "testing", "project-management", "skills"],
   "license": "MIT",
   "author": {
