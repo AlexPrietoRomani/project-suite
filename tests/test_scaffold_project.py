@@ -264,10 +264,24 @@ class TestScaffoldProjectIntegration(unittest.TestCase):
             self.assertEqual(len(result["rules"]), 2)
             self.assertEqual(len(result["companions"]), 2)
 
-            # Comprobar modo de disciplina
+            # Comprobar modo de disciplina y config.json de herramientas
             mode_path = target_path / ".project-suite" / "mode"
             self.assertTrue(mode_path.exists())
             self.assertEqual(mode_path.read_text(encoding="utf-8").strip(), "estricto")
+
+            tools_cfg_path = target_path / ".project-suite" / "config.json"
+            self.assertTrue(tools_cfg_path.exists())
+            self.assertEqual(result["tools_config_file"], str(tools_cfg_path))
+            tools_cfg = json.loads(tools_cfg_path.read_text(encoding="utf-8"))
+            self.assertEqual(
+                tools_cfg,
+                {
+                    "pythonBin": "python",
+                    "boardTool": "scripts/tablero.py",
+                    "baseBranch": "main",
+                    "protectedBranches": ["main", "master", "integracion", "develop"],
+                },
+            )
 
             # Comprobar visores HTML compañeros generados
             db_md = target_path / "docs" / "db" / "diseno_db.md"
@@ -422,9 +436,9 @@ class TestScaffoldProject(unittest.TestCase):
                 "executor": "luna",
             },
             "antigravity": {
-                "orchestrator": "argon",
-                "specialist": "flash",
-                "executor": "flash_lite",
+                "orchestrator": "neon",
+                "specialist": "hydrogen",
+                "executor": "flash",
             },
             "opencode": {
                 "orchestrator": "primary",

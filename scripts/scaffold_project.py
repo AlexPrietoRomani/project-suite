@@ -165,9 +165,9 @@ MODEL_PRESETS: dict[str, dict[str, str]] = {
         "executor": "luna",
     },
     "antigravity": {
-        "orchestrator": "argon",
-        "specialist": "flash",
-        "executor": "flash_lite",
+        "orchestrator": "neon",
+        "specialist": "hydrogen",
+        "executor": "flash",
     },
     "opencode": {
         "orchestrator": "primary",
@@ -583,6 +583,19 @@ def scaffold_project(
         json.dumps(orch_cfg, indent=2) + "\n", encoding="utf-8"
     )
 
+    # 3c. Configuracion de herramientas de proyecto (.project-suite/config.json)
+    tools_config_file = mode_dir / "config.json"
+    if not tools_config_file.exists():
+        tools_cfg = {
+            "pythonBin": "python",
+            "boardTool": "scripts/tablero.py",
+            "baseBranch": "main",
+            "protectedBranches": ["main", "master", "integracion", "develop"],
+        }
+        tools_config_file.write_text(
+            json.dumps(tools_cfg, indent=2) + "\n", encoding="utf-8"
+        )
+
     # 4. Creación o actualización de .gitignore
     gitignore_file = resolved_target / ".gitignore"
     desired_gitignore = build_gitignore_content(stack=stack, version_work=version_work)
@@ -665,6 +678,7 @@ def scaffold_project(
         "rules": [str(p) for p in rules_created],
         "mode_file": str(mode_file),
         "orchestration_file": str(orchestration_file),
+        "tools_config_file": str(tools_config_file),
         "orchestration": orch_cfg,
         "gitignore": str(gitignore_file),
         "companions": [str(p) for p in companions_created],

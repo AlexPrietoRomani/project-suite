@@ -73,6 +73,7 @@ EXPECTED_SKILLS = {
     "python-standards",
     "r-standards",
     "visualizar-datos",
+    "orquestador",
 }
 
 

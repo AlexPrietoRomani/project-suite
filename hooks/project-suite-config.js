@@ -111,9 +111,9 @@ const MODEL_PRESETS = {
     executor: 'luna',
   },
   antigravity: {
-    orchestrator: 'argon',
-    specialist: 'flash',
-    executor: 'flash_lite',
+    orchestrator: 'neon',
+    specialist: 'hydrogen',
+    executor: 'flash',
   },
   opencode: {
     orchestrator: 'primary',

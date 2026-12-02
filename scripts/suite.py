@@ -32,6 +32,7 @@ SUBCOMMAND_SCRIPTS: dict[str, str] = {
     "sync": "sync_opencode.py",
     "lock": "locks.py",
     "mutate": "mutar.py",
+    "mcp-audit": "mcp_audit.py",
 }
 
 
@@ -372,6 +373,7 @@ def build_parser() -> argparse.ArgumentParser:
   sync         Sincronización de skills hacia .opencode (sync_opencode.py)
   lock         Ejecución serializada con lock cooperativo (locks.py)
   mutate       Prueba de mutación puntual con restauración segura (mutar.py)
+  mcp-audit    Auditoría de servidores MCP y overhead por turno (mcp_audit.py)
   html         Compilación y verificación de visores HTML (render_arch/render_db)
   status       Resumen ejecutivo determinista de salud del repositorio
 """,
