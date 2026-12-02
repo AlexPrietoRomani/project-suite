@@ -12,9 +12,10 @@
 ### Nivel 2 — Especialista (`front`, `back`, `db`, `qa`, `docs`, `plugin`)
 
 - Recibe del Orquestador una **Fase o Sub fase ya digerida**: contexto acotado, contratos y criterios de aceptación (AC) — no el plan completo ni el historial de la conversación.
-- **Nombres cortos e identificables:** `front`, `back`, `db`, `qa`, `docs`, `plugin`.
+- **Nombres cortos e identificables (sin descripción de tarea):** usa solo dominio/módulo, nunca incluyas la tarea en el nombre (`conteo-back` ✅ vs `conteo-back: parquet local...` ❌; renombrar de inmediato si incumple).
 - **Reutilización obligatoria:** siempre se reutiliza el mismo chat/sesión del especialista para todas las tareas de su dominio (continuando contexto o tras limpieza); nunca se abren múltiples sesiones redundantes de la misma especialidad.
-- **Regla de paralelismo (`-2`):** solo cuando se pueden paralelizar dos procesos **simultáneos de la misma especialidad** se lanza un segundo especialista con sufijo `-2` (ej. `front-2`, `back-2`).
+- **Regla de paralelismo (`-2`):** solo cuando se pueden paralelizar dos procesos **simultáneos de la misma especialidad sin tocar los mismos archivos** se lanza un segundo especialista con sufijo `-2` (ej. `front-2`, `back-2`, `conteo-back-2`).
+- **Limpieza post-fase (`/clear`):** al concluir y verificar completamente una Fase, envía `/clear` a los especialistas persistentes — asegurando **antes** que todas las decisiones, estado del tablero, logs y pendientes quedaron guardados en el repo.
 
 ### Nivel 3 — Ejecutor
 
@@ -29,10 +30,10 @@
 | :--- | :--- | :--- | :--- |
 | **Claude Code** | `fable` / `opus` | `sonnet` (Sonnet 5.5) | `haiku` (Haiku 5.5) *(fallback a `sonnet` solo si requiere razonamiento pesado)* |
 | **Codex** | `sol` | `terra` | `luna` |
-| **Antigravity** | `argon` (`pro`) | `flash` (Gemini 3.8 Flash, reutilizado por `conversationId`) | `flash_lite` (Flash Lite) o `flash` efímero de 1 sola tarea |
-| **OpenCode** | Según proveedor activo (`opus` / `sol` / `argon` / `model`) | Modelo especialista (`sonnet` / `terra` / `flash` / `model`) | Modelo ejecutor (`haiku` / `luna` / `flash_lite` / `small_model`) |
+| **Antigravity** | `neon` (`gemini-4-neon-medium`) | `hydrogen` (`gemini-4-hydrogen-medium`, reutilizado por `conversationId`) | `flash` (efímero de 1 tarea) |
+| **OpenCode** | Según proveedor activo (`opus` / `sol` / `neon` / `model`) | Modelo especialista (`sonnet` / `terra` / `hydrogen` / `model`) | Modelo ejecutor (`haiku` / `luna` / `flash` / `small_model`) |
 
-En OpenCode el preset se deriva del proveedor activo, o de los campos `model` (Nivel 1) y `small_model` (Nivel 3) de su configuración.
+En **Antigravity (`agy`)** existen dos vías de despacho: (1) subagente nativo `invoke_subagent` (enum `Model`: `pro | flash | flash_lite`), y (2) despacho CLI exacto `agy -p "<instrucción>" --model "gemini-4-hydrogen-medium" --dangerously-skip-permissions` cuando el usuario habilita ejecución CLI fuera del sandbox. En OpenCode el preset se deriva del proveedor activo, o de los campos `model` (Nivel 1) y `small_model` (Nivel 3) de su configuración. Para alternar entre modo Orquestador y Directo en una sesión, usa la skill [`orquestador`](../../orquestador/SKILL.md).
 
 ## 3. Política de Visibilidad y Topologías (`.project-suite/orchestration.json`)
 

@@ -59,6 +59,7 @@ Ejecuta estos pasos en orden. Cada paso que delega en una skill usa el tool `Ski
 
 6. **`.gitignore` (según `VERSION_WORK`).**
    Siempre añade los ignores estándar por lenguaje del stack detectado (Python: `__pycache__/`, `.venv/`, `*.pyc`; Node/TS/Astro: `node_modules/`, `.next/`, `.expo/`, `dist/`; R: `.Rhistory`, `.RData`) y `.env`.
+   - **Cero exposición de secretos al contexto (regla `klav`):** los agentes nunca leen ni imprimen `.env` real ni llaves/tokens en prompts o salidas; documenta las variables en `.env.example` y usa inyección externa vía `klav` o gestor de secretos.
    - **Archivos de trabajo** = `docs/task/`, `docs/plan/`, `docs/logs/`, `CLAUDE.md`, `AGENTS.md`, `.project-suite/`. La **spec compartible** (`docs/description_proyecto.md`, `docs/architecture/`, `docs/db/`, `docs/ejecucion.md`) NUNCA se ignora.
    - Si `VERSION_WORK` = `no` (por defecto): añade los archivos de trabajo a `.gitignore` (quedan locales, no se commitean nunca).
    - Si `VERSION_WORK` = `yes`: no los ignora (se versionan).
@@ -69,7 +70,7 @@ Ejecuta estos pasos en orden. Cada paso que delega en una skill usa el tool `Ski
    - **App web/UI** (tipo del paso 2): ofrece `playwright` para los tests E2E interactivos (prefiriendo `npx playwright test` para suites reproducibles).
    - **`codegraphcontext`** (indexa el código en un grafo, ~250 MB de RSS por sesión medidos —uvx + worker + kuzu—): preguntar con AskUserQuestion si se quiere; default **no** para repos chicos o sin código aún.
    - **Verificar el runner de cada server antes de escribirlo** (`command -v`): `npx` para playwright y `uvx` para codegraphcontext. Si falta el runner, informar (ej. `uvx no está instalado — usa 'pipx install uv' o 'uv tool install uv'; se omite codegraphcontext`) y **omitir ese server** sin abortar el resto del scaffold.
-   - **Bajo demanda (`startup: "off"`) y carga perezosa:** para evitar que MCPs pesados (`playwright`, `codegraphcontext`) arranquen procesos o inflen el prompt al inicio, configura por defecto `"x-project-suite": {"startup": "off"}` en `.mcp.json` (lo que genera `"enabled": false` en `opencode.json` para activarlos solo bajo demanda). En harnesses compatibles (Claude Code / Tool Search), habilita la carga perezosa (*lazy loading / Tool Search*) de herramientas MCP.
+   - **Bajo demanda (`startup: "off"`) y carga perezosa:** para evitar que MCPs pesados (`playwright`, `codegraphcontext`) arranquen procesos o inflen el prompt al inicio, configura por defecto `"x-project-suite": {"startup": "off"}` en `.mcp.json` (lo que genera `"enabled": false` en `opencode.json` para activarlos solo bajo demanda). En harnesses compatibles (Claude Code / Tool Search), habilita la carga perezosa (*lazy loading / Tool Search*) de herramientas MCP. Para auditar y ahorrar tokens de MCPs configurados en el equipo, usa `python scripts/suite.py mcp-audit` y conmuta servidores por demanda con `agy mcp disable <nombre>` / `agy mcp enable <nombre>`.
    Escribir solo los servers elegidos **y con runner presente** en `.mcp.json` (Claude Code), con versiones pinneadas (verificar la última estable al generar: `npm view @playwright/mcp version`; PyPI para codegraphcontext):
    ```json
    {"mcpServers":{

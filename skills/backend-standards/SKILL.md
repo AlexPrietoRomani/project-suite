@@ -82,6 +82,7 @@ Como agente de IA, DEBES cumplir estrictamente estas normativas al implementar s
 
 - **Autenticación y Autorización:** Valida tokens (JWT/PASETO/Session) y permisos granulares (RBAC/ABAC) en capas tempranas de middleware.
 - **Secretos Fuera del Código:** Cero credenciales o claves API en el código fuente. Usa variables de entorno validadas al arranque (`.env` con validación estricta).
+- **Cero exposición de secretos al contexto (regla `klav`):** los agentes nunca leen, copian ni imprimen `.env` real ni llaves en prompts, logs o recibos; inspeccionan solo `.env.example` y delegan la ejecución con credenciales reales a inyección externa vía `klav` o gestor de secretos del entorno.
 - **Logging Estructurado:** Genera logs en formato JSON que incluyan timestamp ISO, nivel de severidad, identificador de traza (`correlation_id` / `request_id`) y mensaje explicativo.
 
 ---
@@ -94,5 +95,6 @@ Como agente de IA, DEBES cumplir estrictamente estas normativas al implementar s
   - Define contratos de entrada/salida y evaluación formal de comportamiento sin ambigüedad en servicios y flujos asíncronos.
 - **modelcontextprotocol/servers (Introspección de Base de Datos y Core Tools):**
   - Para inspección directa de esquemas, consultas exploratorias y verificación de migraciones, aprovecha los servidores MCP oficiales (PostgreSQL, SQLite, Filesystem) para evitar desincronización entre la base de datos y el código.
+  - **Higiene y ahorro de tokens MCP:** audita periódicamente el costo `always-on` de servidores MCP con `python scripts/suite.py mcp-audit` y desactiva/activa servidores por demanda con `agy mcp disable <nombre>` / `agy mcp enable <nombre>`.
 - **prisma / ORM Introspection (Modelado y Cero Drift):**
   - Utiliza herramientas de introspección y generación de tipos para sincronizar el diseño de datos (`diseno_db.md`) con las entidades reales de la base de datos de forma reproducible.

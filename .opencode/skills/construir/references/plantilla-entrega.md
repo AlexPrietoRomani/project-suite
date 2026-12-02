@@ -17,9 +17,10 @@
 | AC-1: <descripción breve> | `<comando exacto ejecutado>` | `PASS` — <salida clave / conteo> |
 | AC-2: <descripción breve> | `<comando exacto ejecutado>` | `PASS` — <salida clave / conteo> |
 
-### Tests, Atribución de Rojos y Mutaciones (si aplica)
+### Tests, Invariantes Críticos, Atribución de Rojos y Mutaciones (si aplica)
 
 - **Suite unitaria / simulación de usuario:** `<comando>` → `<N> passed, 0 failed`
+- **Invariantes críticos verificables (PDD-Kit, si aplica auth/permisos/dinero/integridad):** `<propiedades / invariantes verificados por separado del E2E>`
 - **Atribución de rojos preexistentes (si hubo fallos fuera del alcance):** `python scripts/verificar_dod.py --atribuir-rojos --base <ref>` → `<resumen>`
 - **Mutación segura (si aplica):** `python scripts/mutar.py` / `python scripts/suite.py mutate` → `<score / sobrevivientes>`
 - **DoD CLI (`verificar_dod.py`):** `<PASS / FAIL / pendiente de sync del Orquestador>`
