@@ -4,6 +4,10 @@
 Analiza las entradas historicas de incidentes, extrae las lecciones estructuradas
 con sus señales de disparo (Cue), dominio y clasificacion INV/DOM, regenera la
 tabla indice en el encabezado del documento y permite busquedas rapidas por CLI.
+
+`docs/logs/log.md` es la fuente de verdad determinista versionada en Git. Si el
+proyecto declara Engram como memoria episodica opcional entre sesiones, este
+indexador sigue siendo el mecanismo canonico de consulta; ambos son complementarios.
 """
 
 from __future__ import annotations

@@ -2,8 +2,8 @@
 """Punto de entrada CLI unificado y motor de gobernanza determinista para project-suite.
 
 Orquesta todos los comandos de gobierno, validación y compilación de project-suite
-(init, nueva-fase, board, dod, audit, cues, hooks, validate, sync, html, status)
-bajo una interfaz unificada y determinista en Python stdlib pura.
+(init, nueva-fase, board, dod, audit, cues, hooks, validate, sync, html, status,
+map, triage) bajo una interfaz unificada y determinista en Python stdlib pura.
 """
 
 from __future__ import annotations
@@ -33,6 +33,8 @@ SUBCOMMAND_SCRIPTS: dict[str, str] = {
     "lock": "locks.py",
     "mutate": "mutar.py",
     "mcp-audit": "mcp_audit.py",
+    "map": "repo_map.py",
+    "triage": "triage_repo.py",
 }
 
 
@@ -374,6 +376,8 @@ def build_parser() -> argparse.ArgumentParser:
   lock         Ejecución serializada con lock cooperativo (locks.py)
   mutate       Prueba de mutación puntual con restauración segura (mutar.py)
   mcp-audit    Auditoría de servidores MCP y overhead por turno (mcp_audit.py)
+  map          Mapa compacto de estructura, imports y símbolos (repo_map.py)
+  triage       Plan de acción revisable de issues/PRs abiertos (triage_repo.py)
   html         Compilación y verificación de visores HTML (render_arch/render_db)
   status       Resumen ejecutivo determinista de salud del repositorio
 """,

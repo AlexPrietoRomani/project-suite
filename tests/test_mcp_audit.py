@@ -93,7 +93,7 @@ class TestMcpAudit(unittest.TestCase):
             )
 
     def test_cli_equivalents_and_recommendations(self) -> None:
-        """Detecta equivalentes CLI (github, playwright, postgres, sqlite) y emite recomendaciones."""
+        """Detecta equivalentes CLI (github, playwright, postgres, sqlite, codegraph) y emite recomendaciones."""
         with tempfile.TemporaryDirectory() as tmp_dir:
             repo = Path(tmp_dir)
             (repo / ".mcp.json").write_text(
@@ -104,6 +104,7 @@ class TestMcpAudit(unittest.TestCase):
                             "playwright": {"command": "pw-mcp"},
                             "postgres-db": {"command": "pg-mcp"},
                             "sqlite-app": {"command": "sq-mcp"},
+                            "codegraphcontext": {"command": "uvx"},
                         }
                     }
                 ),
@@ -116,11 +117,47 @@ class TestMcpAudit(unittest.TestCase):
             self.assertEqual(eq_map["playwright"], "npx playwright test")
             self.assertEqual(eq_map["postgres-db"], "CLI sql")
             self.assertEqual(eq_map["sqlite-app"], "CLI sql")
-            self.assertEqual(report["estimated_tokens_per_turn"], 4 * 600)
+            self.assertEqual(
+                eq_map["codegraphcontext"], "python scripts/suite.py map / rg"
+            )
+            self.assertEqual(report["estimated_tokens_per_turn"], 5 * 600)
 
             recs_text = "\n".join(report["recommendations"])
             self.assertIn("agy mcp disable github", recs_text)
             self.assertIn("x-project-suite: {startup: off}", recs_text)
+            self.assertIn("python scripts/suite.py map", recs_text)
+
+    def test_engram_recognized_as_optional_episodic_memory(self) -> None:
+        """Reconoce engram con rol memoria_episodica_opcional y lo reporta junto a la bitacora."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            (repo / ".mcp.json").write_text(
+                json.dumps(
+                    {
+                        "mcpServers": {
+                            "engram": {"command": "uvx", "args": ["engram", "mcp"]},
+                            "engram-lazy": {
+                                "command": "uvx",
+                                "x-project-suite": {"startup": "off"},
+                            },
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            report = mcp_audit.audit_mcp_configs(repo)
+            active = {s["name"]: s for s in report["active_at_startup"]}
+            lazy = {s["name"]: s for s in report["lazy_or_disabled"]}
+
+            self.assertEqual(active["engram"]["role"], "memoria_episodica_opcional")
+            self.assertEqual(
+                lazy["engram-lazy"]["role"], "memoria_episodica_opcional"
+            )
+            recs_text = "\n".join(report["recommendations"])
+            self.assertIn("opcional", recs_text)
+            self.assertIn("docs/logs/log.md", recs_text)
+            self.assertIn("startup: off", recs_text)
 
     def test_cli_json_flag_subprocess(self) -> None:
         """Verifica la ejecución CLI con --root, --global-mcp y --json."""

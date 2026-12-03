@@ -22,6 +22,19 @@ CLI_EQUIVALENTS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("github",), "gh"),
     (("playwright",), "npx playwright test"),
     (("postgres", "postgresql", "sqlite"), "CLI sql"),
+    (("codegraph", "codegraphcontext"), "python scripts/suite.py map / rg"),
+)
+
+# Servidores opcionales: se reconocen y se reportan sin bloquear ni exigir su presencia.
+OPTIONAL_SERVER_ROLES: dict[str, str] = {
+    "engram": "memoria_episodica_opcional",
+}
+
+OPTIONAL_SERVER_NOTE = (
+    "Servidor '{name}' ({scope}) es opcional (rol: memoria_episodica_opcional) y "
+    "complementario a Codegraph/`python scripts/suite.py map`: project-suite funciona "
+    "al 100% sin el y `docs/logs/log.md` (bitacora) sigue siendo la fuente de verdad "
+    "versionada en Git. Si esta activo al arranque, aplica `x-project-suite: {{startup: off}}`."
 )
 
 
@@ -130,12 +143,18 @@ def audit_mcp_configs(
             cfg = servers[name]
             is_active, reason = _classify_server(cfg)
             cli_eq = detect_cli_equivalent(name)
+            role = next(
+                (value for key, value in OPTIONAL_SERVER_ROLES.items() if key in name.lower()),
+                None,
+            )
             entry: dict[str, Any] = {
                 "name": name,
                 "source": str(path),
                 "scope": scope,
                 "cli_equivalent": cli_eq,
             }
+            if role:
+                entry["role"] = role
             if cli_eq:
                 cli_equivalents.append(
                     {"server": name, "source": str(path), "cli": cli_eq}
@@ -143,7 +162,11 @@ def audit_mcp_configs(
 
             if is_active:
                 active_at_startup.append(entry)
-                if cli_eq:
+                if role:
+                    recommendations.append(
+                        OPTIONAL_SERVER_NOTE.format(name=name, scope=scope)
+                    )
+                elif cli_eq:
                     recommendations.append(
                         f"Servidor '{name}' ({scope}) tiene equivalente CLI directo '{cli_eq}': "
                         f"considera `agy mcp disable {name}` o configurar `x-project-suite: {{startup: off}}`."
@@ -192,7 +215,8 @@ def format_audit_report(report: dict[str, Any]) -> str:
         lines.append(" Activos al arranque:")
         for item in active:
             cli_note = f" [CLI: {item['cli_equivalent']}]" if item.get("cli_equivalent") else ""
-            lines.append(f"   - {item['name']} ({item['scope']}){cli_note}")
+            role_note = f" [rol: {item['role']}]" if item.get("role") else ""
+            lines.append(f"   - {item['name']} ({item['scope']}){cli_note}{role_note}")
     else:
         lines.append(" Activos al arranque: ninguno")
 

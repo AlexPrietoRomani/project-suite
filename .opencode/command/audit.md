@@ -1,7 +1,7 @@
 ---
 description: "Audita la coherencia global del proyecto: compara TODO el codigo contra architecture.md y diseno_db.md, no solo el ultimo diff. Detecta drift entre lo documentado y lo implementado."
 argument-hint: ""
-allowed-tools: Read Grep Glob Skill
+allowed-tools: Read Grep Glob Skill Bash(python scripts/suite.py *) Bash(rg *)
 ---
 
 # /audit — Auditoria de coherencia docs vs codigo
@@ -16,7 +16,7 @@ Audita TODO el repositorio contra los documentos de arquitectura y diseno de bas
    - `docs/description_proyecto.md` — que hace el sistema y que NO debe hacer.
    Si alguno falta, reporta que la auditoria sera parcial.
 
-2. **Mapear el codigo actual.** Usa `Grep` y `Glob` para listar:
+2. **Mapear el codigo actual.** Acelera el barrido con `python scripts/suite.py map --path <subdir> --ext py,ts,sql` (mapa compacto de estructura, imports y simbolos, sin overhead por turno) y usa `rg` para busquedas literales. Luego usa `Grep` y `Glob` para listar:
    - Archivos fuente por lenguaje (`.py`, `.ts`, `.js`, `.rs`, `.R`, `.astro`, `.sql`).
    - End-points / rutas / exports.
    - Tablas referenciadas en el codigo (queries, modelos, migraciones).
