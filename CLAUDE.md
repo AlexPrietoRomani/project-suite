@@ -20,7 +20,7 @@ Three-level hierarchy (`Orchestrator -> Specialist -> Executor`):
 - **Level 3 — Executors:** fast subagents dispatched by the Specialist (small Tareas) or by the Orchestrator (reports/audits).
 - **Active Verification (Zero Blind Trust / Cero Confianza Ciega):** the Orchestrator never accepts verbal reports; it inspects `git diff --stat`, real files, and tests/DoD, and enforces a **mandatory Cold Audit** (`Auditoría en Frío`) on every `/nueva-fase`, `planificar`, `especificar`, and Sub fase/Fase close.
 - **Model presets (`L1 -> L2 -> L3`):** Claude (`fable/opus -> sonnet -> haiku`), Codex (`sol -> terra -> luna`), Antigravity (`neon -> hydrogen -> flash`; CLI `agy -p --model` or `invoke_subagent` `pro|flash|flash_lite`), OpenCode (`model -> specialist -> small_model` per provider).
-- **Session mode (`orquestador` skill, 23 skills):** activates Orchestrator (default, delegates) or Direct/Simple (runs in-chat).
+- **Session mode (`orquestador` skill, 24 skills; `/modo delegacion-total` = no direct edits):** activates Orchestrator (default, delegates) or Direct/Simple (runs in-chat).
 - **Private vs. Public (`.project-suite/orchestration.json`):** private repos default to `single-agent`; public repos with Orca enable `multi-agent-orca` (specialists in `opencode2`/`claude`/`codex` via `orca`). Configurable at `/init` or in-session with `/modo orquestacion`.
 
 ## Keeping the plugin coherent

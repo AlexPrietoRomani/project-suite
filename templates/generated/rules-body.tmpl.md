@@ -3,7 +3,7 @@
 - **LLM co-authorship:** {{COAUTHOR_POLICY}}. Default is **active_model** — commits carry a `Co-Authored-By: <Model> <<email>>` trailer for the active assistant/model (anthropic / google / openai / deepseek / minimax / …) unless set to **none** or the user explicitly requests disabling it.
 
 ## Before doing anything
-1. Read `docs/description_proyecto.md`, `docs/architecture/architecture.md`, `docs/db/diseno_db.md`, and the active track's plan and board (`python scripts/tablero.py --rutas`). Plan lives in documents; code follows the plan.
+1. Read `docs/description_proyecto.md`, `docs/architecture/architecture.md`, `docs/db/diseno_db.md`, and the active track's plan and board (`python scripts/tablero.py --rutas`).
 
 ## Any new change is a planning decision first
 2. Before writing code for a new change/feature, evaluate whether it needs a **new Fase**. If so, run `/project-suite:nueva-fase` to draft Fase + Sub fases + Tareas in `plan_maestro.md` and `fases/FNN-*.md` (`python scripts/tablero.py --rutas`; `tareas.md` is cover/index only) **before** coding. No unplanned features.
@@ -19,7 +19,7 @@ Jerarquía de 3 niveles (`Orquestador -> Especialista -> Ejecutor`):
 - **Nivel 3 — Ejecutores:** subagentes rápidos lanzados por el Especialista (Tareas pequeñas) o por el Orquestador (reportes/auditorías).
 - **Verificación Activa (Cero Confianza Ciega):** el Orquestador nunca aprueba por reporte verbal; inspecciona `git diff --stat`, archivos reales y tests/DoD, y exige **Auditoría en Frío obligatoria** en toda `/nueva-fase`, `planificar`, `especificar` y cierre de Sub fase/Fase.
 - **Presets de modelos (`N1 -> N2 -> N3`):** Claude (`fable/opus -> sonnet -> haiku`), Codex (`sol -> terra -> luna`), Antigravity (`neon -> hydrogen -> flash`; CLI `agy -p --model` o `invoke_subagent` `pro|flash|flash_lite`), OpenCode (`model -> specialist -> small_model` según proveedor).
-- **Modo de sesión (skill `orquestador`, 23 skills):** activa Orquestador (por defecto, delega) o Directo/Simple (ejecuta en el mismo chat).
+- **Modo de sesión (skill `orquestador`, 24 skills; `/modo delegacion-total` = sin ediciones directas):** activa Orquestador (por defecto, delega) o Directo/Simple (ejecuta en el mismo chat).
 - **Privado vs. Público (`.project-suite/orchestration.json`):** repos privados usan `single-agent` por defecto; repos públicos con Orca habilitan `multi-agent-orca` (especialistas en `opencode2`/`claude`/`codex` vía `orca`). Cambiable en `/init` o en sesión con `/modo orquestacion`.
 
 ## Committing & PRs (strict)
@@ -33,7 +33,7 @@ Jerarquía de 3 niveles (`Orquestador -> Especialista -> Ejecutor`):
 8. Diagrams via `generar-diagramas` (Mermaid, canonical palette). No image generation in `.md`.
 
 ## Mode (ambient discipline reminder)
-9. An ambient reminder of the active mode (**estricto** by default, or **relajado**) is injected automatically each session via a hook — it re-affirms the rules above at the start of every session, including after `/clear`/`/compact`. Check or change it with `/project-suite:modo [estricto|relajado|off]`.
+9. An ambient reminder of the active mode (**estricto** by default, or **relajado**/**delegacion-total**) is injected automatically each session via a hook — it re-affirms them each session, including after `/clear`/`/compact`. Check or change it with `/project-suite:modo [estricto|relajado|delegacion-total|off]`.
 
 ## Keeping this file in sync
 If you edit this rules section by hand, mirror the change into the other rules file too (`CLAUDE.md`/`AGENTS.md`), if it also exists in this repo — both are generated from the same source and are expected to stay identical.

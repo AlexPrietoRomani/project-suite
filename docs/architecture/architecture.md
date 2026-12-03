@@ -1,4 +1,4 @@
-# Arquitectura — project-suite (v1.10.0)
+# Arquitectura — project-suite (v1.11.0)
 
 > Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).
 
@@ -12,7 +12,7 @@ flowchart TB
         U1["👤 Desarrollador\n(Claude Code / opencode / Antigravity / Codex)"]
     end
 
-    subgraph Sistema["🖥️ project-suite v1.10.0"]
+    subgraph Sistema["🖥️ project-suite v1.11.0"]
         PLUGIN["Skills + Comandos + Hooks + Compiladores HTML"]
     end
 
@@ -153,7 +153,7 @@ Para combatir el **sesgo de autor** (releer especificaciones, planes o código c
 ### 2.4 Soporte Nativo para OpenAI Codex
 
 Desde la versión **1.8.0**, project-suite cuenta con soporte nativo de primera clase para **OpenAI Codex**:
-- **Manifiestos dedicados:** `.codex-plugin/plugin.json` y el catálogo `.agents/plugins/marketplace.json` exponen nativamente las 23 skills, los comandos y `.mcp.json` además de `AGENTS.md`.
+- **Manifiestos dedicados:** `.codex-plugin/plugin.json` y el catálogo `.agents/plugins/marketplace.json` exponen nativamente las 24 skills, los comandos y `.mcp.json` además de `AGENTS.md`.
 - **Limpieza de configuración:** Se elimina la duplicación de `"plugin"` redundante en `opencode.json`, normalizando la convivencia de Codex con otros arneses.
 - **Validación automatizada:** `scripts/validate_plugin.py` verifica la paridad entre los manifiestos de Claude Code, Antigravity, OpenCode y Codex garantizando coherencia en versión, descripciones y presupuesto de superficie context `always-on`.
 
@@ -208,6 +208,7 @@ Scripts: `hooks/project-suite-activate.js` (SessionStart), `hooks/project-suite-
 - **OpenCode v2:** `setup(ctx)` registra `ctx.session.hook('context')` y `ctx.session.hook('compaction')`, que inyectan el recordatorio en el system prompt de cada turno (el hook de compactación garantiza que el resumen no pierda el ruleset).
 - **OpenCode v1:** `server()` retorna los hooks equivalentes para el binario anterior.
 - La persistencia de `/modo <nivel>` en v2 es determinista: el `execute` de la transformación de comandos detecta la invocación de `modo` y persiste por código via `persistMode()`, sin depender del modelo.
+- **Prefijo estable (Fase 17):** cada modo emite un texto 100% estático (`ESTRICTO_TEXT` / `RELAJADO_TEXT` / `DELEGACION_TOTAL_TEXT`); el estado de sesión (track, `pythonBin`, `boardTool`) solo aparece en un bloque final `---\nEstado de sesión: ...`. Así el prefijo nunca cambia entre turnos y el prompt cache del proveedor acierta.
 
 ### 5.1 Diagrama — resolución de modo y persistencia
 
@@ -227,8 +228,8 @@ sequenceDiagram
         C->>F: escribe DEFAULT_MODE si falta/invalido
         H->>C: getMode()
         C->>F: lee valor
-        F-->>H: estricto | relajado | off
-        H-->>S: emite ESTRICTO_TEXT/RELAJADO_TEXT (vacio si off)
+        F-->>H: estricto | relajado | delegacion-total | off
+        H-->>S: emite el prefijo estatico del modo (vacio si off)
     else no optado
         H-->>S: no emite nada
     end
@@ -332,7 +333,7 @@ flowchart LR
 - **Claude Code:** marketplace local, caché versionada por `plugin.json`.
 - **opencode / npm (`@alexprietoromani/project-suite`):** publicación automatizada mediante `.github/workflows/publish-npm.yml` al empujar tags `v*` (o por `workflow_dispatch`, con opción `dry_run`); corre los gates de `ci.yml`, valida coherencia tag ↔ `package.json` de forma idempotente y autentica con **npm Trusted Publishing (OIDC)** o `NPM_TOKEN`. También puede usarse desde checkout local (`.opencode/plugins/project-suite.mjs`).
 - **Antigravity:** `agy plugin install <url-o-ruta>` — requiere el `plugin.json` raíz (1.5.0+), validado con `agy plugin validate`. `gemini-extension.json` se conserva para el Gemini CLI legacy (enterprise/API-key).
-- **OpenAI Codex:** manifiesto nativo `.codex-plugin/plugin.json` y catálogo `.agents/plugins/marketplace.json`, que exponen las 23 skills, comandos y `.mcp.json` con soporte completo.
+- **OpenAI Codex:** manifiesto nativo `.codex-plugin/plugin.json` y catálogo `.agents/plugins/marketplace.json`, que exponen las 24 skills, comandos y `.mcp.json` con soporte completo.
 - La caché se indexa por número de versión — sin bump de `plugin.json`, `/plugin marketplace update` puede no detectar cambios.
 - No hay build/compilación de código de aplicación — el plugin es Markdown + JS/Python interpretados directamente.
 
@@ -357,6 +358,7 @@ flowchart LR
 | Motor de inteligencia en `scripts/tablero.py` (estados `[!]`/`[-]`, grafo `Depende de:` con `--validar-deps`/`--next`, `--complejidad` y `--nota`) | Parseo lineal de checkboxes `[ ]`/`[X]` sin dependencias explícitas ni heurística de ruteo | Detecta ciclos/dependencias bloqueadas antes de despachar subagentes, sugiere el ruteo óptimo entre Nivel 2 y Nivel 3 y mantiene trazabilidad incremental en notas de ejecución |
 | Gate TDD opcional en `scripts/verificar_dod.py` (`--record-red` / `--tdd`) | Exigir TDD solo por disciplina textual o imponerlo rígidamente a toda tarea documental | Habilita verificación auditable Red→Green para tareas de lógica crítica mediante recibo local sin frenar tareas de configuración o documentación |
 | Verificación Activa del Orquestador ("Cero Confianza Ciega") y Auditoría en Frío obligatoria | Aprobar Sub fases/Fases por reporte verbal del especialista o dejar la Auditoría en Frío como opcional | Garantiza cero auto-aprobación: todo cierre no trivial y toda nueva Fase/plan/spec se valida contra diff real, tests re-ejecutados por un Ejecutor distinto y lectura en frío sin contexto |
-| Política MCP v2 (CLI/Script primero + `"x-project-suite": {"startup": "off"}` bajo demanda) y compactación de descripciones `always-on` (<= 200 chars/skill, `< 5000` chars totales) | Activar servidores MCP pesados (`enabled: true`) en cada sesión y mantener descripciones frontmatter extensas con referencias incrustadas | Reduce drásticamente el overhead de tokens `always-on` en el catálogo de skills, evita procesos/tools MCP ociosos mediante carga perezosa / Tool Search y prioriza CLIs deterministas (`npx playwright test`, `scripts/suite.py`) |
+| Política MCP v2 (CLI/Script primero + `"x-project-suite": {"startup": "off"}` bajo demanda) y compactación de descripciones `always-on` (<= 200 chars/skill, `< 5500` chars totales) | Activar servidores MCP pesados (`enabled: true`) en cada sesión y mantener descripciones frontmatter extensas con referencias incrustadas | Reduce drásticamente el overhead de tokens `always-on` en el catálogo de skills, evita procesos/tools MCP ociosos mediante carga perezosa / Tool Search y prioriza CLIs deterministas (`npx playwright test`, `scripts/suite.py`) |
 | Hardening operativo v1.9.2 (candados multi-sesión `locks.py`, atribución de rojos `--atribuir-rojos`, mutaciones `mutar.py`, `.project-suite/config.json`, commits `git commit -F` y PRs sin `--delete-branch` ni ruptura de apilados) | Ejecución concurrente sin lock, commits `-m "..."` vulnerables a backticks en shell y `--delete-branch` automático | Evita colisiones de `pytest` entre sesiones, protege ramas protegidas y PRs apilados (`gh pr list --base` + `MERGED`), elimina expansiones de shell en commits y estandariza handoffs N2→N1 con `plantilla-entrega.md` |
 | Fase 16 v1.10.0: skill `orquestador` (23ª skill, modos `orquestador`/`directo` + `/clear`), preset Antigravity `neon -> hydrogen -> flash` (`agy -p --model` / `invoke_subagent`), invariantes verificables PDD-Kit, regla `klav` (cero exposición de `.env`) y `scripts/mcp_audit.py` (`suite.py mcp-audit`) | Dejar el modo de sesión implícito, mantener preset Antigravity desactualizado, mezclar invariantes críticos dentro de E2E, permitir lectura de `.env` y carecer de auditoría de tokens MCP | Estandariza el arranque de sesión (`orquestador` vs `directo`) con nombres cortos y limpieza `/clear` post-fase, alinea modelos Gemini 4, separa invariantes críticos verificables por propiedades/`mutar.py`, prohíbe exponer secretos al contexto del LLM y mide el ahorro de tokens MCP con `agy mcp disable/enable` |
+| Fase 17 v1.11.0: Prompt Cache estático por modo (estado de sesión al final), modo `delegacion-total`, Blind Adversarial Review (`/review --blind`, Juez A + Juez B), skill `triage-repo` de solo lectura (`scripts/triage_repo.py`) y `scripts/repo_map.py` / `suite.py map` CLI-first con Engram opcional | Interpolar track y tools dentro del prefijo del ruleset, revisión ciega en el mismo contexto del autor, triaje manual de issues/PRs y memoria estructural dependiente de un MCP | El prefijo byte-idéntico mantiene el hit de prompt cache; el doble juez con contexto limpio separa Bloqueantes de Sugerencias; el triaje es determinista y no muta GitHub sin confirmación; la estructura del código se consulta por CLI y Engram queda como memoria episódica opcional complementaria a Codegraph/`bitacora` |

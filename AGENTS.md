@@ -3,10 +3,10 @@
 > Spec-driven project. Docs are the source of truth. Doc language: es.
 
 ## Before doing anything
-1. Read `docs/description_proyecto.md`, `docs/architecture/architecture.md`, `docs/db/diseno_db.md`, and the active track's plan and board (`python scripts/tablero.py --rutas`). Plan lives in documents; code follows the plan.
+1. Read `docs/description_proyecto.md`, `docs/architecture/architecture.md`, `docs/db/diseno_db.md`, and the active track's plan and board (`python scripts/tablero.py --rutas`).
 
 ## Any new change is a planning decision first
-2. Before writing code for a new change/feature, evaluate whether it needs a **new Fase**. If so, run `/nueva-fase` to draft Fase + Sub fases + Tareas in `plan_maestro.md` and in the Fase's own file under `fases/` **before** coding. No unplanned features. A repo can hold several plans (tracks); `tareas.md` is cover and index only, regenerated with `tablero.py --indice`.
+2. Before writing code for a new change/feature, evaluate whether it needs a **new Fase**. If so, run `/nueva-fase` to draft Fase + Sub fases + Tareas in `plan_maestro.md` and in the Fase's own file under `fases/` **before** coding. No unplanned features. `tareas.md` is cover and index only, regenerated with `tablero.py --indice`.
 
 ## Building
 3. Implement plan phases with `construir` (subagent per Tarea). Follow the language standard per file type: `.py`→python-standards, `.R`→r-standards, `.rs`→rust-standards, `.astro`→astro-standards, `.sql`→sql-standards, `.ts`/`.tsx`→ts-standards, web apps→webapp-standards.
@@ -36,12 +36,12 @@ Jerarquía de 3 niveles (`Orquestador -> Especialista -> Ejecutor`):
 - `/nueva-fase [cambio]` — gate: draft new Fase before coding
 - `/fase [FNN|SFx.y]` — open dedicated worktree & branch for a Fase/Subfase
 - `/track [<slug>|nuevo ...]` — list, switch or create parallel plan tracks
-- `/modo [estricto|relajado|off|orquestacion]` — change mode or orchestration topology
+- `/modo [estricto|relajado|delegacion-total|off|orquestacion]` — change mode or orchestration topology
 - `/review [commit]` — diff vs plan coherence check
 - `/audit` — full repo drift audit vs architecture.md and diseno_db.md
 - `/help` — quick reference
 
-## Skills (23)
+## Skills (24)
 **Docs:** especificar, planificar, bitacora, ejecucion
 **Quality loop:** construir, testear, verificar-dod, auditar-coherencia
 **Standards:** frontend, backend, python, r, rust, astro, sql, ts, webapp
@@ -52,7 +52,7 @@ Jerarquía de 3 niveles (`Orquestador -> Especialista -> Ejecutor`):
 ## Maintainer notes (plugin repo only)
 
 This repository **is** the `project-suite` plugin. Canonical source:
-- `skills/<name>/SKILL.md` — the 23 skills (single source of truth)
+- `skills/<name>/SKILL.md` — the 24 skills (single source of truth)
 - `commands/*.md` — the 8 commands
 - `.mcp.json` — bundled MCP servers (empty by design; servers are opt-in per project via `init`)
 - `templates/` — the 7 doc templates + `templates/generated/`

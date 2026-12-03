@@ -101,7 +101,7 @@ flowchart LR
 
 ## 3. Modelo de datos
 
-No aplica — project-suite no tiene una base de datos propia. El único estado persistente que el plugin mismo mantiene es `.project-suite/mode` en cada repo destino: un archivo de texto plano con un único valor (`estricto` | `relajado` | `off`). No amerita un diagrama ER; la fuente de verdad de valores y default (`estricto`, self-healing) es `hooks/project-suite-config.js`.
+No aplica — project-suite no tiene una base de datos propia. El único estado persistente que el plugin mismo mantiene es `.project-suite/mode` en cada repo destino: un archivo de texto plano con un único valor (`estricto` | `relajado` | `delegacion-total` | `off`). No amerita un diagrama ER; la fuente de verdad de valores y default (`estricto`, self-healing) es `hooks/project-suite-config.js`.
 
 ## 4. Contratos de interfaz
 
@@ -110,7 +110,7 @@ No aplica — project-suite no tiene una base de datos propia. El único estado 
 ```bash
 # Ninguna requerida por el plugin en si. Los proyectos DESTINO que corren
 # /project-suite:init definen las suyas propias segun su stack.
-PROJECT_SUITE_MODE=[estricto|relajado|off]   # override de sesion opcional, no persistido
+PROJECT_SUITE_MODE=[estricto|relajado|delegacion-total|off]   # override de sesion opcional, no persistido
 ```
 
 ## 5. Lógica de negocio y fórmulas

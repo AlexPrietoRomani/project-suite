@@ -5,10 +5,10 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.10.0-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.11.0-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837?style=flat-square" alt="paquete npm">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20opencode%20%7C%20Antigravity%20%7C%20Codex-111111?style=flat-square" alt="Works with Claude Code, opencode, Antigravity and Codex">
-  <img src="https://img.shields.io/badge/skills-23-111111?style=flat-square" alt="23 skills">
+  <img src="https://img.shields.io/badge/skills-24-111111?style=flat-square" alt="24 skills">
   <img src="https://img.shields.io/badge/commands-8-111111?style=flat-square" alt="8 comandos">
   <img src="https://img.shields.io/badge/license-MIT-111111?style=flat-square" alt="MIT license">
 </p>
@@ -204,14 +204,14 @@ Los hallazgos se clasifican mediante la matriz de triage del Orquestador en `fix
 |---|---|
 | `/init [idea]` | Arranca un proyecto: entrevista de diseño → `docs/` → reglas → `.gitignore` → autoría. |
 | `/nueva-fase [cambio]` | Gate spec-driven: evalúa si un cambio amerita una nueva Fase y la redacta **antes** de codear. |
-| `/modo [estricto\|relajado\|off]`<br>`/modo orquestacion [single-agent\|orca\|bridge\|private\|public]` | Cambia la intensidad del recordatorio ambiental o conmuta la topología de orquestación y visibilidad en vivo. |
+| `/modo [estricto\|relajado\|delegacion-total\|off]`<br>`/modo orquestacion [single-agent\|orca\|bridge\|private\|public]` | Cambia la intensidad del recordatorio ambiental o conmuta la topología de orquestación y visibilidad en vivo. |
 | `/track [slug \| nuevo <slug>]` | Lista, cambia o crea los planes (tracks) del repo. |
 | `/fase <FNN \| SFx.y>` | Abre worktree y rama para una Fase o Subfase, con scope acotado y documentos aislados. |
-| `/review [commit]` | Revisa el diff actual contra el plan: detecta código sin planificar o que contradice la spec. |
+| `/review [commit] [--blind]` | Revisa el diff actual contra el plan: detecta código sin planificar o que contradice la spec. `--blind` añade 2 jueces con contexto limpio (riesgo, estándares). |
 | `/audit` | Audita TODO el repo contra `architecture.md` y `diseno_db.md`: detecta drift global. |
 | `/help` | Referencia rápida de comandos y skills. |
 
-## Skills (23)
+## Skills (24)
 
 **Documentos:** `especificar` (description + architecture + diseño DB), `planificar` (plan maestro + tareas), `bitacora` (log de incidentes), `ejecucion` (guía de arranque/deploy).
 
@@ -219,7 +219,7 @@ Los hallazgos se clasifican mediante la matriz de triage del Orquestador en `fix
 
 **Estándares de arquitectura y lenguaje:** `frontend-standards`, `backend-standards`, `python`, `r`, `rust`, `astro`, `sql`, `ts`, `webapp`.
 
-**Empaquetadas:** `orquestador` (modo de sesión Orquestador vs. Directo/Simple), `generar-diagramas` (Mermaid), `semantic-commit`, `pull-request`, `caveman`, `visualizar-datos`.
+**Empaquetadas:** `orquestador` (modo de sesión Orquestador vs. Directo/Simple), `generar-diagramas` (Mermaid), `semantic-commit`, `pull-request`, `triage-repo`, `caveman`, `visualizar-datos`.
 
 ## Instalación
 
@@ -260,7 +260,7 @@ Un único default export (`.opencode/plugins/project-suite.mjs`) sirve a ambas A
 
 El repo trae un árbol generado desde la misma fuente:
 
-- `.opencode/skills/` — las 23 skills (SKILL.md nativo de opencode)
+- `.opencode/skills/` — las 24 skills (SKILL.md nativo de opencode)
 - `.opencode/command/` — `/init`, `/nueva-fase`, `/modo`, `/track`, `/fase`, `/review`, `/audit`, `/help`
 - `.opencode/plugins/project-suite.mjs` — el plugin de contrato dual (v1 `server()` + v2 `setup(ctx)`)
 - `.opencode/plugins/index.js` — entrypoint de autodiscovery para OpenCode v2 (reexporta el plugin; v2 descubre los plugins locales por convención, sin registro en ningún JSON)
@@ -281,13 +281,13 @@ Antigravity CLI (`agy`) es el sucesor de Gemini CLI —un agente de terminal nue
 agy plugin install https://github.com/AlexPrietoRomani/project-suite
 ```
 
-La raíz del plugin trae un manifiesto `plugin.json`; `agy plugin validate` procesa las 23 skills y convierte los 8 comandos en skills (se escriben en el chat, ej. `/review` como mensaje, en vez de seleccionarlos de un menú de slash). Limitación conocida: los hooks de lifecycle (recordatorio ambiental de modo) están cableados para Claude Code y opencode, todavía no para Antigravity.
+La raíz del plugin trae un manifiesto `plugin.json`; `agy plugin validate` procesa las 24 skills y convierte los 8 comandos en skills (se escriben en el chat, ej. `/review` como mensaje, en vez de seleccionarlos de un menú de slash). Limitación conocida: los hooks de lifecycle (recordatorio ambiental de modo) están cableados para Claude Code y opencode, todavía no para Antigravity.
 
 ### OpenAI Codex
 
 project-suite ofrece soporte nativo de primera clase para OpenAI Codex:
 
-- **Manifiestos:** `.codex-plugin/plugin.json` expone nativamente las 23 skills (`skills/`), los 8 comandos (`commands/`) y `.mcp.json`. El catálogo `.agents/plugins/marketplace.json` permite el autodescubrimiento e instalación local.
+- **Manifiestos:** `.codex-plugin/plugin.json` expone nativamente las 24 skills (`skills/`), los 8 comandos (`commands/`) y `.mcp.json`. El catálogo `.agents/plugins/marketplace.json` permite el autodescubrimiento e instalación local.
 - **Reglas e instrucciones:** Consume nativamente `AGENTS.md` para las directrices de gobernanza e instrucciones de sesión.
 - **Orquestación:** Totalmente integrado con la jerarquía en 3 niveles usando los presets de Codex (`sol` Orquestador -> `terra` Especialista -> `luna` Ejecutor).
 
@@ -296,7 +296,7 @@ Estructura de `.codex-plugin/plugin.json`:
 ```json
 {
   "name": "project-suite",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "description": "Spec-driven project scaffolder and governor",
   "skills": "./skills/",
   "commands": "./commands/",
@@ -376,7 +376,7 @@ Si el paquete es privado, usa un registry interno y cambia `publishConfig.access
 | Claude Code | ✅ Completo | `/plugin marketplace add AlexPrietoRomani/project-suite` |
 | opencode | ✅ Completo | v2: `{ "plugins": [...] }` en `opencode.json`/`cli.json` o `opencode plugin add`; v1: `{ "plugin": [...] }` |
 | Antigravity CLI | ✅ Completo | `agy plugin install https://github.com/AlexPrietoRomani/project-suite` |
-| Codex | ✅ Completo | Soporte nativo vía `.codex-plugin/plugin.json` y `.agents/plugins/marketplace.json` (expone las 23 skills, comandos, `.mcp.json` y `AGENTS.md`) |
+| Codex | ✅ Completo | Soporte nativo vía `.codex-plugin/plugin.json` y `.agents/plugins/marketplace.json` (expone las 24 skills, comandos, `.mcp.json` y `AGENTS.md`) |
 | Gemini CLI | ⚠️ Legacy (enterprise / API keys) | `gemini extensions install https://github.com/AlexPrietoRomani/project-suite` |
 | Cursor / Windsurf | 🔜 Próximamente | Requiere `.cursor/rules/` y `.windsurf/rules/` |
 

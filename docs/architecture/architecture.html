@@ -1,4 +1,4 @@
-<!-- source-sha256: d6abc11c12d18edf5d0fbed1fe61d75d85223cd4a27823dfd1db921faca0c7ce -->
+<!-- source-sha256: f16ed4b4d5863e853752718a8879d2d44ace8462f6aa4568479a0acc1fe55a29 -->
 <!DOCTYPE html>
 <html lang="es" data-theme="dark">
 <head>
@@ -1048,12 +1048,12 @@
   <script id="arch-data" type="application/json">
 {
   "meta": {
-    "title": "Arquitectura — project-suite (v1.10.0)",
+    "title": "Arquitectura — project-suite (v1.11.0)",
     "subtitle": "Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).",
     "flows_count": 8,
     "components_count": 71,
     "invariants_count": 23,
-    "adrs_count": 20
+    "adrs_count": 21
   },
   "views": [
     {
@@ -1150,7 +1150,7 @@
         },
         {
           "id": "Sistema",
-          "label": "🖥️ project-suite v1.10.0",
+          "label": "🖥️ project-suite v1.11.0",
           "color": "#4dabf7",
           "parent_id": null,
           "children": [
@@ -2614,14 +2614,14 @@
         {
           "from": "F",
           "to": "H",
-          "label": "estricto | relajado | off",
+          "label": "estricto | relajado | delegacion-total | off",
           "arrow": "-->>",
           "dashed": true
         },
         {
           "from": "H",
           "to": "S",
-          "label": "emite ESTRICTO_TEXT/RELAJADO_TEXT (vacio si off)",
+          "label": "emite el prefijo estatico del modo (vacio si off)",
           "arrow": "-->>",
           "dashed": true
         },
@@ -3488,7 +3488,7 @@
       "name": "ADRs",
       "description": "Registro de Decisiones Arquitectónicas tomadas y descartadas",
       "diagram_type": "adrs_table",
-      "badge": "20",
+      "badge": "21",
       "components": [],
       "boundaries": [],
       "connections": []
@@ -3668,7 +3668,7 @@
       "rationale": "Garantiza cero auto-aprobación: todo cierre no trivial y toda nueva Fase/plan/spec se valida contra diff real, tests re-ejecutados por un Ejecutor distinto y lectura en frío sin contexto"
     },
     {
-      "decision": "Política MCP v2 (CLI/Script primero + `\"x-project-suite\": {\"startup\": \"off\"}` bajo demanda) y compactación de descripciones `always-on` (<= 200 chars/skill, `< 5000` chars totales)",
+      "decision": "Política MCP v2 (CLI/Script primero + `\"x-project-suite\": {\"startup\": \"off\"}` bajo demanda) y compactación de descripciones `always-on` (<= 200 chars/skill, `< 5500` chars totales)",
       "alternative": "Activar servidores MCP pesados (`enabled: true`) en cada sesión y mantener descripciones frontmatter extensas con referencias incrustadas",
       "rationale": "Reduce drásticamente el overhead de tokens `always-on` en el catálogo de skills, evita procesos/tools MCP ociosos mediante carga perezosa / Tool Search y prioriza CLIs deterministas (`npx playwright test`, `scripts/suite.py`)"
     },
@@ -3681,6 +3681,11 @@
       "decision": "Fase 16 v1.10.0: skill `orquestador` (23ª skill, modos `orquestador`/`directo` + `/clear`), preset Antigravity `neon -> hydrogen -> flash` (`agy -p --model` / `invoke_subagent`), invariantes verificables PDD-Kit, regla `klav` (cero exposición de `.env`) y `scripts/mcp_audit.py` (`suite.py mcp-audit`)",
       "alternative": "Dejar el modo de sesión implícito, mantener preset Antigravity desactualizado, mezclar invariantes críticos dentro de E2E, permitir lectura de `.env` y carecer de auditoría de tokens MCP",
       "rationale": "Estandariza el arranque de sesión (`orquestador` vs `directo`) con nombres cortos y limpieza `/clear` post-fase, alinea modelos Gemini 4, separa invariantes críticos verificables por propiedades/`mutar.py`, prohíbe exponer secretos al contexto del LLM y mide el ahorro de tokens MCP con `agy mcp disable/enable`"
+    },
+    {
+      "decision": "Fase 17 v1.11.0: Prompt Cache estático por modo (estado de sesión al final), modo `delegacion-total`, Blind Adversarial Review (`/review --blind`, Juez A + Juez B), skill `triage-repo` de solo lectura (`scripts/triage_repo.py`) y `scripts/repo_map.py` / `suite.py map` CLI-first con Engram opcional",
+      "alternative": "Interpolar track y tools dentro del prefijo del ruleset, revisión ciega en el mismo contexto del autor, triaje manual de issues/PRs y memoria estructural dependiente de un MCP",
+      "rationale": "El prefijo byte-idéntico mantiene el hit de prompt cache; el doble juez con contexto limpio separa Bloqueantes de Sugerencias; el triaje es determinista y no muta GitHub sin confirmación; la estructura del código se consulta por CLI y Engram queda como memoria episódica opcional complementaria a Codegraph/`bitacora`"
     }
   ],
   "search_index": [
@@ -4744,7 +4749,7 @@
     },
     {
       "id": "adr-Política MCP v2 (CLI/Script pr",
-      "title": "Política MCP v2 (CLI/Script primero + `\"x-project-suite\": {\"startup\": \"off\"}` bajo demanda) y compactación de descripciones `always-on` (<= 200 chars/skill, `< 5000` chars totales)",
+      "title": "Política MCP v2 (CLI/Script primero + `\"x-project-suite\": {\"startup\": \"off\"}` bajo demanda) y compactación de descripciones `always-on` (<= 200 chars/skill, `< 5500` chars totales)",
       "subtitle": "Reduce drásticamente el overhead de tokens `always-on` en el catálogo de skills, evita procesos/tools MCP ociosos mediante carga perezosa / Tool Search y prioriza CLIs deterministas (`npx playwright test`, `scripts/suite.py`)",
       "category": "adr",
       "targetViewId": "adrs"
@@ -4760,6 +4765,13 @@
       "id": "adr-Fase 16 v1.10.0: skill `orques",
       "title": "Fase 16 v1.10.0: skill `orquestador` (23ª skill, modos `orquestador`/`directo` + `/clear`), preset Antigravity `neon -> hydrogen -> flash` (`agy -p --model` / `invoke_subagent`), invariantes verificables PDD-Kit, regla `klav` (cero exposición de `.env`) y `scripts/mcp_audit.py` (`suite.py mcp-audit`)",
       "subtitle": "Estandariza el arranque de sesión (`orquestador` vs `directo`) con nombres cortos y limpieza `/clear` post-fase, alinea modelos Gemini 4, separa invariantes críticos verificables por propiedades/`mutar.py`, prohíbe exponer secretos al contexto del LLM y mide el ahorro de tokens MCP con `agy mcp disable/enable`",
+      "category": "adr",
+      "targetViewId": "adrs"
+    },
+    {
+      "id": "adr-Fase 17 v1.11.0: Prompt Cache ",
+      "title": "Fase 17 v1.11.0: Prompt Cache estático por modo (estado de sesión al final), modo `delegacion-total`, Blind Adversarial Review (`/review --blind`, Juez A + Juez B), skill `triage-repo` de solo lectura (`scripts/triage_repo.py`) y `scripts/repo_map.py` / `suite.py map` CLI-first con Engram opcional",
+      "subtitle": "El prefijo byte-idéntico mantiene el hit de prompt cache; el doble juez con contexto limpio separa Bloqueantes de Sugerencias; el triaje es determinista y no muta GitHub sin confirmación; la estructura del código se consulta por CLI y Engram queda como memoria episódica opcional complementaria a Codegraph/`bitacora`",
       "category": "adr",
       "targetViewId": "adrs"
     }

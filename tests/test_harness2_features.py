@@ -61,7 +61,7 @@ class TestSurfaceValidatorAndCensus(unittest.TestCase):
         self.assertLessEqual(census["always_on_chars"], SURFACE_SPEC["always_on_max"])
         self.assertGreater(census["skills_listing_chars"], 1000)
         self.assertLessEqual(census["skills_listing_chars"], SURFACE_SPEC["skills_listing_max"])
-        self.assertEqual(census["skills"], 23)
+        self.assertEqual(census["skills"], 24)
         self.assertGreaterEqual(census["scripts"], 5)
         self.assertEqual(census["templates"], 7)
 
@@ -351,7 +351,7 @@ class TestCliAndHarnessIntegration(unittest.TestCase):
         data = json.loads(res.stdout)
         self.assertIn("always_on_chars", data)
         self.assertIn("skills", data)
-        self.assertEqual(data["skills"], 23)
+        self.assertEqual(data["skills"], 24)
 
     def test_cli_log_index_check_and_query(self) -> None:
         """Simula la invocacion CLI de python scripts/log_index.py con flags --check y --query."""
@@ -442,7 +442,7 @@ class TestFase11Features(unittest.TestCase):
         self.assertIn("auditoria-en-frio.md", review_text)
 
     def test_codex_manifests_exist_and_version_synced(self) -> None:
-        """Verifica que los manifiestos de Codex existan y estén sincronizados en la versión 1.10.0."""
+        """Verifica que los manifiestos de Codex existan y estén sincronizados en la versión 1.11.0."""
         claude_path = ROOT / ".claude-plugin" / "plugin.json"
         codex_path = ROOT / ".codex-plugin" / "plugin.json"
         market_path = ROOT / ".agents" / "plugins" / "marketplace.json"
@@ -455,15 +455,15 @@ class TestFase11Features(unittest.TestCase):
         codex_data = json.loads(codex_path.read_text(encoding="utf-8"))
         market_data = json.loads(market_path.read_text(encoding="utf-8"))
 
-        self.assertEqual(claude_data.get("version"), "1.10.0")
-        self.assertEqual(codex_data.get("version"), "1.10.0")
+        self.assertEqual(claude_data.get("version"), "1.11.0")
+        self.assertEqual(codex_data.get("version"), "1.11.0")
         self.assertEqual(codex_data.get("version"), claude_data.get("version"))
         self.assertEqual(codex_data.get("skills"), "./skills/")
         self.assertEqual(codex_data.get("commands"), "./commands/")
 
         ps_plugins = [p for p in market_data.get("plugins", []) if p.get("name") == "project-suite"]
         self.assertEqual(len(ps_plugins), 1, "Debe existir project-suite en marketplace.json")
-        self.assertEqual(ps_plugins[0].get("version"), "1.10.0")
+        self.assertEqual(ps_plugins[0].get("version"), "1.11.0")
 
     def test_validate_plugin_detects_duplicate_opencode_plugin(self) -> None:
         """Verifica que validate_plugin() detecte error si opencode.json declara redundante project-suite.mjs."""
@@ -574,7 +574,7 @@ class TestFase14HigieneTokensYMcpV2(unittest.TestCase):
         self.assertIn("8 commands", pkg.get("description", ""))
 
     def test_webapp_reference_extracted_and_skills_listing_compact(self) -> None:
-        """Verifica la referencia extraída de webapp-standards y skills_listing_chars < 5000."""
+        """Verifica la referencia extraída de webapp-standards y skills_listing_chars < 5500."""
         ref_path = ROOT / "skills" / "webapp-standards" / "references" / "estructura-y-deploy.md"
         self.assertTrue(ref_path.exists(), f"Falta {ref_path}")
         ref_text = ref_path.read_text(encoding="utf-8")
@@ -603,7 +603,7 @@ class TestFase14HigieneTokensYMcpV2(unittest.TestCase):
             self.assertLessEqual(len(desc), 200, f"{name} description excede 200 chars ({len(desc)})")
 
         census = collect_surface_census(ROOT)
-        self.assertLess(census["skills_listing_chars"], 5000)
+        self.assertLess(census["skills_listing_chars"], 5500)
 
     def test_mcp_v2_policy_in_init_command(self) -> None:
         """Verifica que commands/init.md documente CLI primero y startup off bajo demanda."""
@@ -718,12 +718,12 @@ class TestFase16OrquestadorPddMcpAudit(unittest.TestCase):
             self.assertIn("scripts/suite.py mcp-audit", txt, f"Falta mcp-audit en {path}")
             self.assertIn("agy mcp", txt, f"Falta agy mcp disable/enable en {path}")
 
-    def test_always_on_surface_spec_and_23_skills_synced(self) -> None:
-        """Verifica SURFACE_SPEC (<6000/archivo, <16000 total) y 23 skills + orquestador + preset Antigravity."""
+    def test_always_on_surface_spec_and_24_skills_synced(self) -> None:
+        """Verifica SURFACE_SPEC (<6000/archivo, <16000 total) y 24 skills + orquestador + preset Antigravity."""
         errs = check_always_on_budget(ROOT)
         self.assertEqual(errs, [], f"SURFACE_SPEC violado: {errs}")
         census = collect_surface_census(ROOT)
-        self.assertEqual(census["skills"], 23)
+        self.assertEqual(census["skills"], 24)
         self.assertLess(census["always_on_chars"], SURFACE_SPEC["always_on_max"])
         for rel in SURFACE_SPEC["always_on_files"]:
             n = len((ROOT / rel).read_text(encoding="utf-8"))
@@ -732,8 +732,60 @@ class TestFase16OrquestadorPddMcpAudit(unittest.TestCase):
         for rel in ("AGENTS.md", "CLAUDE.md", "templates/generated/rules-body.tmpl.md"):
             txt = (ROOT / rel).read_text(encoding="utf-8")
             self.assertIn("orquestador", txt, f"Falta orquestador en {rel}")
-            self.assertIn("23 skills", txt, f"Falta '23 skills' en {rel}")
+            self.assertIn("24 skills", txt, f"Falta '24 skills' en {rel}")
             self.assertIn("neon -> hydrogen -> flash", txt, f"Falta preset neon -> hydrogen -> flash en {rel}")
+
+
+class TestFase17EvolucionGentleYRepoMap(unittest.TestCase):
+    """Pruebas estructurales para Fase 17 (v1.11.0): delegacion-total, --blind, triage-repo y repo_map."""
+
+    def test_delegacion_total_mode_documented(self) -> None:
+        """Verifica delegacion-total en commands/modo.md, orquestacion-3-niveles.md y el runtime de hooks."""
+        modo = (ROOT / "commands" / "modo.md").read_text(encoding="utf-8")
+        self.assertIn("delegacion-total", modo)
+        orq = (
+            ROOT / "skills" / "construir" / "references" / "orquestacion-3-niveles.md"
+        ).read_text(encoding="utf-8")
+        self.assertIn("delegacion-total", orq)
+        self.assertIn("100%", orq)
+        cfg = (ROOT / "hooks" / "project-suite-config.js").read_text(encoding="utf-8")
+        self.assertIn("'delegacion-total'", cfg)
+        instr = (ROOT / "hooks" / "project-suite-instructions.js").read_text(encoding="utf-8")
+        self.assertIn("DELEGACION_TOTAL_TEXT", instr)
+
+    def test_blind_adversarial_review_two_judges(self) -> None:
+        """Verifica --blind + Juez A + Juez B en commands/review.md y skills/verificar-dod/SKILL.md."""
+        for rel in ("commands/review.md", "skills/verificar-dod/SKILL.md"):
+            txt = (ROOT / rel).read_text(encoding="utf-8")
+            for token in ("--blind", "Juez A", "Juez B"):
+                self.assertIn(token, txt, f"Falta '{token}' en {rel}")
+
+    def test_triage_repo_skill_and_script(self) -> None:
+        """Verifica la skill triage-repo y scripts/triage_repo.py, con barrera de confirmación."""
+        skill = ROOT / "skills" / "triage-repo" / "SKILL.md"
+        script = ROOT / "scripts" / "triage_repo.py"
+        self.assertTrue(skill.exists(), f"Falta {skill}")
+        self.assertTrue(script.exists(), f"Falta {script}")
+        fm = frontmatter(skill)
+        self.assertIsNotNone(fm)
+        self.assertEqual(fm.get("name"), "triage-repo")
+        txt = skill.read_text(encoding="utf-8")
+        self.assertIn("triage_repo.py", txt)
+        self.assertIn("confirmación", txt)
+
+    def test_repo_map_cli_and_optional_engram(self) -> None:
+        """Verifica scripts/repo_map.py + suite.py map y Engram opcional en init.md / bitacora."""
+        repo_map = ROOT / "scripts" / "repo_map.py"
+        self.assertTrue(repo_map.exists(), f"Falta {repo_map}")
+        self.assertIn("build_repo_map", repo_map.read_text(encoding="utf-8"))
+        suite = (ROOT / "scripts" / "suite.py").read_text(encoding="utf-8")
+        self.assertIn("repo_map.py", suite)
+        self.assertIn("triage_repo.py", suite)
+        for rel in ("commands/init.md", "skills/bitacora/SKILL.md"):
+            txt = (ROOT / rel).read_text(encoding="utf-8")
+            self.assertIn("Engram", txt, f"Falta Engram en {rel}")
+            self.assertIn("opcional", txt.lower(), f"Falta 'opcional' en {rel}")
+            self.assertIn("suite.py map", txt, f"Falta suite.py map en {rel}")
 
 
 if __name__ == "__main__":

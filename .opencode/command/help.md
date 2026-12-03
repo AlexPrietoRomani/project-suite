@@ -16,8 +16,8 @@ Muestra la lista de comandos y skills disponibles, con una linea de que hace cad
 | `/nueva-fase [cambio]` | Gate spec-driven: evalua si un cambio amerita una nueva Fase y la redacta ANTES de codear. |
 | `/fase [FNN\|SFx.y]` | Abre una worktree y rama dedicada para una Fase/Subfase y sincroniza el tablero con `--sync`. |
 | `/track [<slug>\|nuevo]` | Lista, activa o crea planes paralelos (tracks) dentro del mismo repositorio. |
-| `/modo [estricto/relajado/off/orquestacion]` | Cambia la intensidad del recordatorio ambiental o la topología de orquestación. |
-| `/review [commit]` | Revisa el diff actual contra el plan: detecta codigo sin planificar o que contradice la spec. |
+| `/modo [estricto/relajado/delegacion-total/off/orquestacion]` | Cambia la intensidad del recordatorio ambiental o la topología de orquestación. |
+| `/review [commit] [--blind]` | Revisa el diff actual contra el plan: detecta codigo sin planificar o que contradice la spec. `--blind` añade 2 jueces con contexto limpio (riesgo y estándares). |
 | `/audit` | Audita TODO el repo contra architecture.md y diseno_db.md: detecta drift global. |
 | `/help` | Esta ayuda. |
 
@@ -29,7 +29,7 @@ Muestra la lista de comandos y skills disponibles, con una linea de que hace cad
 
 **Estándares:** `python-standards`, `ts-standards`, `rust-standards`, `astro-standards`, `sql-standards`, `r-standards`, `webapp-standards`
 
-**Empaquetadas:** `generar-diagramas`, `semantic-commit`, `pull-request`, `caveman`, `visualizar-datos`
+**Empaquetadas:** `generar-diagramas`, `semantic-commit`, `pull-request`, `triage-repo`, `caveman`, `visualizar-datos`
 
 ## Flujo tipico
 
@@ -41,6 +41,7 @@ Muestra la lista de comandos y skills disponibles, con una linea de que hace cad
 
 - **estricto** (default): antes de codear cualquier cambio, corre `/nueva-fase`. Sin verde en `verificar-dod`, no hay `[X]`.
 - **relajado**: para cambios grandes considera `/nueva-fase`. `verificar-dod` es opcional pero recomendado.
+- **delegacion-total**: el Orquestador no edita código, tests ni docs; delega el 100% a subagentes y conserva investigación, arquitectura, Verificación Activa, Auditoría en Frío y commits.
 - **off**: sin recordatorios. Los comandos siguen disponibles.
 
 Cambia con `/modo [nivel]`.
