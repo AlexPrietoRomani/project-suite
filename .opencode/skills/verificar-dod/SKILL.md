@@ -32,6 +32,7 @@ Ejecuta el Definition of Done (DoD) de una Tarea del Plan Maestro y reporta pass
 8. **Item 7 — Plan sincronizado (solo en worktree).** Si el trabajo ocurre en una worktree creada con `/fase`, corre `python scripts/tablero.py --sync` y exige que no queden divergencias pendientes. Los documentos del plan están gitignorados: el merge no los lleva, el sync sí.
 
 9. **Item 8 — Recibo de Evidencia (Receipt auditable).** Para mantener el tablero (`tareas.md` y `fases/FNN-*.md`) limpio y sin contaminación de logs extensos, ante un veredicto VERDE emite y persiste un **Recibo de DoD** auditable en `docs/logs/recibos/dod-receipts.jsonl`.
+   - **Revisión ciega opcional (Tareas críticas).** Antes de emitir el recibo, si la Tarea toca seguridad, datos/migraciones, auth, concurrencia o dinero (o el usuario lo pide), corre `/review --blind` sobre el diff de la Tarea: 2 jueces con contexto limpio (**Juez A — Riesgo y Resiliencia**, **Juez B — Arquitectura y Estándares**) consolidados en **Bloqueantes** vs **Sugerencias**. Cualquier Bloqueante impide el veredicto VERDE y el recibo hasta resolverse; las Sugerencias se registran como deuda o Tarea futura, no bloquean.
    El recibo registra:
    ```json
    {

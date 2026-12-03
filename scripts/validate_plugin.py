@@ -74,6 +74,7 @@ EXPECTED_SKILLS = {
     "r-standards",
     "visualizar-datos",
     "orquestador",
+    "triage-repo",
 }
 
 
