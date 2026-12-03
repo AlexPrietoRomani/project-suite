@@ -31,6 +31,29 @@ test('mode-tracker persists a valid /project-suite:modo switch', () => {
   assert.match(result.stdout, /MODO PROJECT-SUITE CAMBIADO — nivel: relajado/);
 });
 
+test('mode-tracker persists delegacion-total (normalized, deterministic across casings)', () => {
+  for (const arg of ['delegacion-total', 'DELEGACION-TOTAL', ' Delegacion-Total ']) {
+    const repo = mkOptedInRepo();
+    const result = run({ CLAUDE_PROJECT_DIR: repo }, '/project-suite:modo ' + arg);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(
+      fs.readFileSync(path.join(repo, '.project-suite', 'mode'), 'utf8'),
+      'delegacion-total',
+      `arg=${JSON.stringify(arg)}`
+    );
+    assert.match(result.stdout, /MODO PROJECT-SUITE CAMBIADO — nivel: delegacion-total/);
+  }
+});
+
+test('mode-tracker accepts the /modo and @project-suite:modo prefix variants', () => {
+  for (const prefix of ['@project-suite:modo', '$project-suite:modo']) {
+    const repo = mkOptedInRepo();
+    const result = run({ CLAUDE_PROJECT_DIR: repo }, prefix + ' delegacion-total');
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(fs.readFileSync(path.join(repo, '.project-suite', 'mode'), 'utf8'), 'delegacion-total');
+  }
+});
+
 test('mode-tracker ignores unrelated prompts', () => {
   const repo = mkOptedInRepo();
   const result = run({ CLAUDE_PROJECT_DIR: repo }, 'just a normal question');

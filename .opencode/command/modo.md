@@ -1,12 +1,19 @@
 ---
-description: Consulta o cambia el modo de disciplina activo (estricto/relajado/off) o la topología de orquestación (orquestacion). Sin argumento, reporta el modo actual.
-argument-hint: [estricto|relajado|off|orquestacion [topologia]]
+description: Consulta o cambia el modo de disciplina activo (estricto/relajado/delegacion-total/off) o la topología de orquestación (orquestacion). Sin argumento, reporta el modo actual.
+argument-hint: [estricto|relajado|delegacion-total|off|orquestacion [topologia]]
 allowed-tools: Read Write Bash(git rev-parse *) Bash(mkdir *)
 ---
 
 # modo — Disciplina de project-suite para este repo
 
 Cambia o consulta la intensidad del recordatorio ambiental de project-suite (inyectado cada sesión vía hook) o la configuración de orquestación multi-agente de 3 niveles para el repo actual. El argumento llega en `$ARGUMENTS`.
+
+| Nivel | Qué hace |
+| :--- | :--- |
+| `estricto` (default) | Exige `/nueva-fase` antes de codear, cierre con `verificar-dod` y `auditar-coherencia` antes de commitear. |
+| `relajado` | Sugiere (no bloquea) el mismo flujo; `verificar-dod` es recomendado. |
+| `delegacion-total` | El Orquestador **no edita código, tests ni docs**: delega el 100% de esas mutaciones a subagentes y conserva investigación, arquitectura, Verificación Activa, Auditoría en Frío y commits. |
+| `off` | No inyecta recordatorio ambiental. |
 
 ## Flujo
 
@@ -16,8 +23,8 @@ Cambia o consulta la intensidad del recordatorio ambiental de project-suite (iny
    - Si `$ARGUMENTS` está vacío o contiene solo espacios en blanco, procede como consulta (pasos siguientes).
    - Si el archivo existe, léelo y reporta: "Modo activo: `<valor>`".
    - Si no existe, reporta: "Modo activo: `estricto` (default; aún no se ha creado `.project-suite/mode` en este repo)".
-4. **Con `$ARGUMENTS` de disciplina (`estricto`, `relajado`, `off`):**
-   - Recorta espacios en blanco de `$ARGUMENTS` y conviértelo a minúsculas; valida que el resultado sea EXACTAMENTE uno de `estricto`, `relajado` u `off`. Cualquier texto adicional (ej. "estricto por favor") o valor que no calce exacto es inválido — no hay coincidencias parciales ni interpretación de intención. Si no es válido (y no empieza por `orquestacion`), reporta: "Modo inválido: `<argumento>`. Valores permitidos: `estricto`, `relajado`, `off` (o `orquestacion [topologia]`)." y no hagas nada más.
+4. **Con `$ARGUMENTS` de disciplina (`estricto`, `relajado`, `delegacion-total`, `off`):**
+   - Recorta espacios en blanco de `$ARGUMENTS` y conviértelo a minúsculas; valida que el resultado sea EXACTAMENTE uno de `estricto`, `relajado`, `delegacion-total`, `off`. Cualquier texto adicional (ej. "estricto por favor") o valor que no calce exacto es inválido — no hay coincidencias parciales ni interpretación de intención. Si no es válido (y no empieza por `orquestacion`), reporta: "Modo inválido: `<argumento>`. Valores permitidos: `estricto`, `relajado`, `delegacion-total`, `off` (o `orquestacion [topologia]`)." y no hagas nada más.
    - Crea el directorio `.project-suite/` si no existe.
    - Escribe el valor normalizado (minúsculas) en `.project-suite/mode`.
    - Confirma: "Modo project-suite cambiado a `<valor>`. Se aplicará automáticamente desde la próxima sesión (o ahora mismo, vía el recordatorio de este mismo turno)."

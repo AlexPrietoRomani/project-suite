@@ -14,7 +14,7 @@ const fs = require('fs');
 const path = require('path');
 
 const DEFAULT_MODE = 'estricto';
-const VALID_MODES = ['estricto', 'relajado', 'off'];
+const VALID_MODES = ['estricto', 'relajado', 'delegacion-total', 'off'];
 
 function normalizeMode(mode) {
   if (typeof mode !== 'string') return null;

@@ -14,6 +14,7 @@ const {
   getTrack,
   getTrackPath,
   DEFAULT_MODE,
+  VALID_MODES,
   DEFAULT_TOOLS_CONFIG,
   getToolsConfigPath,
   getToolsConfig,
@@ -25,11 +26,15 @@ function mkTempRepo() {
   return dir;
 }
 
-test('normalizeMode accepts only the 3 valid modes, case-insensitively', () => {
+test('normalizeMode accepts only the 4 valid modes, case-insensitively', () => {
+  assert.deepEqual(VALID_MODES, ['estricto', 'relajado', 'delegacion-total', 'off']);
   assert.equal(normalizeMode('ESTRICTO'), 'estricto');
   assert.equal(normalizeMode(' relajado '), 'relajado');
+  assert.equal(normalizeMode('DELEGACION-TOTAL'), 'delegacion-total');
+  assert.equal(normalizeMode(' delegacion-total\n'), 'delegacion-total');
   assert.equal(normalizeMode('off'), 'off');
   assert.equal(normalizeMode('bogus'), null);
+  assert.equal(normalizeMode('delegacion_total'), null);
   assert.equal(normalizeMode(undefined), null);
 });
 
@@ -105,6 +110,14 @@ test('setMode writes the normalized value and getMode reads it back', () => {
   setMode('ESTRICTO', repo);
   assert.equal(fs.readFileSync(getModePath(repo), 'utf8'), 'estricto');
   assert.equal(getMode(repo), 'estricto');
+});
+
+test('setMode persists delegacion-total deterministically (normalized, file wins over default)', () => {
+  const repo = mkTempRepo();
+  assert.equal(setMode(' Delegacion-Total ', repo), 'delegacion-total');
+  assert.equal(fs.readFileSync(getModePath(repo), 'utf8'), 'delegacion-total');
+  delete process.env.PROJECT_SUITE_MODE;
+  assert.equal(getMode(repo), 'delegacion-total');
 });
 
 test('setMode rejects an invalid mode and returns null without writing', () => {

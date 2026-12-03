@@ -9,6 +9,10 @@
 - Es la **sesión principal del usuario**. Mantiene la visión global del proyecto: digiere las Fases y Sub fases del Plan Maestro **antes** de delegarlas, evalúa los entregables que devuelven los niveles inferiores y **no escribe código de aplicación directamente**.
 - Puede lanzar directamente subagentes de **Nivel 3 (Ejecutores)** para reportes rápidos, ejecución de comandos, validaciones de DoD o **Auditorías en Frío** (ver `skills/especificar/references/auditoria-en-frio.md`), sin ensuciar su propio contexto. Excepcionalmente lanza un Nivel 2 si la tarea requiere razonamiento pesado.
 
+#### Modo `delegacion-total` (Orquestador sin edición directa)
+
+Con `.project-suite/mode = delegacion-total` (activado con `/modo delegacion-total`) el Orquestador **no edita código de aplicación, tests ni documentación**: delega el **100%** de esas mutaciones a un Especialista (Nivel 2) o Ejecutor (Nivel 3). Su trabajo se limita a investigar, decidir arquitectura, digerir Fases/Sub fases, aplicar la **Verificación Activa** (§4), despachar la **Auditoría en Frío** y ejecutar los commits (`semantic-commit`) y PRs (`pull-request`). El gate sigue intacto: ninguna Tarea se marca `[X]` sin `verificar-dod` en verde, y `auditar-coherencia` corre antes del commit si el cambio toca `architecture.md` o `diseno_db.md`. Los otros niveles (`estricto`, `relajado`, `off`) no cambian.
+
 ### Nivel 2 — Especialista (`front`, `back`, `db`, `qa`, `docs`, `plugin`)
 
 - Recibe del Orquestador una **Fase o Sub fase ya digerida**: contexto acotado, contratos y criterios de aceptación (AC) — no el plan completo ni el historial de la conversación.
