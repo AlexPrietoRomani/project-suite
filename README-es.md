@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.11.0-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.12.0-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837?style=flat-square" alt="paquete npm">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20opencode%20%7C%20Antigravity%20%7C%20Codex-111111?style=flat-square" alt="Works with Claude Code, opencode, Antigravity and Codex">
   <img src="https://img.shields.io/badge/skills-24-111111?style=flat-square" alt="24 skills">
@@ -65,6 +65,14 @@ flowchart LR
 5. Todo commit pasa por `semantic-commit`; todo PR, por `pull-request` — nunca push directo, nunca `--no-verify` sin permiso explícito.
 
 Los documentos viven en `docs/` dentro de tu repo (auditables), en el idioma que elijas (`es | en`). Los archivos de trabajo (`docs/task/`, `docs/plan/`, `docs/logs/`, `CLAUDE.md`, `AGENTS.md`) quedan **locales por defecto** — no se versionan salvo que lo pidas al iniciar. Por eso una worktree los recibe por copia y los devuelve con `tablero.py --sync`, no por merge.
+
+### Hooks híbridos (tri-harness)
+
+Desde **1.12.0**, un único motor Node determinista (`hooks/project-suite-guardrails.js`) alimenta tres guardas compartidas por Claude Code (`hooks/hooks.json`), Antigravity (`hooks.json` en la raíz) y OpenCode v1/v2 (`.opencode/plugins/project-suite.mjs`):
+
+- **`PreToolUse` — `protectSpecs`:** bloquea escrituras a las specs aprobadas (`description_proyecto.md`, `architecture.md`, `diseno_db.md`) cuando ya existe plan; override con `PROJECT_SUITE_ALLOW_SPEC_EDIT=1`.
+- **`PostToolUse` — `postEditLint`:** corre `ruff check --no-fix` sobre `.py` y `cargo clippy` sobre `.rs`, omitiéndose en silencio si la herramienta no está instalada.
+- **`Stop` — `stopGate`:** avisa o bloquea ante tablero o `architecture.html` desactualizados; se configura como `off` / `warn` / `block` en `.project-suite/config.json`, con protección anti-bucle (`stop_hook_active` / `continuationActive`).
 
 ## Visores HTML Interactivos Offline (drawDB + Archify)
 
@@ -281,7 +289,7 @@ Antigravity CLI (`agy`) es el sucesor de Gemini CLI —un agente de terminal nue
 agy plugin install https://github.com/AlexPrietoRomani/project-suite
 ```
 
-La raíz del plugin trae un manifiesto `plugin.json`; `agy plugin validate` procesa las 24 skills y convierte los 8 comandos en skills (se escriben en el chat, ej. `/review` como mensaje, en vez de seleccionarlos de un menú de slash). Limitación conocida: los hooks de lifecycle (recordatorio ambiental de modo) están cableados para Claude Code y opencode, todavía no para Antigravity.
+La raíz del plugin trae un manifiesto `plugin.json`; `agy plugin validate` procesa las 24 skills y convierte los 8 comandos en skills (se escriben en el chat, ej. `/review` como mensaje, en vez de seleccionarlos de un menú de slash). Desde **1.12.0** el `hooks.json` raíz cablea los hooks híbridos para Antigravity (`SessionStart`, `PreToolUse`, `PostToolUse`, `Stop`) mediante `hooks/project-suite-agy-hook.js`, compartiendo el mismo motor de guardas que Claude Code y OpenCode.
 
 ### OpenAI Codex
 
@@ -296,7 +304,7 @@ Estructura de `.codex-plugin/plugin.json`:
 ```json
 {
   "name": "project-suite",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "description": "Spec-driven project scaffolder and governor",
   "skills": "./skills/",
   "commands": "./commands/",

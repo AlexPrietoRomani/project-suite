@@ -442,7 +442,7 @@ class TestFase11Features(unittest.TestCase):
         self.assertIn("auditoria-en-frio.md", review_text)
 
     def test_codex_manifests_exist_and_version_synced(self) -> None:
-        """Verifica que los manifiestos de Codex existan y estén sincronizados en la versión 1.11.0."""
+        """Verifica que los manifiestos de Codex existan y estén sincronizados en la versión 1.12.0."""
         claude_path = ROOT / ".claude-plugin" / "plugin.json"
         codex_path = ROOT / ".codex-plugin" / "plugin.json"
         market_path = ROOT / ".agents" / "plugins" / "marketplace.json"
@@ -455,15 +455,15 @@ class TestFase11Features(unittest.TestCase):
         codex_data = json.loads(codex_path.read_text(encoding="utf-8"))
         market_data = json.loads(market_path.read_text(encoding="utf-8"))
 
-        self.assertEqual(claude_data.get("version"), "1.11.0")
-        self.assertEqual(codex_data.get("version"), "1.11.0")
+        self.assertEqual(claude_data.get("version"), "1.12.0")
+        self.assertEqual(codex_data.get("version"), "1.12.0")
         self.assertEqual(codex_data.get("version"), claude_data.get("version"))
         self.assertEqual(codex_data.get("skills"), "./skills/")
         self.assertEqual(codex_data.get("commands"), "./commands/")
 
         ps_plugins = [p for p in market_data.get("plugins", []) if p.get("name") == "project-suite"]
         self.assertEqual(len(ps_plugins), 1, "Debe existir project-suite en marketplace.json")
-        self.assertEqual(ps_plugins[0].get("version"), "1.11.0")
+        self.assertEqual(ps_plugins[0].get("version"), "1.12.0")
 
     def test_validate_plugin_detects_duplicate_opencode_plugin(self) -> None:
         """Verifica que validate_plugin() detecte error si opencode.json declara redundante project-suite.mjs."""
@@ -786,6 +786,77 @@ class TestFase17EvolucionGentleYRepoMap(unittest.TestCase):
             self.assertIn("Engram", txt, f"Falta Engram en {rel}")
             self.assertIn("opcional", txt.lower(), f"Falta 'opcional' en {rel}")
             self.assertIn("suite.py map", txt, f"Falta suite.py map en {rel}")
+
+
+class TestFase18UiSdkYHooksTriHarness(unittest.TestCase):
+    """Pruebas estructurales para Fase 18 (v1.12.0): @ui-sdk opt-in y hooks híbridos tri-harness."""
+
+    def test_ui_sdk_opt_in_in_frontend_standards_and_init(self) -> None:
+        """Verifica @ui-sdk como opt-in en frontend-standards e init, sin reemplazar Playwright."""
+        frontend = (ROOT / "skills" / "frontend-standards" / "SKILL.md").read_text(encoding="utf-8")
+        for token in (
+            "@ui-sdk",
+            "ui-sdk.dev",
+            "0.1.0-beta",
+            "createAgent",
+            "document.modelContext",
+            "npx playwright test",
+            "opt-in",
+        ):
+            self.assertIn(token, frontend, f"Falta '{token}' en skills/frontend-standards/SKILL.md")
+
+        init_md = (ROOT / "commands" / "init.md").read_text(encoding="utf-8")
+        for token in ("@ui-sdk", "--ui-sdk", "uiSdk", "protectSpecs", "postEditLint", "stopGate"):
+            self.assertIn(token, init_md, f"Falta '{token}' en commands/init.md")
+
+    def test_tri_harness_hook_registries_and_engine(self) -> None:
+        """Verifica hooks.json raíz, hooks/hooks.json y el motor compartido de guardas."""
+        root_hooks = ROOT / "hooks.json"
+        claude_hooks = ROOT / "hooks" / "hooks.json"
+        engine = ROOT / "hooks" / "project-suite-guardrails.js"
+        for path in (root_hooks, claude_hooks, engine):
+            self.assertTrue(path.exists(), f"Falta {path.relative_to(ROOT)}")
+
+        root_text = json.dumps(json.loads(root_hooks.read_text(encoding="utf-8")))
+        for token in (
+            "project-suite-session",
+            "project-suite-spec-guard",
+            "project-suite-post-lint",
+            "project-suite-stop-gate",
+            "project-suite-agy-hook.js",
+            "SessionStart",
+            "PreToolUse",
+            "PostToolUse",
+            "Stop",
+        ):
+            self.assertIn(token, root_text, f"Falta '{token}' en hooks.json raíz")
+
+        claude_data = json.loads(claude_hooks.read_text(encoding="utf-8"))
+        events = claude_data.get("hooks")
+        self.assertIsInstance(events, dict, "hooks/hooks.json debe tener un objeto 'hooks'")
+        for event in ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"):
+            self.assertIn(event, events, f"Falta {event} en hooks/hooks.json")
+            self.assertIsInstance(events[event], list)
+            self.assertTrue(events[event], f"{event} vacío en hooks/hooks.json")
+        for event in ("PreToolUse", "PostToolUse", "Stop"):
+            entry = events[event][0]
+            self.assertIsInstance(entry.get("hooks"), list)
+            self.assertTrue(entry["hooks"])
+            self.assertEqual(entry["hooks"][0].get("type"), "command")
+            command = entry["hooks"][0].get("command", "") + entry["hooks"][0].get("commandWindows", "")
+            self.assertIn("node", command.lower(), f"{event} no invoca node")
+
+        engine_text = engine.read_text(encoding="utf-8")
+        for fn in ("checkSpecWriteGuard", "runPostEditLint", "evaluateStopGate", "alreadyContinued"):
+            self.assertIn(fn, engine_text, f"Falta '{fn}' en project-suite-guardrails.js")
+
+    def test_surface_spec_intact(self) -> None:
+        """Verifica que SURFACE_SPEC siga intacto (always_on_chars <= 16000)."""
+        errs = check_always_on_budget(ROOT)
+        self.assertEqual(errs, [], f"SURFACE_SPEC violado: {errs}")
+        census = collect_surface_census(ROOT)
+        self.assertLessEqual(census["always_on_chars"], 16000)
+        self.assertLessEqual(census["always_on_chars"], SURFACE_SPEC["always_on_max"])
 
 
 if __name__ == "__main__":

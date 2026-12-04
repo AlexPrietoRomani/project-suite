@@ -1,4 +1,4 @@
-<!-- source-sha256: f16ed4b4d5863e853752718a8879d2d44ace8462f6aa4568479a0acc1fe55a29 -->
+<!-- source-sha256: 1e0857828cc7ccc82d55e8e7490d798876a0f4f296ab3ac6913637137258de4e -->
 <!DOCTYPE html>
 <html lang="es" data-theme="dark">
 <head>
@@ -1048,12 +1048,12 @@
   <script id="arch-data" type="application/json">
 {
   "meta": {
-    "title": "Arquitectura — project-suite (v1.11.0)",
+    "title": "Arquitectura — project-suite (v1.12.0)",
     "subtitle": "Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).",
     "flows_count": 8,
-    "components_count": 71,
+    "components_count": 73,
     "invariants_count": 23,
-    "adrs_count": 21
+    "adrs_count": 22
   },
   "views": [
     {
@@ -1150,7 +1150,7 @@
         },
         {
           "id": "Sistema",
-          "label": "🖥️ project-suite v1.11.0",
+          "label": "🖥️ project-suite v1.12.0",
           "color": "#4dabf7",
           "parent_id": null,
           "children": [
@@ -1250,11 +1250,25 @@
         {
           "id": "HOOKSCC",
           "label": "hooks/hooks.json",
-          "sublabel": "(SessionStart, UserPromptSubmit)",
+          "sublabel": "(SessionStart, UserPromptSubmit, · PreToolUse, PostToolUse, Stop)",
           "role": "frontend",
           "color": "#06b6d4",
           "icon": "👤",
           "subgraph_id": "CC",
+          "target_view_id": null,
+          "x": 80.0,
+          "y": 190.0,
+          "width": 250,
+          "height": 86
+        },
+        {
+          "id": "HOOKSAGY",
+          "label": "hooks.json (raíz)",
+          "sublabel": "(project-suite-session, spec-guard, · post-lint, stop-gate)",
+          "role": "frontend",
+          "color": "#06b6d4",
+          "icon": "👤",
+          "subgraph_id": "AGY",
           "target_view_id": null,
           "x": 80.0,
           "y": 60.0,
@@ -1285,7 +1299,7 @@
           "subgraph_id": "OC",
           "target_view_id": null,
           "x": 80.0,
-          "y": 970.0,
+          "y": 1100.0,
           "width": 250,
           "height": 86
         },
@@ -1313,7 +1327,7 @@
           "subgraph_id": "CDX",
           "target_view_id": null,
           "x": 80.0,
-          "y": 190.0,
+          "y": 320.0,
           "width": 250,
           "height": 86
         },
@@ -1341,7 +1355,7 @@
           "subgraph_id": "SHARED",
           "target_view_id": null,
           "x": 820.0,
-          "y": 450.0,
+          "y": 580.0,
           "width": 250,
           "height": 86
         },
@@ -1349,6 +1363,20 @@
           "id": "INSTR",
           "label": "project-suite-instructions.js",
           "sublabel": "",
+          "role": "frontend",
+          "color": "#06b6d4",
+          "icon": "👤",
+          "subgraph_id": "SHARED",
+          "target_view_id": null,
+          "x": 820.0,
+          "y": 450.0,
+          "width": 250,
+          "height": 86
+        },
+        {
+          "id": "GUARD",
+          "label": "project-suite-guardrails.js",
+          "sublabel": "(protectSpecs, postEditLint, stopGate)",
           "role": "frontend",
           "color": "#06b6d4",
           "icon": "👤",
@@ -1369,7 +1397,7 @@
           "subgraph_id": "COMP",
           "target_view_id": null,
           "x": 80.0,
-          "y": 710.0,
+          "y": 840.0,
           "width": 250,
           "height": 86
         },
@@ -1383,7 +1411,7 @@
           "subgraph_id": "COMP",
           "target_view_id": null,
           "x": 80.0,
-          "y": 580.0,
+          "y": 710.0,
           "width": 250,
           "height": 86
         },
@@ -1397,7 +1425,7 @@
           "subgraph_id": "COMP",
           "target_view_id": null,
           "x": 80.0,
-          "y": 320.0,
+          "y": 450.0,
           "width": 250,
           "height": 86
         },
@@ -1411,7 +1439,7 @@
           "subgraph_id": "COMP",
           "target_view_id": null,
           "x": 80.0,
-          "y": 840.0,
+          "y": 970.0,
           "width": 250,
           "height": 86
         },
@@ -1425,7 +1453,7 @@
           "subgraph_id": "COMP",
           "target_view_id": null,
           "x": 80.0,
-          "y": 450.0,
+          "y": 580.0,
           "width": 250,
           "height": 86
         }
@@ -1438,6 +1466,19 @@
           "parent_id": null,
           "children": [
             "HOOKSCC"
+          ],
+          "x": 52.0,
+          "y": 156.0,
+          "width": 306.0,
+          "height": 142.0
+        },
+        {
+          "id": "AGY",
+          "label": "Antigravity",
+          "color": "#38bdf8",
+          "parent_id": null,
+          "children": [
+            "HOOKSAGY"
           ],
           "x": 52.0,
           "y": 26.0,
@@ -1457,7 +1498,7 @@
           "x": 52.0,
           "y": 26.0,
           "width": 1046.0,
-          "height": 1052.0
+          "height": 1182.0
         },
         {
           "id": "CDX",
@@ -1468,7 +1509,7 @@
             "CODEXPLUG"
           ],
           "x": 52.0,
-          "y": 156.0,
+          "y": 286.0,
           "width": 306.0,
           "height": 142.0
         },
@@ -1480,12 +1521,13 @@
           "children": [
             "CFG",
             "RT",
-            "INSTR"
+            "INSTR",
+            "GUARD"
           ],
           "x": 792.0,
           "y": 156.0,
           "width": 306.0,
-          "height": 402.0
+          "height": 532.0
         },
         {
           "id": "COMP",
@@ -1500,7 +1542,7 @@
             "MCPA"
           ],
           "x": 52.0,
-          "y": 286.0,
+          "y": 416.0,
           "width": 306.0,
           "height": 662.0
         }
@@ -1515,10 +1557,10 @@
           "bidirectional": false,
           "thick": false,
           "color": "#38bdf8",
-          "path": "M 330.0 103.0 L 567.0 103.0 Q 575.0 103.0 575.0 111.0 L 575.0 225.0 Q 575.0 233.0 583.0 233.0 L 820.0 233.0",
+          "path": "M 330.0 233.0 L 820.0 233.0",
           "label_at": {
             "x": 575.0,
-            "y": 168.0
+            "y": 233.0
           }
         },
         {
@@ -1530,16 +1572,46 @@
           "bidirectional": false,
           "thick": false,
           "color": "#38bdf8",
-          "path": "M 330.0 103.0 L 567.0 103.0 Q 575.0 103.0 575.0 111.0 L 575.0 485.0 Q 575.0 493.0 583.0 493.0 L 820.0 493.0",
+          "path": "M 330.0 233.0 L 567.0 233.0 Q 575.0 233.0 575.0 241.0 L 575.0 615.0 Q 575.0 623.0 583.0 623.0 L 820.0 623.0",
           "label_at": {
             "x": 575.0,
-            "y": 298.0
+            "y": 428.0
           }
         },
         {
           "from_node": "HOOKSCC",
           "to_node": "INSTR",
           "label": "",
+          "arrow_type": "-->",
+          "dashed": false,
+          "bidirectional": false,
+          "thick": false,
+          "color": "#38bdf8",
+          "path": "M 330.0 233.0 L 567.0 233.0 Q 575.0 233.0 575.0 241.0 L 575.0 485.0 Q 575.0 493.0 583.0 493.0 L 820.0 493.0",
+          "label_at": {
+            "x": 575.0,
+            "y": 363.0
+          }
+        },
+        {
+          "from_node": "HOOKSCC",
+          "to_node": "GUARD",
+          "label": "PreToolUse / PostToolUse / Stop",
+          "arrow_type": "-->",
+          "dashed": false,
+          "bidirectional": false,
+          "thick": false,
+          "color": "#38bdf8",
+          "path": "M 330.0 233.0 L 567.0 233.0 Q 575.0 233.0 575.0 241.0 L 575.0 355.0 Q 575.0 363.0 583.0 363.0 L 820.0 363.0",
+          "label_at": {
+            "x": 575.0,
+            "y": 298.0
+          }
+        },
+        {
+          "from_node": "HOOKSAGY",
+          "to_node": "GUARD",
+          "label": "mismo motor, eventos AGY",
           "arrow_type": "-->",
           "dashed": false,
           "bidirectional": false,
@@ -1575,6 +1647,21 @@
           "bidirectional": false,
           "thick": false,
           "color": "#38bdf8",
+          "path": "M 700.0 103.0 L 752.0 103.0 Q 760.0 103.0 760.0 111.0 L 760.0 615.0 Q 760.0 623.0 768.0 623.0 L 820.0 623.0",
+          "label_at": {
+            "x": 760.0,
+            "y": 363.0
+          }
+        },
+        {
+          "from_node": "BRIDGE",
+          "to_node": "INSTR",
+          "label": "",
+          "arrow_type": "-->",
+          "dashed": false,
+          "bidirectional": false,
+          "thick": false,
+          "color": "#38bdf8",
           "path": "M 700.0 103.0 L 752.0 103.0 Q 760.0 103.0 760.0 111.0 L 760.0 485.0 Q 760.0 493.0 768.0 493.0 L 820.0 493.0",
           "label_at": {
             "x": 760.0,
@@ -1583,8 +1670,8 @@
         },
         {
           "from_node": "BRIDGE",
-          "to_node": "INSTR",
-          "label": "",
+          "to_node": "GUARD",
+          "label": "tool.execute.before/after, session.idle",
           "arrow_type": "-->",
           "dashed": false,
           "bidirectional": false,
@@ -1620,10 +1707,10 @@
           "bidirectional": false,
           "thick": false,
           "color": "#38bdf8",
-          "path": "M 330.0 1013.0 L 382.0 1013.0 Q 390.0 1013.0 390.0 1005.0 L 390.0 111.0 Q 390.0 103.0 398.0 103.0 L 450.0 103.0",
+          "path": "M 330.0 1143.0 L 382.0 1143.0 Q 390.0 1143.0 390.0 1135.0 L 390.0 111.0 Q 390.0 103.0 398.0 103.0 L 450.0 103.0",
           "label_at": {
             "x": 390.0,
-            "y": 558.0
+            "y": 623.0
           }
         },
         {
@@ -1635,10 +1722,10 @@
           "bidirectional": false,
           "thick": false,
           "color": "#38bdf8",
-          "path": "M 330.0 233.0 L 820.0 233.0",
+          "path": "M 330.0 363.0 L 567.0 363.0 Q 575.0 363.0 575.0 355.0 L 575.0 241.0 Q 575.0 233.0 583.0 233.0 L 820.0 233.0",
           "label_at": {
             "x": 575.0,
-            "y": 233.0
+            "y": 298.0
           }
         }
       ]
@@ -3488,7 +3575,7 @@
       "name": "ADRs",
       "description": "Registro de Decisiones Arquitectónicas tomadas y descartadas",
       "diagram_type": "adrs_table",
-      "badge": "21",
+      "badge": "22",
       "components": [],
       "boundaries": [],
       "connections": []
@@ -3686,6 +3773,11 @@
       "decision": "Fase 17 v1.11.0: Prompt Cache estático por modo (estado de sesión al final), modo `delegacion-total`, Blind Adversarial Review (`/review --blind`, Juez A + Juez B), skill `triage-repo` de solo lectura (`scripts/triage_repo.py`) y `scripts/repo_map.py` / `suite.py map` CLI-first con Engram opcional",
       "alternative": "Interpolar track y tools dentro del prefijo del ruleset, revisión ciega en el mismo contexto del autor, triaje manual de issues/PRs y memoria estructural dependiente de un MCP",
       "rationale": "El prefijo byte-idéntico mantiene el hit de prompt cache; el doble juez con contexto limpio separa Bloqueantes de Sugerencias; el triaje es determinista y no muta GitHub sin confirmación; la estructura del código se consulta por CLI y Engram queda como memoria episódica opcional complementaria a Codegraph/`bitacora`"
+    },
+    {
+      "decision": "Fase 18 v1.12.0: `@ui-sdk` opt-in (`ui-sdk.dev`, `createAgent` + WebMCP) preguntado en `/init` y documentado en `frontend-standards`, y hooks híbridos tri-harness (`PreToolUse`, `PostToolUse`, `Stop`) con motor único `hooks/project-suite-guardrails.js` + adaptadores para Claude Code, Antigravity (`hooks.json` raíz) y OpenCode",
+      "alternative": "Instalar `@ui-sdk` por defecto como sustituto de `shadcn/ui`/Playwright, y duplicar la lógica de guardas por arnés",
+      "rationale": "`@ui-sdk` es una alternativa opt-in para primitivas headless complejas y Agent Bridge, sin reemplazar `npx playwright test`; un solo motor determinista con protección anti-bucle (`stop_hook_active` / `continuationActive`) evita divergencia entre arneses y mantiene el opt-in por repo"
     }
   ],
   "search_index": [
@@ -3746,10 +3838,18 @@
     {
       "id": "comp-HOOKSCC",
       "title": "hooks/hooks.json",
-      "subtitle": "(SessionStart, UserPromptSubmit) · C4 Contenedor",
+      "subtitle": "(SessionStart, UserPromptSubmit, · PreToolUse, PostToolUse, Stop) · C4 Contenedor",
       "category": "componente",
       "targetViewId": "c4-contenedor",
       "nodeId": "HOOKSCC"
+    },
+    {
+      "id": "comp-HOOKSAGY",
+      "title": "hooks.json (raíz)",
+      "subtitle": "(project-suite-session, spec-guard, · post-lint, stop-gate) · C4 Contenedor",
+      "category": "componente",
+      "targetViewId": "c4-contenedor",
+      "nodeId": "HOOKSAGY"
     },
     {
       "id": "comp-BRIDGE",
@@ -3806,6 +3906,14 @@
       "category": "componente",
       "targetViewId": "c4-contenedor",
       "nodeId": "INSTR"
+    },
+    {
+      "id": "comp-GUARD",
+      "title": "project-suite-guardrails.js",
+      "subtitle": "(protectSpecs, postEditLint, stopGate) · C4 Contenedor",
+      "category": "componente",
+      "targetViewId": "c4-contenedor",
+      "nodeId": "GUARD"
     },
     {
       "id": "comp-RDB",
@@ -4772,6 +4880,13 @@
       "id": "adr-Fase 17 v1.11.0: Prompt Cache ",
       "title": "Fase 17 v1.11.0: Prompt Cache estático por modo (estado de sesión al final), modo `delegacion-total`, Blind Adversarial Review (`/review --blind`, Juez A + Juez B), skill `triage-repo` de solo lectura (`scripts/triage_repo.py`) y `scripts/repo_map.py` / `suite.py map` CLI-first con Engram opcional",
       "subtitle": "El prefijo byte-idéntico mantiene el hit de prompt cache; el doble juez con contexto limpio separa Bloqueantes de Sugerencias; el triaje es determinista y no muta GitHub sin confirmación; la estructura del código se consulta por CLI y Engram queda como memoria episódica opcional complementaria a Codegraph/`bitacora`",
+      "category": "adr",
+      "targetViewId": "adrs"
+    },
+    {
+      "id": "adr-Fase 18 v1.12.0: `@ui-sdk` opt",
+      "title": "Fase 18 v1.12.0: `@ui-sdk` opt-in (`ui-sdk.dev`, `createAgent` + WebMCP) preguntado en `/init` y documentado en `frontend-standards`, y hooks híbridos tri-harness (`PreToolUse`, `PostToolUse`, `Stop`) con motor único `hooks/project-suite-guardrails.js` + adaptadores para Claude Code, Antigravity (`hooks.json` raíz) y OpenCode",
+      "subtitle": "`@ui-sdk` es una alternativa opt-in para primitivas headless complejas y Agent Bridge, sin reemplazar `npx playwright test`; un solo motor determinista con protección anti-bucle (`stop_hook_active` / `continuationActive`) evita divergencia entre arneses y mantiene el opt-in por repo",
       "category": "adr",
       "targetViewId": "adrs"
     }

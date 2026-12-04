@@ -1,4 +1,4 @@
-# Arquitectura — project-suite (v1.11.0)
+# Arquitectura — project-suite (v1.12.0)
 
 > Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).
 
@@ -12,7 +12,7 @@ flowchart TB
         U1["👤 Desarrollador\n(Claude Code / opencode / Antigravity / Codex)"]
     end
 
-    subgraph Sistema["🖥️ project-suite v1.11.0"]
+    subgraph Sistema["🖥️ project-suite v1.12.0"]
         PLUGIN["Skills + Comandos + Hooks + Compiladores HTML"]
     end
 
@@ -42,7 +42,10 @@ flowchart TB
 ```mermaid
 flowchart LR
     subgraph CC["Claude Code"]
-        HOOKSCC["hooks/hooks.json\n(SessionStart, UserPromptSubmit)"]
+        HOOKSCC["hooks/hooks.json\n(SessionStart, UserPromptSubmit,\nPreToolUse, PostToolUse, Stop)"]
+    end
+    subgraph AGY["Antigravity"]
+        HOOKSAGY["hooks.json (raíz)\n(project-suite-session, spec-guard,\npost-lint, stop-gate)"]
     end
     subgraph OC["opencode"]
         BRIDGE[".opencode/plugins/project-suite.mjs\n(contrato dual v1/v2: id + setup(ctx) / server())"]
@@ -56,6 +59,7 @@ flowchart LR
         CFG["project-suite-config.js"]
         RT["project-suite-runtime.js"]
         INSTR["project-suite-instructions.js"]
+        GUARD["project-suite-guardrails.js\n(protectSpecs, postEditLint, stopGate)"]
     end
     subgraph COMP["Compiladores y Gobierno (Python stdlib)"]
         RDB["scripts/render_db_html.py\n+ templates/html/db_viewer.html"]
@@ -68,9 +72,12 @@ flowchart LR
     HOOKSCC --> CFG
     HOOKSCC --> RT
     HOOKSCC --> INSTR
+    HOOKSCC -->|"PreToolUse / PostToolUse / Stop"| GUARD
+    HOOKSAGY -->|"mismo motor, eventos AGY"| GUARD
     BRIDGE -->|"createRequire"| CFG
     BRIDGE --> RT
     BRIDGE --> INSTR
+    BRIDGE -->|"tool.execute.before/after, session.idle"| GUARD
     BRIDGE --> PARSER
     DISC -->|"reexporta default"| BRIDGE
     CODEXPLUG --> CFG
@@ -78,6 +85,7 @@ flowchart LR
     style SHARED fill:#091827,stroke:#4dabf7,color:#74c0fc
     style COMP fill:#081a08,stroke:#69db7c,color:#a9e34b
     style CDX fill:#1a102e,stroke:#a855f7,color:#d8b4fe
+    style AGY fill:#0d1f2d,stroke:#38bdf8,color:#bae6fd
 ```
 
 Una sola fuente de lógica (`hooks/project-suite-*.js`), dos entrypoints delgados por herramienta — evita duplicar la resolución de modo entre Claude Code y opencode. Los compiladores Python stdlib (`render_db_html.py` y `render_arch_html.py`) transforman `diseno_db.md` y `architecture.md` en visores HTML standalone sin requerir dependencias externas. Asimismo, `scripts/log_index.py` indexa la memoria de Cues transferibles en `docs/logs/log.md`, `scripts/mcp_audit.py` (invocable vía `scripts/suite.py mcp-audit`) audita la huella de tokens de servidores MCP configurados, y `scripts/validate_plugin.py` audita el presupuesto context `always-on` (`SurfaceSpec`) y emite el censo cuantitativo de superficie (`--census`).
@@ -157,6 +165,20 @@ Desde la versión **1.8.0**, project-suite cuenta con soporte nativo de primera 
 - **Limpieza de configuración:** Se elimina la duplicación de `"plugin"` redundante en `opencode.json`, normalizando la convivencia de Codex con otros arneses.
 - **Validación automatizada:** `scripts/validate_plugin.py` verifica la paridad entre los manifiestos de Claude Code, Antigravity, OpenCode y Codex garantizando coherencia en versión, descripciones y presupuesto de superficie context `always-on`.
 
+### 2.5 Hooks Híbridos Tri-Harness (`PreToolUse`, `PostToolUse`, `Stop`)
+
+Desde **1.12.0** un único motor Node stdlib (`hooks/project-suite-guardrails.js`) expone tres guardas deterministas y cada arnés las registra con su propio formato:
+
+| Evento | Guarda (`project-suite-guardrails.js`) | Claude Code (`hooks/hooks.json`) | Antigravity (`hooks.json` raíz) | OpenCode v1/v2 (`.opencode/plugins/project-suite.mjs`) |
+|---|---|---|---|---|
+| `PreToolUse` | `checkSpecWriteGuard` — bloquea escrituras a `docs/description_proyecto.md`, `docs/architecture/architecture.md` y `docs/db/diseno_db.md` cuando ya existe plan (override `PROJECT_SUITE_ALLOW_SPEC_EDIT=1`) | `project-suite-pretool.js` (`matcher: Edit\|Write`) | `project-suite-spec-guard` (`write_to_file\|replace_file_content\|multi_replace_file_content`) | `tool.execute.before` |
+| `PostToolUse` | `runPostEditLint` — `ruff check --no-fix` para `.py` y `cargo clippy` para `.rs`; degrada a skip si la herramienta no está instalada | `project-suite-posttool.js` | `project-suite-post-lint` | `tool.execute.after` |
+| `Stop` | `evaluateStopGate` — drift de tablero/`architecture.html` con `off` / `warn` / `block` | `project-suite-stop.js` (`stop_hook_active`) | `project-suite-stop-gate` (`continuationActive`) | V2 `session.idle`: log `warn` y 1 turno sintético en `block` con `alreadyContinued` por sesión; V1 hook event `event.type === 'session.idle'` |
+
+- **Configuración única:** `.project-suite/config.json` → `hooks: { protectSpecs, postEditLint, stopGate }`; el mismo bloque lo lee `getToolsConfig()` en los tres arneses.
+- **Protección anti-bucle:** Claude Code reenvía `stop_hook_active` y Antigravity `continuationActive`; si ya se continuó una vez, `evaluateStopGate(repoRoot, config, alreadyContinued=true)` devuelve `{ action: 'allow' }`. En OpenCode **V2**, `session.idle` loguea en `warn` y solo en `block` dispara **como máximo 1 turno sintético** por sesión (`ctx.session.synthetic`) usando el guard `alreadyContinued` por sesión; en **V1** se escucha vía hook event con `event.type === 'session.idle'`.
+- **Opt-in real:** toda guarda verifica `isProjectSuiteRepo(repoRoot)`; en repos sin `.project-suite/` ni `docs/plan/plan_maestro.md` no hace nada.
+
 ---
 
 ## 🔄 Flujos de datos — mapa maestro
@@ -209,6 +231,7 @@ Scripts: `hooks/project-suite-activate.js` (SessionStart), `hooks/project-suite-
 - **OpenCode v1:** `server()` retorna los hooks equivalentes para el binario anterior.
 - La persistencia de `/modo <nivel>` en v2 es determinista: el `execute` de la transformación de comandos detecta la invocación de `modo` y persiste por código via `persistMode()`, sin depender del modelo.
 - **Prefijo estable (Fase 17):** cada modo emite un texto 100% estático (`ESTRICTO_TEXT` / `RELAJADO_TEXT` / `DELEGACION_TOTAL_TEXT`); el estado de sesión (track, `pythonBin`, `boardTool`) solo aparece en un bloque final `---\nEstado de sesión: ...`. Así el prefijo nunca cambia entre turnos y el prompt cache del proveedor acierta.
+- **Hooks híbridos (Fase 18):** además del recordatorio, `PreToolUse` protege las specs aprobadas, `PostToolUse` corre lint rápido y `Stop` evalúa el gate de cierre en los tres arneses (ver §2.5).
 
 ### 5.1 Diagrama — resolución de modo y persistencia
 
@@ -362,3 +385,4 @@ flowchart LR
 | Hardening operativo v1.9.2 (candados multi-sesión `locks.py`, atribución de rojos `--atribuir-rojos`, mutaciones `mutar.py`, `.project-suite/config.json`, commits `git commit -F` y PRs sin `--delete-branch` ni ruptura de apilados) | Ejecución concurrente sin lock, commits `-m "..."` vulnerables a backticks en shell y `--delete-branch` automático | Evita colisiones de `pytest` entre sesiones, protege ramas protegidas y PRs apilados (`gh pr list --base` + `MERGED`), elimina expansiones de shell en commits y estandariza handoffs N2→N1 con `plantilla-entrega.md` |
 | Fase 16 v1.10.0: skill `orquestador` (23ª skill, modos `orquestador`/`directo` + `/clear`), preset Antigravity `neon -> hydrogen -> flash` (`agy -p --model` / `invoke_subagent`), invariantes verificables PDD-Kit, regla `klav` (cero exposición de `.env`) y `scripts/mcp_audit.py` (`suite.py mcp-audit`) | Dejar el modo de sesión implícito, mantener preset Antigravity desactualizado, mezclar invariantes críticos dentro de E2E, permitir lectura de `.env` y carecer de auditoría de tokens MCP | Estandariza el arranque de sesión (`orquestador` vs `directo`) con nombres cortos y limpieza `/clear` post-fase, alinea modelos Gemini 4, separa invariantes críticos verificables por propiedades/`mutar.py`, prohíbe exponer secretos al contexto del LLM y mide el ahorro de tokens MCP con `agy mcp disable/enable` |
 | Fase 17 v1.11.0: Prompt Cache estático por modo (estado de sesión al final), modo `delegacion-total`, Blind Adversarial Review (`/review --blind`, Juez A + Juez B), skill `triage-repo` de solo lectura (`scripts/triage_repo.py`) y `scripts/repo_map.py` / `suite.py map` CLI-first con Engram opcional | Interpolar track y tools dentro del prefijo del ruleset, revisión ciega en el mismo contexto del autor, triaje manual de issues/PRs y memoria estructural dependiente de un MCP | El prefijo byte-idéntico mantiene el hit de prompt cache; el doble juez con contexto limpio separa Bloqueantes de Sugerencias; el triaje es determinista y no muta GitHub sin confirmación; la estructura del código se consulta por CLI y Engram queda como memoria episódica opcional complementaria a Codegraph/`bitacora` |
+| Fase 18 v1.12.0: `@ui-sdk` opt-in (`ui-sdk.dev`, `createAgent` + WebMCP) preguntado en `/init` y documentado en `frontend-standards`, y hooks híbridos tri-harness (`PreToolUse`, `PostToolUse`, `Stop`) con motor único `hooks/project-suite-guardrails.js` + adaptadores para Claude Code, Antigravity (`hooks.json` raíz) y OpenCode | Instalar `@ui-sdk` por defecto como sustituto de `shadcn/ui`/Playwright, y duplicar la lógica de guardas por arnés | `@ui-sdk` es una alternativa opt-in para primitivas headless complejas y Agent Bridge, sin reemplazar `npx playwright test`; un solo motor determinista con protección anti-bucle (`stop_hook_active` / `continuationActive`) evita divergencia entre arneses y mantiene el opt-in por repo |
