@@ -1,0 +1,48 @@
+{
+  "project-suite-session": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./hooks/project-suite-agy-hook.js",
+        "timeout": 10
+      }
+    ]
+  },
+  "project-suite-spec-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/project-suite-agy-hook.js",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "project-suite-post-lint": {
+    "PostToolUse": [
+      {
+        "matcher": "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/project-suite-agy-hook.js",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "project-suite-stop-gate": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./hooks/project-suite-agy-hook.js",
+        "timeout": 10
+      }
+    ]
+  }
+}

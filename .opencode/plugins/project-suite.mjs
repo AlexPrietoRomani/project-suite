@@ -49,6 +49,11 @@ const {
 } = require('../../hooks/project-suite-config');
 const { ensureModeFile } = require('../../hooks/project-suite-runtime');
 const { getInstructions } = require('../../hooks/project-suite-instructions');
+const {
+  checkSpecWriteGuard,
+  runPostEditLint,
+  evaluateStopGate,
+} = require('../../hooks/project-suite-guardrails');
 const { parseCommandFile, parseSkillFile } = require('./project-suite-frontmatter.cjs');
 
 const skillsDir = path.resolve(__dirname, '../../skills');
@@ -109,6 +114,33 @@ function persistMode(text) {
   if (mode) setMode(mode, repoRoot);
 }
 
+// OpenCode tool input is not uniform across versions: file tools carry
+// filePath in V1 and file_path/path in V2.
+function editedFilePath(input) {
+  if (!input || typeof input !== 'object') return null;
+  return input.file_path || input.path || input.filePath || null;
+}
+
+// Only file-writing tools may touch a protected spec; a read of the same path
+// must never be blocked. Covers OpenCode's edit/write/patch family.
+const WRITE_TOOL_RE = /^(edit|write|patch|apply|multiedit|replace|create|delete)/i;
+
+function isWriteTool(name) {
+  return typeof name === 'string' && WRITE_TOOL_RE.test(name);
+}
+
+function warnWith(ctx, message) {
+  try {
+    if (ctx.client && ctx.client.app && typeof ctx.client.app.log === 'function') {
+      ctx.client.app.log({ body: { service: 'project-suite', level: 'warn', message } });
+      return;
+    }
+  } catch (e) {
+    // fall through to console
+  }
+  console.warn('[project-suite] ' + message);
+}
+
 export default {
   id: 'project-suite',
 
@@ -155,6 +187,57 @@ export default {
     };
     await ctx.session.hook('context', addRuleset);
     await ctx.session.hook('compaction', addRuleset);
+
+    // Guardrails shared with the Claude Code and Antigravity hooks: block
+    // spec writes, lint the edited file, and gate the idle stop.
+    const continuedSessions = new Set();
+
+    await ctx.tool.hook('execute.before', (event) => {
+      const sessionID = event && event.sessionID;
+      if (sessionID) continuedSessions.delete(sessionID);
+      if (!isWriteTool(event && event.tool)) return;
+      const repoRoot = findRepoRootCached();
+      const result = checkSpecWriteGuard(repoRoot, editedFilePath(event.input), getToolsConfig(repoRoot));
+      if (!result.allowed) throw new Error(result.reason);
+    });
+
+    await ctx.tool.hook('execute.after', (event) => {
+      if (!event || event.status === 'error' || !isWriteTool(event.tool)) return;
+      const repoRoot = findRepoRootCached();
+      const result = runPostEditLint(repoRoot, editedFilePath(event.input), getToolsConfig(repoRoot));
+      if (!result.ok) {
+        event.result = {
+          ...event.result,
+          metadata: { ...(event.result && event.result.metadata), lint: result },
+        };
+      }
+    });
+
+    const controller = new AbortController();
+    void (async () => {
+      for await (const event of ctx.event.subscribe({ types: ['session.idle'], signal: controller.signal })) {
+        const sessionID = (event.properties && event.properties.sessionID) || event.sessionID;
+        if (!sessionID) {
+          continuedSessions.clear();
+          continue;
+        }
+        const repoRoot = findRepoRootCached();
+        const gate = evaluateStopGate(
+          repoRoot,
+          getToolsConfig(repoRoot),
+          continuedSessions.has(sessionID)
+        );
+        if (gate.action === 'warn') {
+          warnWith(ctx, gate.reason);
+          continue;
+        }
+        if (gate.action !== 'block') continue;
+        // One synthetic nudge per session; the next idle must not loop.
+        continuedSessions.add(sessionID);
+        await ctx.session.synthetic({ sessionID, text: gate.reason });
+      }
+    })().catch(() => {});
+    return () => controller.abort();
   },
 
   // OpenCode V1: same three behaviors, as hooks on the V1 hook names.
@@ -193,6 +276,31 @@ export default {
         if (!input || input.command !== 'modo') return;
         persistMode(input.arguments);
         log('info', 'project-suite modo ' + normalizeMode(input.arguments || ''));
+      },
+
+      // Same guardrails as V2, on the V1 hook names. Only write tools are gated.
+      'tool.execute.before': async (input, output) => {
+        if (!isWriteTool(input && input.tool)) return;
+        const repoRoot = findRepoRootCached();
+        const args = (output && output.args) || (input && input.args) || {};
+        const result = checkSpecWriteGuard(repoRoot, editedFilePath(args), getToolsConfig(repoRoot));
+        if (!result.allowed) throw new Error(result.reason);
+      },
+
+      'tool.execute.after': async (input, output) => {
+        if (!isWriteTool(input && input.tool)) return;
+        const repoRoot = findRepoRootCached();
+        const args = (output && output.args) || (input && input.args) || {};
+        const result = runPostEditLint(repoRoot, editedFilePath(args), getToolsConfig(repoRoot));
+        if (!result.ok) log('warn', `${result.tool}: ${result.output}`);
+      },
+
+      // V1 has no 'session.idle' hook key: idle arrives on the event stream.
+      event: async ({ event } = {}) => {
+        if (!event || event.type !== 'session.idle') return;
+        const repoRoot = findRepoRootCached();
+        const gate = evaluateStopGate(repoRoot, getToolsConfig(repoRoot));
+        if (gate.action !== 'allow') log(gate.action === 'block' ? 'error' : 'warn', gate.reason);
       },
     };
   },

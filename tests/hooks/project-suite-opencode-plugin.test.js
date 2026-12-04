@@ -66,11 +66,44 @@ async function withCwd(dir, fn) {
   }
 }
 
+// A controllable async iterable so the idle subscription can be driven from a
+// test without a real OpenCode server.
+function makeEventFeed() {
+  const queue = [];
+  const waiters = [];
+  return {
+    push(event) {
+      const waiter = waiters.shift();
+      if (waiter) waiter({ value: event, done: false });
+      else queue.push(event);
+    },
+    iterable: {
+      [Symbol.asyncIterator]() {
+        return {
+          next() {
+            if (queue.length) return Promise.resolve({ value: queue.shift(), done: false });
+            return new Promise((resolve) => waiters.push(resolve));
+          },
+          return() {
+            return Promise.resolve({ value: undefined, done: true });
+          },
+        };
+      },
+    },
+  };
+}
+
+function tick() {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
 // Runs plugin.setup(ctx) once with a capturing mock ctx and returns the
 // recorded skills, commands, session hooks and prompts.
 async function runSetup() {
   const { default: plugin } = await loadPlugin();
-  const captured = { skills: [], commands: [], hooks: {}, prompts: [] };
+  const captured = { skills: [], commands: [], hooks: {}, prompts: [], synthetic: [] };
+  const idleFeed = makeEventFeed();
+  captured.idleFeed = idleFeed;
   const ctx = {
     skill: {
       transform: async (fn) => fn({ add: (s) => captured.skills.push(s) }),
@@ -84,6 +117,20 @@ async function runSetup() {
       },
       prompt: async (args) => {
         captured.prompts.push(args);
+      },
+      synthetic: async (args) => {
+        captured.synthetic.push(args);
+      },
+    },
+    tool: {
+      hook: async (event, fn) => {
+        captured.hooks['tool.' + event] = fn;
+      },
+    },
+    event: {
+      subscribe: (options) => {
+        captured.hooks['session.idle'] = options;
+        return idleFeed.iterable;
       },
     },
   };
@@ -207,6 +254,86 @@ test('setup(ctx) registers session hooks context and compaction', async () => {
   const { hooks } = await runSetup();
   assert.equal(typeof hooks['context'], 'function');
   assert.equal(typeof hooks['compaction'], 'function');
+});
+
+test('setup(ctx) registers tool execute.before/after and the session.idle subscription', async () => {
+  const { hooks } = await runSetup();
+  assert.equal(typeof hooks['tool.execute.before'], 'function');
+  assert.equal(typeof hooks['tool.execute.after'], 'function');
+  assert.deepEqual(hooks['session.idle'].types, ['session.idle']);
+});
+
+test('tool.execute.before denies a protected spec write, allows other files and never blocks reads', async () => {
+  const repo = mkPSRepo();
+  await withCwd(repo, async () => {
+    const { hooks } = await runSetup();
+    const spec = path.join(repo, 'docs', 'architecture', 'architecture.md');
+
+    assert.throws(
+      () => hooks['tool.execute.before']({
+        tool: 'edit',
+        input: { file_path: spec },
+      }),
+      /Spec protegida/
+    );
+    await hooks['tool.execute.before']({
+      tool: 'edit',
+      input: { file_path: path.join(repo, 'src', 'app.js') },
+    });
+    // Reading a protected spec is not a write and must pass untouched.
+    await hooks['tool.execute.before']({ tool: 'read', input: { file_path: spec } });
+  });
+});
+
+// Builds a repo whose board check fails, so evaluateStopGate reports drift.
+function mkStaleGateRepo(stopGate) {
+  const repo = mkPSRepo();
+  fs.mkdirSync(path.join(repo, 'scripts'), { recursive: true });
+  // pythonBin points at node so the exit code is deterministic.
+  fs.writeFileSync(path.join(repo, 'scripts', 'tablero.py'), 'process.exit(1);\n');
+  fs.mkdirSync(path.join(repo, '.project-suite'), { recursive: true });
+  fs.writeFileSync(
+    path.join(repo, '.project-suite', 'config.json'),
+    JSON.stringify({ pythonBin: process.execPath, hooks: { stopGate } })
+  );
+  return repo;
+}
+
+test("session.idle 'warn' logs the reason and sends no synthetic message", async () => {
+  const repo = mkStaleGateRepo('warn');
+  await withCwd(repo, async () => {
+    const { hooks, idleFeed, synthetic } = await runSetup();
+    const warnings = [];
+    const originalWarn = console.warn;
+    console.warn = (message) => warnings.push(String(message));
+    try {
+      idleFeed.push({ type: 'session.idle', properties: { sessionID: 'ses_warn' } });
+      await tick();
+    } finally {
+      console.warn = originalWarn;
+    }
+
+    assert.equal(synthetic.length, 0);
+    assert.ok(warnings.some((line) => line.includes('tablero.py --verificar')));
+  });
+});
+
+test("session.idle 'block' sends one synthetic message and does not loop on the next idle", async () => {
+  const repo = mkStaleGateRepo('block');
+  await withCwd(repo, async () => {
+    const { hooks, idleFeed, synthetic } = await runSetup();
+    assert.equal(typeof hooks['session.idle'], 'object');
+
+    idleFeed.push({ type: 'session.idle', properties: { sessionID: 'ses_block' } });
+    await tick();
+    assert.equal(synthetic.length, 1);
+    assert.equal(synthetic[0].sessionID, 'ses_block');
+
+    // A second idle for the same session is already a continuation.
+    idleFeed.push({ type: 'session.idle', properties: { sessionID: 'ses_block' } });
+    await tick();
+    assert.equal(synthetic.length, 1);
+  });
 });
 
 // The plugin reads command files from .opencode/command at setup() time; the
@@ -351,6 +478,46 @@ test("v1 'command.execute.before' persists the mode via 'modo' and ignores other
   });
 });
 
+test("v1 'tool.execute.before' denies protected spec writes, ignores reads, and idle comes via event()", async () => {
+  const repo = mkPSRepo();
+  await withCwd(repo, async () => {
+    const hooks = await loadServerHooks({ app: { log: () => {} } });
+    assert.equal(typeof hooks['tool.execute.after'], 'function');
+    assert.equal(typeof hooks['session.idle'], 'undefined');
+    assert.equal(typeof hooks.event, 'function');
+
+    await assert.rejects(
+      () => hooks['tool.execute.before'](
+        { tool: 'edit' },
+        { args: { filePath: path.join(repo, 'docs', 'description_proyecto.md') } }
+      ),
+      /Spec protegida/
+    );
+    await hooks['tool.execute.before']({ tool: 'edit' }, { args: { filePath: path.join(repo, 'src', 'app.js') } });
+    // A read of the same spec is not a write.
+    await hooks['tool.execute.before'](
+      { tool: 'read' },
+      { args: { filePath: path.join(repo, 'docs', 'description_proyecto.md') } }
+    );
+  });
+});
+
+test("v1 event({ event }) logs the stop gate on 'session.idle' and ignores other events", async () => {
+  const repo = mkStaleGateRepo('warn');
+  await withCwd(repo, async () => {
+    const logs = [];
+    const hooks = await loadServerHooks({ app: { log: (payload) => logs.push(payload) } });
+
+    await hooks.event({ event: { type: 'session.created' } });
+    assert.equal(logs.length, 0);
+
+    await hooks.event({ event: { type: 'session.idle', properties: { sessionID: 'ses_v1' } } });
+    assert.equal(logs.length, 1);
+    assert.equal(logs[0].body.level, 'warn');
+    assert.match(logs[0].body.message, /tablero\.py --verificar/);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // Fase 11: 3-tier orchestration, Orca topology, and Codex manifests
 // ---------------------------------------------------------------------------
@@ -487,7 +654,7 @@ test('opencode.json at repo root does not contain duplicate project-suite.mjs pl
   }
 });
 
-test('Codex manifest .codex-plugin/plugin.json and .agents/plugins/marketplace.json match version 1.11.0', () => {
+test('Codex manifest .codex-plugin/plugin.json and .agents/plugins/marketplace.json match version 1.12.0', () => {
   const codexPluginPath = path.join(REPO_ROOT, '.codex-plugin', 'plugin.json');
   const marketplacePath = path.join(REPO_ROOT, '.agents', 'plugins', 'marketplace.json');
   const claudePluginPath = path.join(REPO_ROOT, '.claude-plugin', 'plugin.json');
@@ -501,14 +668,14 @@ test('Codex manifest .codex-plugin/plugin.json and .agents/plugins/marketplace.j
   const claudePlugin = JSON.parse(fs.readFileSync(claudePluginPath, 'utf8'));
 
   assert.equal(codexPlugin.name, 'project-suite');
-  assert.equal(codexPlugin.version, '1.11.0');
+  assert.equal(codexPlugin.version, '1.12.0');
   assert.equal(codexPlugin.skills, './skills/');
   assert.equal(codexPlugin.commands, './commands/');
 
   const suiteEntry = marketplace.plugins.find((p) => p.name === 'project-suite');
   assert.ok(suiteEntry, 'project-suite must be present in marketplace.plugins');
-  assert.equal(suiteEntry.version, '1.11.0');
+  assert.equal(suiteEntry.version, '1.12.0');
 
-  assert.equal(claudePlugin.version, '1.11.0');
+  assert.equal(claudePlugin.version, '1.12.0');
   assert.equal(codexPlugin.version, claudePlugin.version);
 });

@@ -252,11 +252,15 @@ function setOrchestrationConfig(partialConfig, repoRoot, env = process.env) {
   return merged;
 }
 
+const VALID_STOP_GATES = ['off', 'warn', 'block'];
+
 const DEFAULT_TOOLS_CONFIG = {
   pythonBin: 'python',
   boardTool: 'scripts/tablero.py',
   baseBranch: 'main',
   protectedBranches: ['main', 'master', 'integracion', 'develop'],
+  uiSdk: false,
+  hooks: { protectSpecs: true, postEditLint: true, stopGate: 'warn' },
 };
 
 const UNSAFE_TOOL_CHARS_RE = /[\r\n;`]|&&|\|\|/;
@@ -278,6 +282,8 @@ function getToolsConfig(repoRoot) {
     boardTool: DEFAULT_TOOLS_CONFIG.boardTool,
     baseBranch: DEFAULT_TOOLS_CONFIG.baseBranch,
     protectedBranches: [...DEFAULT_TOOLS_CONFIG.protectedBranches],
+    uiSdk: DEFAULT_TOOLS_CONFIG.uiSdk,
+    hooks: { ...DEFAULT_TOOLS_CONFIG.hooks },
   };
 
   let raw = null;
@@ -294,11 +300,21 @@ function getToolsConfig(repoRoot) {
     ? src.protectedBranches.map((b) => sanitizeToolString(b, null)).filter(Boolean)
     : [];
 
+  const hooks = src.hooks && typeof src.hooks === 'object' ? src.hooks : {};
+
   return {
     pythonBin: sanitizeToolString(src.pythonBin, defaults.pythonBin),
     boardTool: sanitizeToolString(src.boardTool, defaults.boardTool),
     baseBranch: sanitizeToolString(src.baseBranch, defaults.baseBranch),
     protectedBranches: branches.length > 0 ? branches : defaults.protectedBranches,
+    uiSdk: typeof src.uiSdk === 'boolean' ? src.uiSdk : defaults.uiSdk,
+    hooks: {
+      protectSpecs:
+        typeof hooks.protectSpecs === 'boolean' ? hooks.protectSpecs : defaults.hooks.protectSpecs,
+      postEditLint:
+        typeof hooks.postEditLint === 'boolean' ? hooks.postEditLint : defaults.hooks.postEditLint,
+      stopGate: VALID_STOP_GATES.includes(hooks.stopGate) ? hooks.stopGate : defaults.hooks.stopGate,
+    },
   };
 }
 
@@ -326,6 +342,7 @@ module.exports = {
   getOrchestrationConfig,
   setOrchestrationConfig,
   DEFAULT_TOOLS_CONFIG,
+  VALID_STOP_GATES,
   getToolsConfigPath,
   getToolsConfig,
 };
