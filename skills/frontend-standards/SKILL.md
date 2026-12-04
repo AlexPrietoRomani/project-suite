@@ -88,6 +88,10 @@ Ningún componente o pantalla que consuma datos asíncronos puede pasar a produc
   - Adopta el principio de componentes accesibles desacoplados: primitivas sin estilos (Radix UI) combinadas con utilidades atómicas (Tailwind CSS) mediante utilidades como `cn()` (`clsx` + `tailwind-merge`).
   - Emplea el patrón `asChild` para composición de elementos interactivos sin añadir wrappers `<div>` innecesarios.
   - Sigue una paleta de tokens semánticos configurables (`--background`, `--primary`, `--muted`, `--destructive`).
+- **@ui-sdk (`ui-sdk.dev`, `0.1.0-beta`) — Opt-In (Headless Complejo + Agent Bridge):**
+  - Alternativa **opcional (opt-in)** a `shadcn/ui`/Radix para primitivas *headless* complejas o aplicaciones que requieran *Agent Bridge* (`createAgent` + WebMCP `document.modelContext`) en islas interactivas de Astro o componentes `'use client'` de Next.js.
+  - Se pregunta en `/init` (default **no**, flag `--ui-sdk`); nunca se instala por defecto.
+  - **No reemplaza a Playwright:** los tests E2E de navegador real siguen siendo `npx playwright test` (ver `mcp-playwright` abajo).
 - **awesome-cursorrules (Reglas de Diseño y Frameworks Modernos):**
   - Aplica convenciones probadas de la comunidad para React/Vue/Svelte/Astro y Tailwind CSS: props inmutables, componentes puros y minimización de re-renders.
 - **mcp-playwright (Testing, Rendering e Inspección Visual):**

@@ -513,6 +513,7 @@ def scaffold_project(
     visibility: str = "private",
     agent: str = "claude",
     orchestration: str = "auto",
+    ui_sdk: bool = False,
     compile_companions: bool = True,
     overwrite: bool = False,
     plugin_root: Path = ROOT,
@@ -534,6 +535,7 @@ def scaffold_project(
         visibility (str, opcional): Visibilidad del repo ('auto', 'private' o 'public').
         agent (str, opcional): Agente de codigo para el preset de orquestacion.
         orchestration (str, opcional): Topologia de orquestacion ('auto' o valida explicita).
+        ui_sdk (bool, opcional): Activa los hooks de ciclo de vida para el UI SDK de OpenCode.
         compile_companions (bool, opcional): Si compila visores HTML e índices.
         overwrite (bool, opcional): Si sobrescribe archivos existentes.
         plugin_root (Path, opcional): Raíz del plugin project-suite.
@@ -591,6 +593,12 @@ def scaffold_project(
             "boardTool": "scripts/tablero.py",
             "baseBranch": "main",
             "protectedBranches": ["main", "master", "integracion", "develop"],
+            "uiSdk": bool(ui_sdk),
+            "hooks": {
+                "protectSpecs": True,
+                "postEditLint": True,
+                "stopGate": "warn",
+            },
         }
         tools_config_file.write_text(
             json.dumps(tools_cfg, indent=2) + "\n", encoding="utf-8"
@@ -775,6 +783,12 @@ def build_argument_parser() -> argparse.ArgumentParser:
         help="Topología de orquestación multi-agente (por defecto: auto).",
     )
     parser.add_argument(
+        "--ui-sdk",
+        action="store_true",
+        default=False,
+        help="Activa los hooks de ciclo de vida del UI SDK de OpenCode en .project-suite/config.json.",
+    )
+    parser.add_argument(
         "--no-companions",
         action="store_true",
         help="Omite la compilación inicial de visores HTML compañeros e índices.",
@@ -829,6 +843,7 @@ def main(argv: list[str] | None = None) -> int:
             visibility=args.visibility,
             agent=args.agent,
             orchestration=args.orchestration,
+            ui_sdk=args.ui_sdk,
             compile_companions=not args.no_companions,
             overwrite=args.overwrite,
             plugin_root=ROOT,

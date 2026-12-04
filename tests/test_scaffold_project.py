@@ -280,6 +280,12 @@ class TestScaffoldProjectIntegration(unittest.TestCase):
                     "boardTool": "scripts/tablero.py",
                     "baseBranch": "main",
                     "protectedBranches": ["main", "master", "integracion", "develop"],
+                    "uiSdk": False,
+                    "hooks": {
+                        "protectSpecs": True,
+                        "postEditLint": True,
+                        "stopGate": "warn",
+                    },
                 },
             )
 
@@ -358,6 +364,31 @@ class TestScaffoldProjectIntegration(unittest.TestCase):
             self.assertFalse((target_path / "AGENTS.md").exists())
             self.assertTrue((target_path / "docs" / "description_proyecto.md").exists())
             self.assertTrue((target_path / "docs" / "architecture" / "architecture.html").exists())
+
+    def test_scaffold_project_ui_sdk_flag(self) -> None:
+        """Verifica que --ui-sdk escriba uiSdk=true y los hooks por defecto en config.json."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            target_path = Path(temp_dir)
+            exit_code = scaffold_project.main(
+                [
+                    "--target",
+                    str(target_path),
+                    "--name",
+                    "UiSdkApp",
+                    "--ui-sdk",
+                    "--no-companions",
+                    "--json",
+                ]
+            )
+
+            self.assertEqual(exit_code, 0)
+            tools_cfg_path = target_path / ".project-suite" / "config.json"
+            tools_cfg = json.loads(tools_cfg_path.read_text(encoding="utf-8"))
+            self.assertTrue(tools_cfg["uiSdk"])
+            self.assertEqual(
+                tools_cfg["hooks"],
+                {"protectSpecs": True, "postEditLint": True, "stopGate": "warn"},
+            )
 
     def test_scaffold_project_subprocess_cli(self) -> None:
         """Verifica la ejecución externa del script como proceso independiente."""
