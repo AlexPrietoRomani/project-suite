@@ -260,6 +260,7 @@ const DEFAULT_TOOLS_CONFIG = {
   baseBranch: 'main',
   protectedBranches: ['main', 'master', 'integracion', 'develop'],
   uiSdk: false,
+  executorExterno: null,
   hooks: { protectSpecs: true, postEditLint: true, stopGate: 'warn' },
 };
 
@@ -276,6 +277,22 @@ function sanitizeToolString(value, fallback) {
   return trimmed;
 }
 
+// Opt-in external N3 executor (e.g. agy from a Claude harness). null = disabled.
+// Needs cli + modelo + absolute ruta + vigenteHasta (YYYY-MM-DD) not yet past.
+const ABS_PATH_RE = /^([A-Za-z]:[\/]|\/)/;
+
+function sanitizeExecutorExterno(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const cli = sanitizeToolString(raw.cli, null);
+  const modelo = sanitizeToolString(raw.modelo, null);
+  const ruta = sanitizeToolString(raw.ruta, null);
+  const hasta = typeof raw.vigenteHasta === 'string' ? raw.vigenteHasta.trim() : '';
+  if (!cli || !modelo || !ruta || !ABS_PATH_RE.test(ruta)) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(hasta)) return null;
+  if (hasta < new Date().toISOString().slice(0, 10)) return null;
+  return { cli, modelo, ruta, vigenteHasta: hasta };
+}
+
 function getToolsConfig(repoRoot) {
   const defaults = {
     pythonBin: DEFAULT_TOOLS_CONFIG.pythonBin,
@@ -283,6 +300,7 @@ function getToolsConfig(repoRoot) {
     baseBranch: DEFAULT_TOOLS_CONFIG.baseBranch,
     protectedBranches: [...DEFAULT_TOOLS_CONFIG.protectedBranches],
     uiSdk: DEFAULT_TOOLS_CONFIG.uiSdk,
+    executorExterno: DEFAULT_TOOLS_CONFIG.executorExterno,
     hooks: { ...DEFAULT_TOOLS_CONFIG.hooks },
   };
 
@@ -308,6 +326,7 @@ function getToolsConfig(repoRoot) {
     baseBranch: sanitizeToolString(src.baseBranch, defaults.baseBranch),
     protectedBranches: branches.length > 0 ? branches : defaults.protectedBranches,
     uiSdk: typeof src.uiSdk === 'boolean' ? src.uiSdk : defaults.uiSdk,
+    executorExterno: sanitizeExecutorExterno(src.executorExterno),
     hooks: {
       protectSpecs:
         typeof hooks.protectSpecs === 'boolean' ? hooks.protectSpecs : defaults.hooks.protectSpecs,

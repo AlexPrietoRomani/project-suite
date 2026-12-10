@@ -15,6 +15,8 @@ Con `.project-suite/mode = delegacion-total` (activado con `/modo delegacion-tot
 
 ### Nivel 2 — Especialista (`front`, `back`, `db`, `qa`, `docs`, `plugin`)
 
+- **No escribe código, tests ni docs.** Corre comandos, desglosa la Sub fase en Tareas y delega toda escritura en Ejecutores N3; supervisa y corrige a sus ejecutores, revisa el diff, corre tests y mutación, y commitea. *Motivo de costo:* el trabajo que más tokens gasta (leer archivos grandes, generar código) va al nivel más barato (N3); N1 y N2 no leen archivos grandes ni generan código.
+- **Modelo explícito:** al crear su sesión se pasa el modelo del preset N2 del arnés (p. ej. `sonnet`); si no, hereda el del Orquestador.
 - Recibe del Orquestador una **Fase o Sub fase ya digerida**: contexto acotado, contratos y criterios de aceptación (AC) — no el plan completo ni el historial de la conversación.
 - **Nombres cortos e identificables (sin descripción de tarea):** usa solo dominio/módulo, nunca incluyas la tarea en el nombre (`conteo-back` ✅ vs `conteo-back: parquet local...` ❌; renombrar de inmediato si incumple).
 - **Reutilización obligatoria:** siempre se reutiliza el mismo chat/sesión del especialista para todas las tareas de su dominio (continuando contexto o tras limpieza); nunca se abren múltiples sesiones redundantes de la misma especialidad.
@@ -46,7 +48,24 @@ El archivo `.project-suite/orchestration.json` persiste: `visibility` (`private`
 ### Repositorio Privado (`visibility: "private"` -> `single-agent` por defecto)
 
 - Todo el flujo de 3 niveles corre **100% dentro del mismo agente de código** activo, usando sus subagentes nativos y reutilizando el `conversationId`/sesión del Especialista.
-- **No se invocan agentes externos** (OpenCode, Codex, otro arnés) si el usuario está en otro agente: protege la privacidad y compliance del código.
+- **No se invocan agentes externos** (OpenCode, Codex, otro arnés) si el usuario está en otro agente: protege la privacidad y compliance del código. Única excepción: §3.1.
+
+### 3.1 Excepción opt-in: ejecutor N3 externo (p. ej. `agy` desde un arnés Claude)
+
+Solo si el usuario la habilita en `.project-suite/config.json` y está vigente:
+
+```json
+{ "executorExterno": { "cli": "agy", "modelo": "gemini-4-hydrogen-medium", "ruta": "C:/ruta/absoluta/agy.exe", "vigenteHasta": "2026-12-31" } }
+```
+
+El externo ocupa el rol N3 para ahorrar cuota del arnés. Condiciones (todas):
+
+- **Solo trabajo sin datos sensibles:** nada de bases reales, `.env`, credenciales ni cifras de negocio.
+- El prompt va en un **archivo** escrito con heredoc `<<'EOF'` (sin expansión de shell).
+- El binario se llama con **ruta absoluta** (`ruta`).
+- Trabaja en la **worktree propia de la tarea** y solo sobre una **lista cerrada de archivos**.
+- **Sin git, sin pytest y sin datos:** el externo solo edita; el N2 corre todo lo demás.
+- Sin `executorExterno` vigente (o pasada `vigenteHasta`) rige la prohibición de arriba.
 
 ### Repositorio Público (`visibility: "public"` -> `multi-agent-orca` si se detecta Orca)
 
@@ -58,6 +77,8 @@ El archivo `.project-suite/orchestration.json` persiste: `visibility` (`private`
 - El contexto pasa entre agentes mediante **paquetes de handoff** escritos en `.project-suite/handoffs/<especialista>.md`, y la ejecución se hace por CLI o worktrees (`python scripts/tablero.py --worktree FNN[/SFx.y]`).
 
 ## 4. Protocolo de Verificación Activa del Orquestador (Cero Confianza Ciega)
+
+> **Revisión del N2 a un ejecutor externo (§3.1):** (1) `git status -s` y `git diff --stat` contra la lista cerrada de archivos (todo lo fuera de lista se revierte); (2) buscar tests vacíos o que mockean el sujeto; (3) correr los tests; (4) mutación hacia el rojo (romper el código y ver el test fallar); (5) commit.
 
 Antes de aprobar una Tarea o Sub fase, cerrar una Fase o marcar `[X]` en el tablero, el **Orquestador (Nivel 1)** aplica obligatoriamente estas 4 reglas de **Verificación Activa (Cero Confianza Ciega)**:
 
