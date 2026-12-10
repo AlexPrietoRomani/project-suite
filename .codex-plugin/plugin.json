@@ -1,6 +1,6 @@
 {
   "name": "project-suite",
-  "version": "1.13.0",
+  "version": "1.12.1",
   "description": "Spec-driven project scaffolder and governor: plan first in documents (description, architecture, DB design), build in phases (Fases/Sub fases/Tareas) via 3-tier orchestration (Orchestrator, Specialist, Executor), with cold-review gates, semantic commits, PRs, mandatory tests, incident log, and doc<->code coherence.",
   "author": {
     "name": "Alex Prieto Romani"
