@@ -26,17 +26,23 @@ Adapta automáticamente el despacho al arnés activo:
 | **Codex** | `sol` | `terra` | `luna` | Subagente nativo o terminal `orca` |
 | **OpenCode** | Proveedor activo (`model`) | Modelo especialista (`model` / proveedor) | Modelo ligero (`small_model`) | Subagente nativo o `orca` en repos públicos |
 
+**Reparto de roles y motivo de costo.** N1 solo orquesta. **N2 no escribe código, tests ni docs:** corre comandos, desglosa la Sub fase, delega toda la escritura en Ejecutores N3, supervisa y corrige a sus ejecutores, revisa el diff, corre tests y mutación, y commitea. N3 hace el trabajo pesado en tokens. *Por qué:* lo que más tokens gasta (leer archivos grandes, generar código) va al nivel más barato; N1 y N2 no leen archivos grandes ni generan código.
+
+**Modelo explícito del especialista.** Al crear la sesión del N2 pasa siempre el modelo del preset N2 del arnés (p. ej. `sonnet` en Claude Code). Si no se pasa, hereda el del Orquestador (más caro).
+
 ### 1.2 Qué incluir al delegar a un Especialista (N2)
 
 Todo paquete de delegación al Especialista debe contener únicamente contexto digerido y acotado (nunca el plan entero ni el historial del chat):
 1. **Objetivo claro** de la Fase, Sub fase o bloque asignado y archivos permitidos/excluidos.
 2. **Contexto mínimo necesario:** rutas reales de documentos/código, decisiones arquitectónicas ya tomadas y restricciones del entorno.
 3. **Criterios de Aceptación (AC) concretos** y comandos de verificación esperados.
-4. **Recordatorio de Ejecutores N3:** indicar explícitamente al Especialista que delegue subtareas pequeñas, búsquedas o validaciones puntuales en **Ejecutores (Nivel 3)** para no saturar su ventana de contexto.
+4. **Recordatorio de Ejecutores N3:** indicar explícitamente al Especialista que **no escriba código, tests ni docs**: toda escritura (y las búsquedas o validaciones puntuales) va a **Ejecutores (Nivel 3)**; él corre comandos, revisa el diff, corre tests y mutación y commitea.
+5. **Modelo del especialista:** al crear su sesión, pasa el modelo N2 del preset (no heredes el del Orquestador).
 
 ### 1.3 Nombres cortos, Reutilización y Paralelismo
 
 - **Nombres cortos y solo de especialidad:** identifica a cada especialista únicamente por dominio/módulo, **nunca** incrustes la descripción de la tarea en el nombre (`conteo-back` ✅ vs `conteo-back: parquet local...` ❌). Si un subagente nace con descripción en el nombre, renómbralo de inmediato al formato corto.
+- **Ejecutor externo opt-in:** si `.project-suite/config.json` define `executorExterno` vigente, el N2 puede usar ese CLI (p. ej. `agy`) como N3 solo con trabajo sin datos sensibles; ver `skills/construir/references/orquestacion-3-niveles.md` §3.1.
 - **Reutilización obligatoria:** reutiliza siempre el chat/sesión existente del especialista (`conversationId` o terminal persistente) para nuevas tareas del mismo dominio.
 - **Paralelismo (`-2`):** abre un segundo especialista con sufijo `-2` (ej. `conteo-back-2`) **solo** cuando haya tareas independientes que no toquen los mismos archivos.
 

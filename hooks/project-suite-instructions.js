@@ -27,7 +27,7 @@ const DELEGACION_TOTAL_TEXT =
   '(semantic-commit) y PRs (pull-request). No marques una Tarea como [X] sin verificar-dod en\n' +
   'verde; al cerrar una Sub fase corre `tablero.py --indice`. Si toca architecture.md o\n' +
   'diseno_db.md, delega auditar-coherencia antes del commit. Ante cualquier bloqueo, consulta\n' +
-  'docs/logs/log.md primero.';
+  'docs/logs/log.md primero. El N2 tampoco redacta código: delega en N3, revisa y commitea.';
 
 const STATIC_TEXT = {
   estricto: ESTRICTO_TEXT,

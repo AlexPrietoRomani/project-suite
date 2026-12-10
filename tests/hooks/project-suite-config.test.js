@@ -184,3 +184,19 @@ test('getToolsConfig reads .project-suite/config.json and sanitizes unsafe shell
   assert.equal(cfg.baseBranch, DEFAULT_TOOLS_CONFIG.baseBranch);
   assert.deepEqual(cfg.protectedBranches, ['main', 'integracion']);
 });
+
+test('getToolsConfig: executorExterno es opt-in, exige ruta absoluta y vigencia', () => {
+  const repo = mkTempRepo();
+  const write = (v) => {
+    fs.mkdirSync(path.dirname(getToolsConfigPath(repo)), { recursive: true });
+    fs.writeFileSync(getToolsConfigPath(repo), JSON.stringify({ executorExterno: v }));
+  };
+  const ok = { cli: 'agy', modelo: 'gemini-4-hydrogen-medium', ruta: 'C:/bin/agy.exe', vigenteHasta: '2999-01-01' };
+  assert.equal(getToolsConfig(repo).executorExterno, null);
+  write(ok);
+  assert.deepEqual(getToolsConfig(repo).executorExterno, ok);
+  write({ ...ok, ruta: 'agy' });
+  assert.equal(getToolsConfig(repo).executorExterno, null);
+  write({ ...ok, vigenteHasta: '2000-01-01' });
+  assert.equal(getToolsConfig(repo).executorExterno, null);
+});
