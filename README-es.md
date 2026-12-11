@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.12.1-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.13.0-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837?style=flat-square" alt="paquete npm">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20opencode%20%7C%20Antigravity%20%7C%20Codex-111111?style=flat-square" alt="Works with Claude Code, opencode, Antigravity and Codex">
   <img src="https://img.shields.io/badge/skills-24-111111?style=flat-square" alt="24 skills">
@@ -73,6 +73,10 @@ Desde **1.12.0**, un único motor Node determinista (`hooks/project-suite-guardr
 - **`PreToolUse` — `protectSpecs`:** bloquea escrituras a las specs aprobadas (`description_proyecto.md`, `architecture.md`, `diseno_db.md`) cuando ya existe plan; override con `PROJECT_SUITE_ALLOW_SPEC_EDIT=1`.
 - **`PostToolUse` — `postEditLint`:** corre `ruff check --no-fix` sobre `.py` y `cargo clippy` sobre `.rs`, omitiéndose en silencio si la herramienta no está instalada.
 - **`Stop` — `stopGate`:** avisa o bloquea ante tablero o `architecture.html` desactualizados; se configura como `off` / `warn` / `block` en `.project-suite/config.json`, con protección anti-bucle (`stop_hook_active` / `continuationActive`).
+
+### 1.13.0 — unhobbling + soporte explícito Antigravity/Orca
+
+Desde **1.13.0** el texto always-on se poda (*unhobbling*): con los hooks deterministas de arriba reforzando los gates por código, se recortan los *boosters* verbales, se permite el despacho directo `N1 → N3` en tareas simples de 1-2 archivos y la Auditoría en Frío se acota al cierre de Sub fase/Fase en vez de cada micro-tarea. El despacho Antigravity queda explícito (`agy -p --model ...`, `EnableSubagentTools` para `invoke_subagent`, N3 `flash`), y los workers de Orca se lanzan con `--model` explícito, distinguiendo el worker N2 Especialista persistente del worker N3 Ejecutor efímero. Un ejecutor N3 externo opt-in (`executorExterno` en `.project-suite/config.json`, default `null`) cubre solo trabajo sin datos sensibles.
 
 ## Visores HTML Interactivos Offline (drawDB + Archify)
 
@@ -304,7 +308,7 @@ Estructura de `.codex-plugin/plugin.json`:
 ```json
 {
   "name": "project-suite",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "description": "Spec-driven project scaffolder and governor",
   "skills": "./skills/",
   "commands": "./commands/",

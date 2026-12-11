@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.12.1-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.13.0-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837?style=flat-square" alt="npm package">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20opencode%20%7C%20Antigravity%20%7C%20Codex-111111?style=flat-square" alt="Works with Claude Code, opencode, Antigravity and Codex">
   <img src="https://img.shields.io/badge/skills-24-111111?style=flat-square" alt="24 skills">
@@ -73,6 +73,10 @@ Since **1.12.0**, one deterministic Node engine (`hooks/project-suite-guardrails
 - **`PreToolUse` — `protectSpecs`:** blocks edits to approved specs (`description_proyecto.md`, `architecture.md`, `diseno_db.md`) once a plan exists; override with `PROJECT_SUITE_ALLOW_SPEC_EDIT=1`.
 - **`PostToolUse` — `postEditLint`:** runs `ruff check --no-fix` on `.py` and `cargo clippy` on `.rs`, skipping silently when the tool is not installed.
 - **`Stop` — `stopGate`:** warns or blocks on a stale board or `architecture.html`; configured as `off` / `warn` / `block` in `.project-suite/config.json`, with anti-loop protection (`stop_hook_active` / `continuationActive`).
+
+### 1.13.0 — unhobbling + explicit Antigravity/Orca support
+
+Since **1.13.0** the always-on text is pruned ("unhobbling"): with the deterministic hooks above enforcing the gates in code, the verbal boosters were trimmed, `N1 → N3` direct dispatch is allowed for simple 1-2 file tasks, and the Cold Audit is scoped to Sub fase/Fase closes instead of every micro-task. Antigravity dispatch is now explicit (`agy -p --model ...`, `EnableSubagentTools` for `invoke_subagent`, N3 `flash`), and Orca workers are launched with an explicit `--model`, distinguishing a persistent N2 Specialist worker from an ephemeral N3 Executor worker. An opt-in external N3 executor (`executorExterno` in `.project-suite/config.json`, default `null`) covers non-sensitive work only.
 
 ## Interactive Offline HTML Viewers (drawDB + Archify)
 
@@ -293,7 +297,7 @@ Example `.codex-plugin/plugin.json`:
 ```json
 {
   "name": "project-suite",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "description": "Spec-driven project scaffolder and governor",
   "skills": "./skills/",
   "commands": "./commands/",

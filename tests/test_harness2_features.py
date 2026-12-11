@@ -442,7 +442,7 @@ class TestFase11Features(unittest.TestCase):
         self.assertIn("auditoria-en-frio.md", review_text)
 
     def test_codex_manifests_exist_and_version_synced(self) -> None:
-        """Verifica que los manifiestos de Codex existan y estén sincronizados en la versión 1.12.1."""
+        """Verifica que los manifiestos de Codex existan y estén sincronizados en la versión 1.13.0."""
         claude_path = ROOT / ".claude-plugin" / "plugin.json"
         codex_path = ROOT / ".codex-plugin" / "plugin.json"
         market_path = ROOT / ".agents" / "plugins" / "marketplace.json"
@@ -455,15 +455,15 @@ class TestFase11Features(unittest.TestCase):
         codex_data = json.loads(codex_path.read_text(encoding="utf-8"))
         market_data = json.loads(market_path.read_text(encoding="utf-8"))
 
-        self.assertEqual(claude_data.get("version"), "1.12.1")
-        self.assertEqual(codex_data.get("version"), "1.12.1")
+        self.assertEqual(claude_data.get("version"), "1.13.0")
+        self.assertEqual(codex_data.get("version"), "1.13.0")
         self.assertEqual(codex_data.get("version"), claude_data.get("version"))
         self.assertEqual(codex_data.get("skills"), "./skills/")
         self.assertEqual(codex_data.get("commands"), "./commands/")
 
         ps_plugins = [p for p in market_data.get("plugins", []) if p.get("name") == "project-suite"]
         self.assertEqual(len(ps_plugins), 1, "Debe existir project-suite en marketplace.json")
-        self.assertEqual(ps_plugins[0].get("version"), "1.12.1")
+        self.assertEqual(ps_plugins[0].get("version"), "1.13.0")
 
     def test_validate_plugin_detects_duplicate_opencode_plugin(self) -> None:
         """Verifica que validate_plugin() detecte error si opencode.json declara redundante project-suite.mjs."""
@@ -857,6 +857,41 @@ class TestFase18UiSdkYHooksTriHarness(unittest.TestCase):
         census = collect_surface_census(ROOT)
         self.assertLessEqual(census["always_on_chars"], 16000)
         self.assertLessEqual(census["always_on_chars"], SURFACE_SPEC["always_on_max"])
+
+
+class TestFase19OrcaAntigravityYUnhobbling(unittest.TestCase):
+    """Pruebas estructurales para Fase 19 (v1.13.0): Orca/Antigravity explícitos y Unhobbling."""
+
+    def test_antigravity_enable_subagent_tools_and_model_flag(self) -> None:
+        """Verifica EnableSubagentTools y --model en orquestacion-3-niveles.md."""
+        orq_ref = (
+            ROOT / "skills" / "construir" / "references" / "orquestacion-3-niveles.md"
+        ).read_text(encoding="utf-8")
+        self.assertIn("EnableSubagentTools", orq_ref)
+        self.assertIn("--model", orq_ref)
+        self.assertIn("worker-start", orq_ref)
+
+    def test_n1_to_n3_flexibility_for_simple_tasks(self) -> None:
+        """Verifica la flexibilidad N1->N3 directo en tareas simples (orquestador/construir)."""
+        for rel in ("skills/orquestador/SKILL.md", "skills/construir/SKILL.md"):
+            txt = (ROOT / rel).read_text(encoding="utf-8")
+            self.assertIn("directo a N3", txt, f"Falta 'directo a N3' en {rel}")
+            self.assertIn("tarea simple", txt.lower(), f"Falta 'tarea simple' en {rel}")
+        orquestador = (ROOT / "skills" / "orquestador" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("N1 -> N3", orquestador)
+
+    def test_executor_externo_documented_in_init(self) -> None:
+        """Verifica executorExterno opt-in (default null) documentado en commands/init.md."""
+        init_md = (ROOT / "commands" / "init.md").read_text(encoding="utf-8")
+        for token in ("executorExterno", "vigenteHasta", "sin datos sensibles"):
+            self.assertIn(token, init_md, f"Falta '{token}' en commands/init.md")
+        self.assertIn("`null`", init_md)
+
+    def test_unhobbling_always_on_budget_le_15500(self) -> None:
+        """Verifica el presupuesto Unhobbling: always_on_chars <= 15500 (censo validate_plugin.py)."""
+        self.assertEqual(check_always_on_budget(ROOT), [])
+        census = collect_surface_census(ROOT)
+        self.assertLessEqual(census["always_on_chars"], 15500)
 
 
 if __name__ == "__main__":

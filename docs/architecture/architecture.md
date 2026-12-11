@@ -1,4 +1,4 @@
-# Arquitectura — project-suite (v1.12.0)
+# Arquitectura — project-suite (v1.13.0)
 
 > Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).
 
@@ -12,7 +12,7 @@ flowchart TB
         U1["👤 Desarrollador\n(Claude Code / opencode / Antigravity / Codex)"]
     end
 
-    subgraph Sistema["🖥️ project-suite v1.12.0"]
+    subgraph Sistema["🖥️ project-suite v1.13.0"]
         PLUGIN["Skills + Comandos + Hooks + Compiladores HTML"]
     end
 
@@ -178,6 +178,12 @@ Desde **1.12.0** un único motor Node stdlib (`hooks/project-suite-guardrails.js
 - **Configuración única:** `.project-suite/config.json` → `hooks: { protectSpecs, postEditLint, stopGate }`; el mismo bloque lo lee `getToolsConfig()` en los tres arneses.
 - **Protección anti-bucle:** Claude Code reenvía `stop_hook_active` y Antigravity `continuationActive`; si ya se continuó una vez, `evaluateStopGate(repoRoot, config, alreadyContinued=true)` devuelve `{ action: 'allow' }`. En OpenCode **V2**, `session.idle` loguea en `warn` y solo en `block` dispara **como máximo 1 turno sintético** por sesión (`ctx.session.synthetic`) usando el guard `alreadyContinued` por sesión; en **V1** se escucha vía hook event con `event.type === 'session.idle'`.
 - **Opt-in real:** toda guarda verifica `isProjectSuiteRepo(repoRoot)`; en repos sin `.project-suite/` ni `docs/plan/plan_maestro.md` no hace nada.
+
+### 2.6 Fase 19 (v1.13.0) — Antigravity/Orca explícitos y Unhobbling
+
+- **Antigravity (aterrizaje de v1.12.1):** el despacho N3 por CLI usa la forma exacta `agy -p "<instrucción>" --model "<modelo>" --dangerously-skip-permissions` (p. ej. `--model "flash"` para el Ejecutor), y el enum nativo `invoke_subagent` (`pro | flash | flash_lite`) requiere `EnableSubagentTools` habilitado en la config del proyecto (ver `skills/construir/references/orquestacion-3-niveles.md`).
+- **Orca:** el despacho de workers pasa el modelo explícito con `--model`; el Orquestador distingue **worker N2** (Especialista persistente, sesión reutilizable `--keep-open`) de **worker N3** (Ejecutor efímero de una tarea) al lanzar vía `orca orchestration worker-start`.
+- **Unhobbling del harness:** con los hooks deterministas de Fase 18 (`PreToolUse`/`PostToolUse`/`Stop`) reforzando los gates por código, se podan los *boosters* verbales del texto always-on (presupuesto `always_on_chars <= 15500`, verificado por `validate_plugin.py --census`). El texto resultante fija criterios, no rituales: flexibilidad `N1 → N3` (o worker único) en tareas simples de 1-2 archivos, y Auditoría en Frío acotada al cierre de Sub fase/Fase y a `nueva-fase`/`especificar`/`planificar`, no por micro-tarea.
 
 ---
 
@@ -386,3 +392,4 @@ flowchart LR
 | Fase 16 v1.10.0: skill `orquestador` (23ª skill, modos `orquestador`/`directo` + `/clear`), preset Antigravity `neon -> hydrogen -> flash` (`agy -p --model` / `invoke_subagent`), invariantes verificables PDD-Kit, regla `klav` (cero exposición de `.env`) y `scripts/mcp_audit.py` (`suite.py mcp-audit`) | Dejar el modo de sesión implícito, mantener preset Antigravity desactualizado, mezclar invariantes críticos dentro de E2E, permitir lectura de `.env` y carecer de auditoría de tokens MCP | Estandariza el arranque de sesión (`orquestador` vs `directo`) con nombres cortos y limpieza `/clear` post-fase, alinea modelos Gemini 4, separa invariantes críticos verificables por propiedades/`mutar.py`, prohíbe exponer secretos al contexto del LLM y mide el ahorro de tokens MCP con `agy mcp disable/enable` |
 | Fase 17 v1.11.0: Prompt Cache estático por modo (estado de sesión al final), modo `delegacion-total`, Blind Adversarial Review (`/review --blind`, Juez A + Juez B), skill `triage-repo` de solo lectura (`scripts/triage_repo.py`) y `scripts/repo_map.py` / `suite.py map` CLI-first con Engram opcional | Interpolar track y tools dentro del prefijo del ruleset, revisión ciega en el mismo contexto del autor, triaje manual de issues/PRs y memoria estructural dependiente de un MCP | El prefijo byte-idéntico mantiene el hit de prompt cache; el doble juez con contexto limpio separa Bloqueantes de Sugerencias; el triaje es determinista y no muta GitHub sin confirmación; la estructura del código se consulta por CLI y Engram queda como memoria episódica opcional complementaria a Codegraph/`bitacora` |
 | Fase 18 v1.12.0: `@ui-sdk` opt-in (`ui-sdk.dev`, `createAgent` + WebMCP) preguntado en `/init` y documentado en `frontend-standards`, y hooks híbridos tri-harness (`PreToolUse`, `PostToolUse`, `Stop`) con motor único `hooks/project-suite-guardrails.js` + adaptadores para Claude Code, Antigravity (`hooks.json` raíz) y OpenCode | Instalar `@ui-sdk` por defecto como sustituto de `shadcn/ui`/Playwright, y duplicar la lógica de guardas por arnés | `@ui-sdk` es una alternativa opt-in para primitivas headless complejas y Agent Bridge, sin reemplazar `npx playwright test`; un solo motor determinista con protección anti-bucle (`stop_hook_active` / `continuationActive`) evita divergencia entre arneses y mantiene el opt-in por repo |
+| Fase 19 v1.13.0: aterrizaje v1.12.1 en Antigravity (CLI N3 `agy -p --model flash`, `EnableSubagentTools` para `invoke_subagent`) y Orca (`--model` explícito, worker N2 vs N3), más Unhobbling (poda de boosters verbales apoyada en los hooks deterministas de Fase 18) | Mantener el texto always-on como ritual verbal y despachos multi-harness sin modelo explícito | Los hooks refuerzan los gates por código, así que el texto fija criterios: flexibilidad `N1 → N3` en tareas simples, Auditoría en Frío acotada y presupuesto `always_on_chars <= 15500` verificable por censo |
