@@ -8,6 +8,7 @@
 
 - Es la **sesión principal del usuario**. Mantiene la visión global del proyecto: digiere las Fases y Sub fases del Plan Maestro **antes** de delegarlas, evalúa los entregables que devuelven los niveles inferiores y **no escribe código de aplicación directamente**.
 - Puede lanzar directamente subagentes de **Nivel 3 (Ejecutores)** para reportes rápidos, ejecución de comandos, validaciones de DoD o **Auditorías en Frío** (ver `skills/especificar/references/auditoria-en-frio.md`), sin ensuciar su propio contexto. Excepcionalmente lanza un Nivel 2 si la tarea requiere razonamiento pesado.
+- **Directo `N1 -> N3` en tarea simple:** si la Tarea ya está digerida y toca 1-2 archivos, N1 despacha directo a un Ejecutor N3 (o worker único) sin crear N2 — pasar por N2 suma ~55% de sobrecosto sin coordinar nada. `N1 -> N2 -> N3` rige para Fases/Sub fases grandes, multi-archivo o con `executorExterno` económico.
 
 #### Modo `delegacion-total` (Orquestador sin edición directa)
 
@@ -16,7 +17,8 @@ Con `.project-suite/mode = delegacion-total` (activado con `/modo delegacion-tot
 ### Nivel 2 — Especialista (`front`, `back`, `db`, `qa`, `docs`, `plugin`)
 
 - **No escribe código, tests ni docs.** Corre comandos, desglosa la Sub fase en Tareas y delega toda escritura en Ejecutores N3; supervisa y corrige a sus ejecutores, revisa el diff, corre tests y mutación, y commitea. *Motivo de costo:* el trabajo que más tokens gasta (leer archivos grandes, generar código) va al nivel más barato (N3); N1 y N2 no leen archivos grandes ni generan código.
-- **Modelo explícito:** al crear su sesión se pasa el modelo del preset N2 del arnés (p. ej. `sonnet`); si no, hereda el del Orquestador.
+- **Modelo explícito:** al crear su sesión se pasa el modelo del preset N2 del arnés (p. ej. `sonnet`); si no, hereda el del Orquestador. En Orca: `orca orchestration worker-start --agent <agent> --model <preset_N2> --keep-open` — worker **N2 coordinador** para Sub fases grandes/multi-archivo; si N1 ya digirió una Tarea acotada, lanza en su lugar un worker **N3 ejecutor directo** (sin subagente interno redundante).
+- **Antigravity (`agy`) — delegación a N3:** cuando un Especialista N2 nativo delega escritura a Ejecutores N3 (`flash`/`flash_lite`), defínelos con `EnableSubagentTools: true`; sin eso el N3 no recibe herramientas. En tareas simples, N1 puede despachar directo a N3 (ver Nivel 1).
 - Recibe del Orquestador una **Fase o Sub fase ya digerida**: contexto acotado, contratos y criterios de aceptación (AC) — no el plan completo ni el historial de la conversación.
 - **Nombres cortos e identificables (sin descripción de tarea):** usa solo dominio/módulo, nunca incluyas la tarea en el nombre (`conteo-back` ✅ vs `conteo-back: parquet local...` ❌; renombrar de inmediato si incumple).
 - **Reutilización obligatoria:** siempre se reutiliza el mismo chat/sesión del especialista para todas las tareas de su dominio (continuando contexto o tras limpieza); nunca se abren múltiples sesiones redundantes de la misma especialidad.
@@ -27,7 +29,7 @@ Con `.project-suite/mode = delegacion-total` (activado con `/modo delegacion-tot
 
 - Subagentes rápidos y ligeros:
   - lanzados por el **Especialista** para desglosar la Sub fase en Tareas pequeñas y Acciones atómicas sin llenar su ventana de contexto, o
-  - lanzados por el **Orquestador** para reportes, validaciones puntuales o **Auditorías en Frío**.
+  - lanzados por el **Orquestador** para reportes, validaciones puntuales o **Auditorías en Frío**, o **directo (`N1 -> N3`)** en tarea simple de 1-2 archivos ya digerida por N1.
 - Nacen con **contexto mínimo para una sola tarea** y terminan al devolver el resultado (efímeros), liberando la ventana del nivel superior.
 
 ## 2. Mapa de Modelos por Defecto según el Agente de Código
@@ -39,7 +41,7 @@ Con `.project-suite/mode = delegacion-total` (activado con `/modo delegacion-tot
 | **Antigravity** | `neon` (`gemini-4-neon-medium`) | `hydrogen` (`gemini-4-hydrogen-medium`, reutilizado por `conversationId`) | `flash` (efímero de 1 tarea) |
 | **OpenCode** | Según proveedor activo (`opus` / `sol` / `neon` / `model`) | Modelo especialista (`sonnet` / `terra` / `hydrogen` / `model`) | Modelo ejecutor (`haiku` / `luna` / `flash` / `small_model`) |
 
-En **Antigravity (`agy`)** existen dos vías de despacho: (1) subagente nativo `invoke_subagent` (enum `Model`: `pro | flash | flash_lite`), y (2) despacho CLI exacto `agy -p "<instrucción>" --model "gemini-4-hydrogen-medium" --dangerously-skip-permissions` cuando el usuario habilita ejecución CLI fuera del sandbox. En OpenCode el preset se deriva del proveedor activo, o de los campos `model` (Nivel 1) y `small_model` (Nivel 3) de su configuración. Para alternar entre modo Orquestador y Directo en una sesión, usa la skill [`orquestador`](../../orquestador/SKILL.md).
+En **Antigravity (`agy`)** existen dos vías de despacho: (1) subagente nativo `invoke_subagent` (enum `Model`: `pro | flash | flash_lite`), y (2) despacho CLI cuando el usuario habilita ejecución fuera del sandbox — como **Especialista N2** con `--model "gemini-4-hydrogen-medium"`, pero como **`executorExterno` (N3)** con el modelo ligero `agy -p "<instrucción>" --model "gemini-4-flash" --dangerously-skip-permissions` (no el del N2). En OpenCode el preset se deriva del proveedor activo, o de los campos `model` (Nivel 1) y `small_model` (Nivel 3) de su configuración. Para alternar entre modo Orquestador y Directo en una sesión, usa la skill [`orquestador`](../../orquestador/SKILL.md).
 
 ## 3. Política de Visibilidad y Topologías (`.project-suite/orchestration.json`)
 
@@ -55,7 +57,7 @@ El archivo `.project-suite/orchestration.json` persiste: `visibility` (`private`
 Solo si el usuario la habilita en `.project-suite/config.json` y está vigente:
 
 ```json
-{ "executorExterno": { "cli": "agy", "modelo": "gemini-4-hydrogen-medium", "ruta": "C:/ruta/absoluta/agy.exe", "vigenteHasta": "2026-12-31" } }
+{ "executorExterno": { "cli": "agy", "modelo": "gemini-4-flash", "ruta": "C:/ruta/absoluta/agy.exe", "vigenteHasta": "2026-12-31" } }
 ```
 
 El externo ocupa el rol N3 para ahorrar cuota del arnés. Condiciones (todas):
@@ -70,7 +72,7 @@ El externo ocupa el rol N3 para ahorrar cuota del arnés. Condiciones (todas):
 ### Repositorio Público (`visibility: "public"` -> `multi-agent-orca` si se detecta Orca)
 
 - Permite combinar varios agentes de código simultáneamente.
-- Si se detecta Orca (`ORCA_PANE_KEY` / `ORCA_SERVER_PORT` / `orca worktree current`), el Orquestador lanza y reutiliza terminales especialistas vía `orca orchestration worker-start --keep-open` y `orca orchestration send`, con `opencode2`, `claude`, `codex` o `antigravity`.
+- Si se detecta Orca (`ORCA_PANE_KEY` / `ORCA_SERVER_PORT` / `orca worktree current`), el Orquestador lanza y reutiliza terminales especialistas vía `orca orchestration worker-start --agent <agent> --model <preset_N2> --keep-open` y `orca orchestration send`, con `opencode2`, `claude`, `codex` o `antigravity`. El `--model <preset_N2>` explícito evita heredar el modelo caro de N1. Worker **N2 coordinador** = Sub fase grande/multi-archivo; worker **N3 ejecutor directo** = Tarea acotada ya digerida por N1, sin N2 intermedio redundante.
 
 ### Modo puente sin Orca (`multi-agent-bridge`)
 
@@ -85,4 +87,4 @@ Antes de aprobar una Tarea o Sub fase, cerrar una Fase o marcar `[X]` en el tabl
 1. **Nunca aceptar reportes verbales como prueba suficiente:** los resúmenes de Especialistas (Nivel 2) o Ejecutores (Nivel 3) deben entregarse siguiendo [`plantilla-entrega.md`](plantilla-entrega.md) («Listo para revisión», con sección obligatoria *Qué NO se verificó*), pero son solo índices de trabajo, nunca evidencia de cumplimiento.
 2. **Inspeccionar independientemente el diff y los archivos reales:** revisar `git diff --stat` y leer directamente los archivos reales modificados para confirmar que los cambios existen, están completos y no dejan huecos ni stubs.
 3. **Ejecutar o re-validar los gates de forma independiente:** correr (o delegar a un Ejecutor Nivel 3 **distinto** al autor) los tests, `python scripts/verificar_dod.py` y `python scripts/tablero.py --verificar`, contrastando cada Criterio de Aceptación (AC) contra el código real.
-4. **Despachar Auditoría en Frío antes de cerrar:** invocar un Ejecutor Nivel 3 **sin contexto previo** sobre el `git diff` real antes de cerrar Sub fases o Fases no triviales (ver `skills/especificar/references/auditoria-en-frio.md`). Quien diseña o escribe el código nunca se auto-aprueba.
+4. **Despachar Auditoría en Frío antes de cerrar:** invocar un Ejecutor Nivel 3 **sin contexto previo** sobre el `git diff` real solo al cerrar Sub fases/Fases, y en `/nueva-fase`, `especificar` y `planificar` — no por micro-tarea (ver `skills/especificar/references/auditoria-en-frio.md`). Quien diseña o escribe el código no se auto-aprueba.

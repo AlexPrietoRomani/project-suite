@@ -586,6 +586,10 @@ def scaffold_project(
     )
 
     # 3c. Configuracion de herramientas de proyecto (.project-suite/config.json)
+    # executorExterno: opt-in, default null (no se escribe en el JSON generado;
+    # lo aporta hooks/project-suite-config.js). Forma valida:
+    # {"cli": "agy", "modelo": "...", "ruta": "<ruta absoluta>",
+    #  "vigenteHasta": "YYYY-MM-DD"} — solo trabajo sin datos sensibles.
     tools_config_file = mode_dir / "config.json"
     if not tools_config_file.exists():
         tools_cfg = {

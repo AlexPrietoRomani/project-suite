@@ -21,7 +21,7 @@ Adapta automáticamente el despacho al arnés activo:
 
 | Arnés | Nivel 1: Orquestador | Nivel 2: Especialista | Nivel 3: Ejecutor | Vía de despacho |
 |---|---|---|---|---|
-| **Antigravity (`agy`)** | `neon` (`gemini-4-neon-medium`) | `hydrogen` (`gemini-4-hydrogen-medium`) | `flash` | Nativa: `invoke_subagent` (`Model`: `pro` \| `flash` \| `flash_lite`). CLI (si el usuario habilita ejecución fuera del sandbox): `agy -p "<instrucción>" --model "gemini-4-hydrogen-medium" --dangerously-skip-permissions` |
+| **Antigravity (`agy`)** | `neon` (`gemini-4-neon-medium`) | `hydrogen` (`gemini-4-hydrogen-medium`) | `flash` | Nativa: `invoke_subagent` (`Model`: `pro` \| `flash` \| `flash_lite`). CLI como `executorExterno` (N3): `agy -p "<instrucción>" --model "gemini-4-flash" --dangerously-skip-permissions` (modelo N3 ligero, no el N2 `gemini-4-hydrogen-medium`) |
 | **Claude Code** | `fable` / `opus` | `sonnet` (Sonnet 5.5) | `haiku` (Haiku 5.5) | Subagente nativo (`Agent` / `Task`) o `orca` en repos públicos |
 | **Codex** | `sol` | `terra` | `luna` | Subagente nativo o terminal `orca` |
 | **OpenCode** | Proveedor activo (`model`) | Modelo especialista (`model` / proveedor) | Modelo ligero (`small_model`) | Subagente nativo o `orca` en repos públicos |
@@ -29,6 +29,12 @@ Adapta automáticamente el despacho al arnés activo:
 **Reparto de roles y motivo de costo.** N1 solo orquesta. **N2 no escribe código, tests ni docs:** corre comandos, desglosa la Sub fase, delega toda la escritura en Ejecutores N3, supervisa y corrige a sus ejecutores, revisa el diff, corre tests y mutación, y commitea. N3 hace el trabajo pesado en tokens. *Por qué:* lo que más tokens gasta (leer archivos grandes, generar código) va al nivel más barato; N1 y N2 no leen archivos grandes ni generan código.
 
 **Modelo explícito del especialista.** Al crear la sesión del N2 pasa siempre el modelo del preset N2 del arnés (p. ej. `sonnet` en Claude Code). Si no se pasa, hereda el del Orquestador (más caro).
+
+**Antigravity — Ejecutores desde un N2 nativo.** Cuando un Especialista N2 nativo delega escritura a Ejecutores N3 (`flash`/`flash_lite`), defínelo con `EnableSubagentTools: true` (sin eso el N3 no recibe herramientas de edición). En tareas simples, N1 puede despachar directo a N3 sin crear el N2.
+
+**Orca (`multi-agent-orca`).** Pasa siempre el modelo explícito: `orca orchestration worker-start --agent <agent> --model <preset_N2> --keep-open`. Worker **N2 coordinador** = Sub fases grandes o multi-archivo (desglosa y delega en N3). Worker **N3 ejecutor directo** = Tarea acotada ya digerida por N1 (ejecuta sin otro subagente interno redundante).
+
+**Excepción `N1 -> N3` directo.** `N1 -> N2 -> N3` rige para Fases/Sub fases grandes, multi-archivo o con `executorExterno` económico. En tarea simple de 1-2 archivos ya digerida, N1 despacha directo a N3 (o worker único): el paso por N2 suma ~55% de sobrecosto de tokens sin aportar coordinación.
 
 ### 1.2 Qué incluir al delegar a un Especialista (N2)
 
@@ -52,7 +58,7 @@ Ninguna entrega se aprueba por reporte verbal:
 1. Exige el formato de [`../construir/references/plantilla-entrega.md`](../construir/references/plantilla-entrega.md) («Listo para revisión», incluyendo *Qué NO se verificó*).
 2. Inspecciona independientemente `git diff --stat` y lee los archivos reales modificados.
 3. Ejecuta o delega en un **Ejecutor (Nivel 3)** distinto al autor la re-ejecución de tests, `python scripts/verificar_dod.py` y `python scripts/tablero.py --verificar`.
-4. Despacha **Auditoría en Frío** (`../especificar/references/auditoria-en-frio.md`) antes de cerrar Sub fases o Fases no triviales.
+4. Despacha **Auditoría en Frío** (`../especificar/references/auditoria-en-frio.md`) solo al cerrar Sub fases/Fases, y en `/nueva-fase`, `especificar` y `planificar` — no por micro-tarea.
 5. Si falta algún AC, test o detalle, **devuelve la corrección al mismo Especialista** (no la parches tú mismo).
 
 ### 1.5 Limpieza de Contexto (`/clear`)

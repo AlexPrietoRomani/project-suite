@@ -6,28 +6,24 @@
 const { normalizeMode, DEFAULT_MODE } = require('./project-suite-config');
 
 const ESTRICTO_TEXT =
-  'MODO ESTRICTO (project-suite) — antes de escribir código para cualquier cambio nuevo, corre\n' +
-  '/project-suite:nueva-fase. No marques una Tarea como [X] en el tablero del track activo\n' +
-  '(`python scripts/tablero.py --rutas`) sin verificar-dod en verde. Al cerrar cada Sub fase,\n' +
-  'corre `tablero.py --indice` (y `--sync` si estás en una worktree de `/fase`). Todo commit va\n' +
-  'por semantic-commit; toda PR por pull-request. Si el cambio toca architecture.md o\n' +
-  'diseno_db.md, corre auditar-coherencia ANTES de commitear. Ante cualquier bloqueo, consulta\n' +
-  'docs/logs/log.md primero.';
+  'MODO ESTRICTO (project-suite) — cambio nuevo: /project-suite:nueva-fase antes de codificar.\n' +
+  '[X] solo con verificar-dod en verde (`python scripts/tablero.py --rutas`). Al cerrar Sub fase:\n' +
+  'tablero.py --indice (--sync en worktree /fase). semantic-commit / pull-request. Si tocas\n' +
+  'architecture.md o diseno_db.md: auditar-coherencia antes del commit. Bloqueo: docs/logs/log.md.\n' +
+  '(Los hooks refuerzan estos gates; aquí solo va el orden.)';
 
 const RELAJADO_TEXT =
-  'MODO RELAJADO (project-suite) — para cambios grandes, considera /project-suite:nueva-fase.\n' +
-  'Cuando cierres una Tarea, recuerda correr verificar-dod cuando puedas. Sigue usando\n' +
-  'semantic-commit y pull-request para el historial. Revisa la coherencia de architecture.md/\n' +
-  'diseno_db.md periódicamente — no hace falta en cada commit.';
+  'MODO RELAJADO (project-suite) — en cambios grandes considera /project-suite:nueva-fase; al\n' +
+  'cerrar Tareas corre verificar-dod cuando puedas. Usa semantic-commit y pull-request.\n' +
+  'Revisa architecture.md/diseno_db.md periódicamente, no en cada commit.';
 
 const DELEGACION_TOTAL_TEXT =
   'MODO DELEGACIÓN TOTAL (project-suite) — el Orquestador NO edita código, tests ni docs:\n' +
-  'delega el 100% de esas mutaciones a subagentes (Especialista o Ejecutor). Conserva solo\n' +
-  'investigación, arquitectura, Verificación Activa, Auditoría en Frío y los commits\n' +
-  '(semantic-commit) y PRs (pull-request). No marques una Tarea como [X] sin verificar-dod en\n' +
-  'verde; al cerrar una Sub fase corre `tablero.py --indice`. Si toca architecture.md o\n' +
-  'diseno_db.md, delega auditar-coherencia antes del commit. Ante cualquier bloqueo, consulta\n' +
-  'docs/logs/log.md primero. El N2 tampoco redacta código: delega en N3, revisa y commitea.';
+  'delega el 100% de mutaciones a subagentes. Conserva investigación, arquitectura,\n' +
+  'Verificación Activa, Auditoría en Frío, commits (semantic-commit) y PRs (pull-request).\n' +
+  '[X] solo con verificar-dod en verde; al cerrar Sub fase, tablero.py --indice. Si toca\n' +
+  'architecture.md/diseno_db.md, delega auditar-coherencia antes del commit. Bloqueo:\n' +
+  'docs/logs/log.md. N2 tampoco redacta: delega en N3, revisa y commitea.';
 
 const STATIC_TEXT = {
   estricto: ESTRICTO_TEXT,

@@ -3,42 +3,42 @@
 > Spec-driven project. Docs are the source of truth. Doc language: es.
 
 ## Before doing anything
-1. Read `docs/description_proyecto.md`, `docs/architecture/architecture.md`, `docs/db/diseno_db.md`, and the active track's plan and board (`python scripts/tablero.py --rutas`).
+1. Lee `docs/description_proyecto.md`, `docs/architecture/architecture.md`, `docs/db/diseno_db.md` y plan+tablero del track (`python scripts/tablero.py --rutas`).
 
-## Any new change is a planning decision first
-2. Before writing code for a new change/feature, evaluate whether it needs a **new Fase**. If so, run `/nueva-fase` to draft Fase + Sub fases + Tareas in `plan_maestro.md` and in the Fase's own file under `fases/` **before** coding. No unplanned features. `tareas.md` is cover and index only, regenerated with `tablero.py --indice`.
+## Planning gate
+2. Cambio nuevo: si requiere Fase nueva, corre `/nueva-fase` (draft en `plan_maestro.md` + `fases/`) antes de codificar. `tareas.md` es índice, se regenera con `tablero.py --indice`.
 
 ## Building
-3. Implement plan phases with `construir` (subagent per Tarea). Follow the language standard per file type: `.py`→python-standards, `.R`→r-standards, `.rs`→rust-standards, `.astro`→astro-standards, `.sql`→sql-standards, `.ts`/`.tsx`→ts-standards, web apps→webapp-standards.
-4. Every Tarea needs unit + user-simulation tests (`testear`). Close it with `verificar-dod` before marking `[X]`. A checkbox `[X]` means its DoD passed.
+3. Implementa con `construir`. Standards por extensión: `.py`→python-standards, `.R`→r-standards, `.rs`→rust-standards, `.astro`→astro-standards, `.sql`→sql-standards, `.ts`/`.tsx`→ts-standards, webapp→webapp-standards.
+4. Cada Tarea: tests unitario + simulación (`testear`) y `verificar-dod` antes de `[X]`.
 
 ## Orquestación multi-agente
-Jerarquía de 3 niveles (`Orquestador -> Especialista -> Ejecutor`):
-- **Nivel 1 — Orquestador:** coordina, digiere Fases/Sub fases y valida; no escribe código directo. Lanza **Ejecutores** para reportes, validaciones o Auditorías en Frío sin llenar su contexto.
-- **Nivel 2 — Especialistas (`front`, `back`, `db`, `qa`, `docs`, `plugin`):** reciben Fases/Sub fases digeridas. Reutilizar siempre el mismo chat del especialista; solo crear `{especialista}-2` al paralelizar tareas simultáneas del mismo dominio.
-- **Nivel 3 — Ejecutores:** subagentes rápidos lanzados por el Especialista (Tareas pequeñas) o por el Orquestador (reportes/auditorías).
-- **Verificación Activa (Cero Confianza Ciega):** el Orquestador nunca aprueba por reporte verbal; inspecciona `git diff --stat`, archivos reales y tests/DoD, y exige **Auditoría en Frío obligatoria** en toda `/nueva-fase`, `planificar`, `especificar` y cierre de Sub fase/Fase.
-- **Presets de modelos (`N1 -> N2 -> N3`):** Claude (`fable/opus -> sonnet -> haiku`), Codex (`sol -> terra -> luna`), Antigravity (`neon -> hydrogen -> flash`; CLI `agy -p --model` o `invoke_subagent` `pro|flash|flash_lite`), OpenCode (`model -> specialist -> small_model` según proveedor).
-- **Privado vs. Público (`.project-suite/orchestration.json`):** repos privados usan `single-agent` por defecto; repos públicos con Orca habilitan `multi-agent-orca` (especialistas en `opencode2`/`claude`/`codex` vía `orca`). Cambiable en `/init` o en sesión con `/modo orquestacion`.
+Jerarquía `Orquestador -> Especialista -> Ejecutor` (`N1 -> N2 -> N3`), por costo: lo caro (leer/generar mucho) va al nivel barato. En tarea simple de 1-2 archivos, N1 puede ir directo a N3 o worker único (evita ~55% de sobrecosto). Los hooks deterministas (PreToolUse/PostToolUse/Stop) refuerzan los gates; este texto fija criterios, no rituales.
+- **N1 Orquestador:** digiere y valida; no edita código directo. Lanza Ejecutores para reportes, validaciones o Auditoría en Frío.
+- **N2 Especialistas (`front`, `back`, `db`, `qa`, `docs`, `plugin`):** reciben Sub fase digerida. Reutiliza su chat; `{especialista}-2` solo si hay paralelo del mismo dominio sin compartir archivos.
+- **N3 Ejecutores:** rápidos; los lanza N2 (Tareas) o N1 (reportes/validaciones/Auditoría en Frío, o directo en tarea simple).
+- **Verificación Activa (Cero Confianza Ciega):** N1 revisa `git diff --stat`, archivos reales y tests/DoD; no aprueba por reporte verbal. Auditoría en Frío solo al cerrar Sub fase/Fase y en `/nueva-fase`, `especificar`, `planificar` (no por micro-tarea).
+- **Presets (`N1 -> N2 -> N3`):** Claude (`fable/opus -> sonnet -> haiku`), Codex (`sol -> terra -> luna`), Antigravity (`neon -> hydrogen -> flash`; `agy -p --model`, `invoke_subagent` `pro|flash|flash_lite`), OpenCode (`model -> specialist -> small_model`).
+- **Privado vs. Público (`.project-suite/orchestration.json`):** privado = `single-agent`; público con Orca = `multi-agent-orca` (`opencode2`/`claude`/`codex`). Se cambia en `/init` o `/modo orquestacion`.
 
-## Committing & PRs (strict)
-5. **Every commit** goes through `semantic-commit`. **Every PR** goes through `pull-request`. Never bypass hooks or signing unless explicitly told.
+## Committing & PRs
+5. `semantic-commit` por commit, `pull-request` por PR. No saltes hooks/firma salvo pedido explícito.
 
 ## Coherence & incidents
-6. After implementing/refactoring, run `auditar-coherencia` so `architecture.md`/`diseno_db.md` stay true to the code.
-7. On any bug/blocker: consult `docs/logs/log.md` first; record the resolution with `bitacora`.
+6. Tras implementar/refactorizar: `auditar-coherencia` (`architecture.md`/`diseno_db.md` fieles al código).
+7. Bloqueo: primero `docs/logs/log.md`; resuelto, regístralo con `bitacora`.
 
 ## Diagrams
-8. Diagrams via `generar-diagramas` (Mermaid, canonical palette). No image generation in `.md`.
+8. Diagramas con `generar-diagramas` (Mermaid). Sin imágenes generadas en `.md`.
 
 ## Commands
-- `/init [idea]` — scaffold a new spec-driven project
-- `/nueva-fase [cambio]` — gate: draft new Fase before coding
-- `/fase [FNN|SFx.y]` — open dedicated worktree & branch for a Fase/Subfase
-- `/track [<slug>|nuevo ...]` — list, switch or create parallel plan tracks
-- `/modo [estricto|relajado|delegacion-total|off|orquestacion]` — change mode or orchestration topology
-- `/review [commit]` — diff vs plan coherence check
-- `/audit` — full repo drift audit vs architecture.md and diseno_db.md
+- `/init [idea]` — scaffold spec-driven project
+- `/nueva-fase [cambio]` — gate: draft Fase before coding
+- `/fase [FNN|SFx.y]` — worktree+branch for Fase/Subfase
+- `/track [<slug>|nuevo ...]` — parallel plan tracks
+- `/modo [estricto|relajado|delegacion-total|off|orquestacion]` — mode/topology
+- `/review [commit]` — diff vs plan
+- `/audit` — drift vs architecture/diseno_db
 - `/help` — quick reference
 
 ## Skills (24)
