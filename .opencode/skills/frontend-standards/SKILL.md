@@ -96,3 +96,14 @@ Ningún componente o pantalla que consuma datos asíncronos puede pasar a produc
   - Aplica convenciones probadas de la comunidad para React/Vue/Svelte/Astro y Tailwind CSS: props inmutables, componentes puros y minimización de re-renders.
 - **mcp-playwright (Testing, Rendering e Inspección Visual):**
   - Para pruebas de simulación de usuario y validación visual, apóyate en el servidor MCP de Playwright o el runner local para verificar navegación, formularios, estados de carga y capturas visuales en tiempo real.
+
+---
+
+## 8. Dirección estética y refinamiento visual
+
+Para la **dirección estética** antes de codificar, la prevención de *AI slop*,
+el refinamiento visual (`polish`, `critique`, `distill`, `bolder`, `quieter`)
+o el diseño de **reportes HTML** autocontenidos, carga la skill
+`frontend-design` (sus referencias se leen bajo demanda según el modo pedido).
+Esta skill sigue siendo la norma de arquitectura, estado, a11y y rendimiento;
+`frontend-design` decide cómo se ve y se siente la interfaz.
