@@ -570,7 +570,7 @@ def prune_memories(root: Path, *, scope: str = "both", graph_scope: str = "local
     }
 
 
-_INCIDENT_HEADER_RE = re.compile(r"^##\s+(\d{4}-\d{2}-\d{2})\s+—\s+(.+?)\s+—\s+(.+)$", re.MULTILINE)
+_INCIDENT_HEADER_RE = re.compile(r"^##\s+(\d{4}-\d{2}-\d{2})\s+—\s+(.+?)(?:\s+—\s+(.+))?$", re.MULTILINE)
 _CUE_RE = re.compile(r"^\s*[-*]\s+\*\*(?:Cue(?:\s*\([^)]+\))?|Señal de disparo):\*\*\s*(.+)$", re.IGNORECASE | re.MULTILINE)
 _KIND_RE = re.compile(r"^\s*[-*]\s+\*\*Tipo(?:\s*de\s*ajuste)?:\*\*\s*(.+)$", re.IGNORECASE | re.MULTILINE)
 _PATH_RE = re.compile(r"(?:[A-Za-z0-9_.\-]+/)+[A-Za-z0-9_.\-]+\.[A-Za-z0-9]{1,10}")
@@ -624,7 +624,7 @@ def _parse_log_entries(md_text: str) -> list[dict]:
         entries.append({
             "date": match.group(1).strip(),
             "title": match.group(2).strip(),
-            "components": match.group(3).strip(),
+            "components": (match.group(3) or "").strip(),
             "cue": cue_match.group(1).strip() if cue_match else match.group(2).strip(),
             "scope_class": scope_class,
             "body": segment.strip(),

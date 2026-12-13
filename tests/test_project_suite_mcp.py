@@ -163,7 +163,7 @@ class TestMcpContentLength(unittest.TestCase):
                 self.assertEqual(result["protocolVersion"], "2024-11-05")
                 self.assertEqual(result["capabilities"], {"tools": {}})
                 self.assertEqual(result["serverInfo"]["name"], "project-suite-ctx")
-                self.assertEqual(result["serverInfo"]["version"], "1.14.0")
+                self.assertEqual(result["serverInfo"]["version"], "1.14.1")
 
                 # La notificacion no debe producir respuesta: el siguiente
                 # mensaje legible debe ser la respuesta al ping.
@@ -261,6 +261,40 @@ class TestMcpContentLength(unittest.TestCase):
                 impact_text = _text_of(impact)
                 self.assertIn("a.py", impact_text)
                 self.assertIn("run", impact_text)
+
+                graph_combined = client.call(
+                    10,
+                    "ctx_graph",
+                    {"action": "callers", "target": "a.py::run", "depth": 1, "scope": "local"},
+                )
+                self.assertNotIn("isError", graph_combined)
+                self.assertIn(f"memories: {memory_id}", _text_of(graph_combined))
+            finally:
+                client.close()
+            self.assertEqual(client._proc.returncode, 0)
+
+    def test_cl_con_bom_inicial(self) -> None:
+        """BOM delante de la primera cabecera CL: respuesta en framing CL."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            repo = base / "repo"
+            repo.mkdir()
+            _make_repo(repo)
+            client = McpClient(repo, base / "memory.db", base / "graph.db")
+            try:
+                body = json.dumps(
+                    {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}
+                ).encode("utf-8")
+                assert client._proc.stdin is not None
+                client._proc.stdin.write(
+                    b"\xef\xbb\xbfContent-Length: " + str(len(body)).encode("ascii") + b"\r\n\r\n" + body
+                )
+                client._proc.stdin.flush()
+                init = client.read_cl()
+                self.assertEqual(init["id"], 1)
+                self.assertEqual(init["result"]["serverInfo"]["name"], "project-suite-ctx")
+                client.send_cl({"jsonrpc": "2.0", "id": 2, "method": "ping"})
+                self.assertEqual(client.read_cl()["id"], 2)
             finally:
                 client.close()
             self.assertEqual(client._proc.returncode, 0)
@@ -358,6 +392,31 @@ class TestMcpNdjson(unittest.TestCase):
                 self.assertNotIn("isError", searched)
                 self.assertIn(str(memory_id), _text_of(searched))
                 self.assertIn("Reutilizar helpers timeout", _text_of(searched))
+            finally:
+                client.close()
+            self.assertEqual(client._proc.returncode, 0)
+
+
+    def test_ndjson_con_bom_inicial(self) -> None:
+        """BOM delante de initialize NDJSON: responden el 1.º y el 2.º mensaje."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            repo = base / "repo"
+            repo.mkdir()
+            _make_repo(repo)
+            client = McpClient(repo, base / "memory.db", base / "graph.db")
+            try:
+                assert client._proc.stdin is not None
+                payload = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}
+                client._proc.stdin.write(b"\xef\xbb\xbf" + (json.dumps(payload) + "\n").encode("utf-8"))
+                client._proc.stdin.flush()
+                init = client.read_ndjson()
+                self.assertEqual(init["id"], 1)
+                self.assertEqual(init["result"]["serverInfo"]["name"], "project-suite-ctx")
+                client.send_ndjson({"jsonrpc": "2.0", "id": 2, "method": "ping"})
+                ping = client.read_ndjson()
+                self.assertEqual(ping["id"], 2)
+                self.assertEqual(ping["result"], {})
             finally:
                 client.close()
             self.assertEqual(client._proc.returncode, 0)

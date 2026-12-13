@@ -54,7 +54,7 @@ code_graph = _load_module("code_graph")
 
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_NAME = "project-suite-ctx"
-SERVER_VERSION = "1.14.0"
+SERVER_VERSION = "1.14.1"
 
 MEMORY_SCOPES = ("local", "global", "both")
 GRAPH_SCOPES = ("local", "global")
@@ -215,6 +215,9 @@ def _anchored_memory_ids(config: dict, root: Path, target: str | None) -> list[i
             file_path = str(anchor.get("file_path") or "").replace("\\", "/")
             symbol_name = str(anchor.get("symbol_name") or "")
             candidates = {file_path, symbol_name, file_path.rsplit("/", 1)[-1]}
+            if symbol_name:
+                candidates.add(f"{file_path}::{symbol_name}")
+                candidates.add(f"{file_path.rsplit('/', 1)[-1]}::{symbol_name}")
             if normalized in candidates or (tail in candidates and "/" in normalized):
                 if int(row["id"]) not in found:
                     found.append(int(row["id"]))
@@ -420,10 +423,15 @@ def handle_request(request: object, config: dict) -> dict | None:
 
 def _read_messages(stream):  # type: ignore[no-untyped-def]
     """Genera `(body_bytes, framing)` soportando Content-Length y NDJSON."""
+    at_start = True
     while True:
         first_line = stream.readline()
         if not first_line:
             return
+        if at_start:
+            at_start = False
+            if first_line.startswith(b"\xef\xbb\xbf"):
+                first_line = first_line[3:]
         if first_line.strip() == b"":
             continue
         stripped = first_line.lstrip()

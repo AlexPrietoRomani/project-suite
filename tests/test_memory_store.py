@@ -174,6 +174,23 @@ class MemoryStoreTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertTrue(any(a["file_path"] == "scripts/tablero.py" for a in rows[0]["anchors"]))
 
+    def test_migrate_two_part_header(self) -> None:
+        """Cabecera de dos partes (sin componente) tambien se importa."""
+        log_path = self.root / "docs" / "logs" / "log.md"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        log_path.write_text(
+            "# Bitácora\n\n"
+            "## 2026-01-02 — Error cp1252 en tablero — scripts\n\n"
+            "### 1. Síntoma\nFalla en scripts/tablero.py\n\n"
+            "## 2026-01-03 — Fallo en CI por directorios sin trackear\n\n"
+            "### 1. Síntoma\nFalta el directorio en ubuntu-latest\n",
+            encoding="utf-8",
+        )
+        result = memory_store.migrate_log_md(self.root, log_path=log_path, scope="local",
+                                             db_path=self.local_db)
+        self.assertEqual(result["parsed"], 2)
+        self.assertEqual(result["imported"], 2)
+
     def test_migrate_archive_moves_log(self) -> None:
         log_path = self._write_log()
         result = memory_store.migrate_log_md(self.root, log_path=log_path, scope="local",
