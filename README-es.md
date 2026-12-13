@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.13.1-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.14.0-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837?style=flat-square" alt="paquete npm">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20opencode%20%7C%20Antigravity%20%7C%20Codex-111111?style=flat-square" alt="Works with Claude Code, opencode, Antigravity and Codex">
   <img src="https://img.shields.io/badge/skills-25-111111?style=flat-square" alt="25 skills">
@@ -73,6 +73,10 @@ Desde **1.12.0**, un único motor Node determinista (`hooks/project-suite-guardr
 - **`PreToolUse` — `protectSpecs`:** bloquea escrituras a las specs aprobadas (`description_proyecto.md`, `architecture.md`, `diseno_db.md`) cuando ya existe plan; override con `PROJECT_SUITE_ALLOW_SPEC_EDIT=1`.
 - **`PostToolUse` — `postEditLint`:** corre `ruff check --no-fix` sobre `.py` y `cargo clippy` sobre `.rs`, omitiéndose en silencio si la herramienta no está instalada.
 - **`Stop` — `stopGate`:** avisa o bloquea ante tablero o `architecture.html` desactualizados; se configura como `off` / `warn` / `block` en `.project-suite/config.json`, con protección anti-bucle (`stop_hook_active` / `continuationActive`).
+
+### 1.14.0 — motor unificado nativo (CodeGraph + memoria graph-aware) y MCP ligero
+
+Desde **1.14.0**, la memoria estructural y episódica la resuelve nuestro propio motor nativo — sin dependencias externas de `codegraphcontext`/`engram`: `scripts/code_graph.py` construye el grafo de código, `scripts/memory_store.py` es el almacén de memoria graph-aware (con `memory migrate` para repos que ya llevan `docs/logs/log.md`), ambos invocados CLI primero vía `python scripts/suite.py graph ...` y `python scripts/suite.py memory ...` (0 MB de RAM residentes, 0 tokens fijos por turno). La superficie MCP opcional es nuestro propio `project_suite_mcp.py` ligero (server `project-suite-ctx`, 4 tools de *progressive disclosure*, `"x-project-suite": {"startup": "off"}`); `playwright` sigue opt-in para web/UI. El scope (`local`/`global`/`both` para memoria, `local`/`global` para el grafo) se configura en `/init` (`--memory-scope`/`--graph-scope`) y persiste en `.project-suite/config.json`.
 
 ### 1.13.1 — skill `frontend-design` (25ª) con vocabulario Impeccable
 
@@ -312,7 +316,7 @@ Estructura de `.codex-plugin/plugin.json`:
 ```json
 {
   "name": "project-suite",
-  "version": "1.13.1",
+  "version": "1.14.0",
   "description": "Spec-driven project scaffolder and governor",
   "skills": "./skills/",
   "commands": "./commands/",

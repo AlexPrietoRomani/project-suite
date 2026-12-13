@@ -171,7 +171,9 @@ class TestBuildGitignoreContent(unittest.TestCase):
         self.assertNotIn("docs/logs/", content)
         self.assertNotIn("CLAUDE.md", content)
         self.assertNotIn("AGENTS.md", content)
-        self.assertNotIn(".project-suite/", content)
+        self.assertNotIn("\n.project-suite/\n", "\n" + content)
+        # Fase 21: las bases locales del motor unificado nunca se versionan
+        self.assertIn(".project-suite/*.db", content)
 
     def test_gitignore_stacks_formatting(self) -> None:
         """Verifica que múltiples stacks se integren ordenadamente sin duplicaciones."""
@@ -286,8 +288,10 @@ class TestScaffoldProjectIntegration(unittest.TestCase):
                         "postEditLint": True,
                         "stopGate": "warn",
                     },
+                    "memory": {"scope": "local", "graphScope": "local"},
                 },
             )
+            self.assertIn(".project-suite/*.db", (target_path / ".gitignore").read_text(encoding="utf-8"))
 
             # Comprobar visores HTML compañeros generados
             db_md = target_path / "docs" / "db" / "diseno_db.md"
@@ -389,6 +393,45 @@ class TestScaffoldProjectIntegration(unittest.TestCase):
                 tools_cfg["hooks"],
                 {"protectSpecs": True, "postEditLint": True, "stopGate": "warn"},
             )
+
+    def test_scaffold_project_public_defaults_memory_global_and_ignores_log(self) -> None:
+        """Fase 21: --visibility public persiste memory.scope=global y oculta docs/logs/log.md."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            target_path = Path(temp_dir)
+            exit_code = scaffold_project.main(
+                [
+                    "--target", str(target_path),
+                    "--name", "PublicApp",
+                    "--visibility", "public",
+                    "--no-companions",
+                    "--json",
+                ]
+            )
+            self.assertEqual(exit_code, 0)
+            tools_cfg = json.loads((target_path / ".project-suite" / "config.json").read_text(encoding="utf-8"))
+            self.assertEqual(tools_cfg["memory"], {"scope": "global", "graphScope": "local"})
+            gitignore = (target_path / ".gitignore").read_text(encoding="utf-8")
+            self.assertIn("docs/logs/log.md", gitignore)
+            self.assertIn(".project-suite/*.db", gitignore)
+
+    def test_scaffold_project_memory_both_and_graph_global(self) -> None:
+        """Fase 21: --memory-scope both --graph-scope global se persisten en config.json."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            target_path = Path(temp_dir)
+            exit_code = scaffold_project.main(
+                [
+                    "--target", str(target_path),
+                    "--name", "BothApp",
+                    "--memory-scope", "both",
+                    "--graph-scope", "global",
+                    "--no-companions",
+                    "--json",
+                ]
+            )
+            self.assertEqual(exit_code, 0)
+            tools_cfg = json.loads((target_path / ".project-suite" / "config.json").read_text(encoding="utf-8"))
+            self.assertEqual(tools_cfg["memory"], {"scope": "both", "graphScope": "global"})
+            self.assertIn(".project-suite/*.db", (target_path / ".gitignore").read_text(encoding="utf-8"))
 
     def test_scaffold_project_subprocess_cli(self) -> None:
         """Verifica la ejecución externa del script como proceso independiente."""

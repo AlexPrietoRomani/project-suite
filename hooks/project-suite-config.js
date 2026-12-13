@@ -253,6 +253,8 @@ function setOrchestrationConfig(partialConfig, repoRoot, env = process.env) {
 }
 
 const VALID_STOP_GATES = ['off', 'warn', 'block'];
+const VALID_MEMORY_SCOPES = ['local', 'global', 'both'];
+const VALID_GRAPH_SCOPES = ['local', 'global'];
 
 const DEFAULT_TOOLS_CONFIG = {
   pythonBin: 'python',
@@ -262,6 +264,7 @@ const DEFAULT_TOOLS_CONFIG = {
   uiSdk: false,
   executorExterno: null,
   hooks: { protectSpecs: true, postEditLint: true, stopGate: 'warn' },
+  memory: { scope: 'local', graphScope: 'local' },
 };
 
 const UNSAFE_TOOL_CHARS_RE = /[\r\n;`]|&&|\|\|/;
@@ -302,6 +305,7 @@ function getToolsConfig(repoRoot) {
     uiSdk: DEFAULT_TOOLS_CONFIG.uiSdk,
     executorExterno: DEFAULT_TOOLS_CONFIG.executorExterno,
     hooks: { ...DEFAULT_TOOLS_CONFIG.hooks },
+    memory: { ...DEFAULT_TOOLS_CONFIG.memory },
   };
 
   let raw = null;
@@ -319,6 +323,7 @@ function getToolsConfig(repoRoot) {
     : [];
 
   const hooks = src.hooks && typeof src.hooks === 'object' ? src.hooks : {};
+  const memory = src.memory && typeof src.memory === 'object' ? src.memory : {};
 
   return {
     pythonBin: sanitizeToolString(src.pythonBin, defaults.pythonBin),
@@ -333,6 +338,11 @@ function getToolsConfig(repoRoot) {
       postEditLint:
         typeof hooks.postEditLint === 'boolean' ? hooks.postEditLint : defaults.hooks.postEditLint,
       stopGate: VALID_STOP_GATES.includes(hooks.stopGate) ? hooks.stopGate : defaults.hooks.stopGate,
+    },
+    memory: {
+      scope: VALID_MEMORY_SCOPES.includes(memory.scope) ? memory.scope : defaults.memory.scope,
+      graphScope:
+        VALID_GRAPH_SCOPES.includes(memory.graphScope) ? memory.graphScope : defaults.memory.graphScope,
     },
   };
 }
@@ -362,6 +372,8 @@ module.exports = {
   setOrchestrationConfig,
   DEFAULT_TOOLS_CONFIG,
   VALID_STOP_GATES,
+  VALID_MEMORY_SCOPES,
+  VALID_GRAPH_SCOPES,
   getToolsConfigPath,
   getToolsConfig,
 };

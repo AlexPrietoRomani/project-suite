@@ -442,7 +442,7 @@ class TestFase11Features(unittest.TestCase):
         self.assertIn("auditoria-en-frio.md", review_text)
 
     def test_codex_manifests_exist_and_version_synced(self) -> None:
-        """Verifica que los manifiestos de Codex existan y estén sincronizados en la versión 1.13.1."""
+        """Verifica que los manifiestos de Codex existan y estén sincronizados en la versión 1.14.0."""
         claude_path = ROOT / ".claude-plugin" / "plugin.json"
         codex_path = ROOT / ".codex-plugin" / "plugin.json"
         market_path = ROOT / ".agents" / "plugins" / "marketplace.json"
@@ -455,15 +455,15 @@ class TestFase11Features(unittest.TestCase):
         codex_data = json.loads(codex_path.read_text(encoding="utf-8"))
         market_data = json.loads(market_path.read_text(encoding="utf-8"))
 
-        self.assertEqual(claude_data.get("version"), "1.13.1")
-        self.assertEqual(codex_data.get("version"), "1.13.1")
+        self.assertEqual(claude_data.get("version"), "1.14.0")
+        self.assertEqual(codex_data.get("version"), "1.14.0")
         self.assertEqual(codex_data.get("version"), claude_data.get("version"))
         self.assertEqual(codex_data.get("skills"), "./skills/")
         self.assertEqual(codex_data.get("commands"), "./commands/")
 
         ps_plugins = [p for p in market_data.get("plugins", []) if p.get("name") == "project-suite"]
         self.assertEqual(len(ps_plugins), 1, "Debe existir project-suite en marketplace.json")
-        self.assertEqual(ps_plugins[0].get("version"), "1.13.1")
+        self.assertEqual(ps_plugins[0].get("version"), "1.14.0")
 
     def test_validate_plugin_detects_duplicate_opencode_plugin(self) -> None:
         """Verifica que validate_plugin() detecte error si opencode.json declara redundante project-suite.mjs."""
@@ -923,6 +923,26 @@ class TestFase20FrontendDesignYImpeccable(unittest.TestCase):
         """Verifica census['skills'] == 25 y always_on_chars <= 15500."""
         census = collect_surface_census(ROOT)
         self.assertEqual(census["skills"], 25)
+        self.assertLessEqual(census["always_on_chars"], 15500)
+
+
+class TestFase21MotorUnificadoYMigracion(unittest.TestCase):
+    """Pruebas estructurales para Fase 21 (v1.14.0): motor unificado nativo y migración de memoria."""
+
+    def test_unified_engine_scripts_exist(self) -> None:
+        """Verifica que existan code_graph.py, memory_store.py y project_suite_mcp.py."""
+        for rel in ("scripts/code_graph.py", "scripts/memory_store.py", "scripts/project_suite_mcp.py"):
+            self.assertTrue((ROOT / rel).exists(), f"Falta {rel}")
+
+    def test_init_documents_project_suite_ctx_and_memory_migrate(self) -> None:
+        """Verifica que commands/init.md documente project-suite-ctx y suite.py memory migrate."""
+        init_md = (ROOT / "commands" / "init.md").read_text(encoding="utf-8")
+        self.assertIn("project-suite-ctx", init_md)
+        self.assertIn("memory migrate", init_md)
+
+    def test_census_always_on_budget_le_15500(self) -> None:
+        """Verifica always_on_chars <= 15500 (censo validate_plugin.py)."""
+        census = collect_surface_census(ROOT)
         self.assertLessEqual(census["always_on_chars"], 15500)
 
 

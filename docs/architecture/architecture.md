@@ -1,4 +1,4 @@
-# Arquitectura — project-suite (v1.13.1)
+# Arquitectura — project-suite (v1.14.0)
 
 > Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).
 
@@ -12,7 +12,7 @@ flowchart TB
         U1["👤 Desarrollador\n(Claude Code / opencode / Antigravity / Codex)"]
     end
 
-    subgraph Sistema["🖥️ project-suite v1.13.1"]
+    subgraph Sistema["🖥️ project-suite v1.14.0"]
         PLUGIN["Skills + Comandos + Hooks + Compiladores HTML"]
     end
 
@@ -189,6 +189,17 @@ Desde **1.12.0** un único motor Node stdlib (`hooks/project-suite-guardrails.js
 
 - **Skill `frontend-design` (25ª):** diseño frontend distintivo y de producción con referencias progresivas (`references/critique-y-polish.md`, `references/tipografia-color-layout.md`, `references/reportes-html.md`) para UI y reportes HTML.
 - **Vocabulario compacto:** adopta el vocabulario de `pbakaus/impeccable` (licencia Apache-2.0) — `critique`, `polish`, `distill` — enlazado desde `skills/frontend-standards/SKILL.md`, sin copiar su implementación.
+
+### 2.8 Fase 21 (v1.14.0) — Motor Unificado CodeGraph + Memoria Graph-Aware y MCP Ligero
+
+Desde **1.14.0** la memoria estructural y episódica deja de depender de servidores externos (`codegraphcontext`/`engram`) y pasa a un motor propio, stdlib y CLI-primero:
+
+- **`scripts/code_graph.py`** — grafo de código del repo (símbolos, imports, aristas), consultable sin proceso residente.
+- **`scripts/memory_store.py`** — almacén de memoria graph-aware (SQLite local, scope configurable); `python scripts/suite.py memory migrate` importa la bitácora existente `docs/logs/log.md` en repos ya adoptados.
+- **CLI primero:** `python scripts/suite.py graph ...` y `python scripts/suite.py memory ...` — 0 MB de RAM residentes y 0 tokens fijos por turno (el proceso arranca, responde y termina).
+- **`scripts/project_suite_mcp.py`** — MCP ligero propio opt-in (server `project-suite-ctx` → `python scripts/project_suite_mcp.py --root .`, 4 tools con *progressive disclosure*, `"x-project-suite": {"startup": "off"}`); `playwright` queda como opt-in para web/UI.
+- **Configuración:** bloque `memory: { scope, graphScope }` en `.project-suite/config.json` (`scope` ∈ `local|global|both`, `graphScope` ∈ `local|global`), resuelto en `hooks/project-suite-config.js` (`VALID_MEMORY_SCOPES`/`VALID_GRAPH_SCOPES`) y generado por `scripts/scaffold_project.py` (`--memory-scope` default `global` en repos `public` / `local` en `private`; `--graph-scope` default `local`). Las bases locales (`.project-suite/*.db`) nunca se versionan y, en repos públicos con memoria global, `docs/logs/log.md` tampoco se fuga al `.gitignore` generado.
+
 
 ---
 
@@ -399,3 +410,4 @@ flowchart LR
 | Fase 18 v1.12.0: `@ui-sdk` opt-in (`ui-sdk.dev`, `createAgent` + WebMCP) preguntado en `/init` y documentado en `frontend-standards`, y hooks híbridos tri-harness (`PreToolUse`, `PostToolUse`, `Stop`) con motor único `hooks/project-suite-guardrails.js` + adaptadores para Claude Code, Antigravity (`hooks.json` raíz) y OpenCode | Instalar `@ui-sdk` por defecto como sustituto de `shadcn/ui`/Playwright, y duplicar la lógica de guardas por arnés | `@ui-sdk` es una alternativa opt-in para primitivas headless complejas y Agent Bridge, sin reemplazar `npx playwright test`; un solo motor determinista con protección anti-bucle (`stop_hook_active` / `continuationActive`) evita divergencia entre arneses y mantiene el opt-in por repo |
 | Fase 19 v1.13.0: aterrizaje v1.12.1 en Antigravity (CLI N3 `agy -p --model flash`, `EnableSubagentTools` para `invoke_subagent`) y Orca (`--model` explícito, worker N2 vs N3), más Unhobbling (poda de boosters verbales apoyada en los hooks deterministas de Fase 18) | Mantener el texto always-on como ritual verbal y despachos multi-harness sin modelo explícito | Los hooks refuerzan los gates por código, así que el texto fija criterios: flexibilidad `N1 → N3` en tareas simples, Auditoría en Frío acotada y presupuesto `always_on_chars <= 15500` verificable por censo |
 | Fase 20 v1.13.1: skill `frontend-design` (25ª skill) con vocabulario compacto `pbakaus/impeccable` (Apache-2.0) y referencias progresivas para UI y reportes HTML | Extender `frontend-standards` con el vocabulario completo o copiar la implementación de Impeccable | Un vocabulario corto y accionable (critique/polish/distill) con referencias bajo demanda mejora el diseño sin inflar la superficie always-on (`always_on_chars <= 15500`) ni arrastrar código ajeno más allá de la atribución Apache-2.0 |
+| Fase 21 v1.14.0: motor unificado nativo CodeGraph (`code_graph.py`) + memoria graph-aware (`memory_store.py`, `memory migrate` desde `docs/logs/log.md`) CLI-primero vía `suite.py graph/memory`, MCP ligero propio `project_suite_mcp.py` (`project-suite-ctx`, 4 tools *progressive disclosure*, `startup: off`) y scopes `memory.scope`/`graphScope` en `.project-suite/config.json` | Depender de `codegraphcontext` (uvx/kuzu, ~250 MB RSS) y de `engram` externos como MCP siempre residentes | Un solo motor stdlib propio elimina procesos residentes y tokens fijos por turno (0 MB RAM, 0 tokens), reutiliza la bitácora versionada como fuente de verdad migrable y deja `playwright` como único MCP externo opt-in para web/UI |

@@ -206,6 +206,8 @@ def _normalize_stack_name(name: str) -> str | None:
 def build_gitignore_content(
     stack: list[str] | None = None,
     version_work: str = "no",
+    visibility: str = "private",
+    memory_scope: str | None = None,
 ) -> str:
     """
     Construye el contenido determinista para el archivo .gitignore.
@@ -213,10 +215,14 @@ def build_gitignore_content(
     Args:
         stack (list[str] | None, opcional): Lista de stacks detectados o seleccionados.
         version_work (str, opcional): Política de versionado de archivos de trabajo ('no' o 'yes').
+        visibility (str, opcional): Visibilidad resuelta del repo ('private' o 'public').
+        memory_scope (str | None, opcional): Scope de memoria ('local', 'global' o 'both');
+            si es None se resuelve a 'global' en public y 'local' en private.
 
     Returns:
         str: Contenido formateado de reglas .gitignore.
     """
+    resolved_memory_scope = memory_scope or ("global" if visibility == "public" else "local")
     sections: list[list[str]] = []
 
     # Bloque base inmutable de variables de entorno
@@ -241,6 +247,13 @@ def build_gitignore_content(
     is_versioned = version_work.strip().lower() in ("yes", "true", "1")
     if not is_versioned:
         sections.append(WORKING_FILES_IGNORES)
+
+    # Motor unificado (Fase 21): las bases locales nunca se versionan; en repos
+    # publicos con memoria global se evita ademas fugar la bitacora de incidentes.
+    memory_ignores = ["# Motor unificado project-suite (local)", ".project-suite/*.db"]
+    if visibility == "public" and resolved_memory_scope == "global":
+        memory_ignores.append("docs/logs/log.md")
+    sections.append(memory_ignores)
 
     # Enlace de bloques con doble salto de línea
     rendered_blocks = ["\n".join(sec) for sec in sections]
@@ -513,6 +526,8 @@ def scaffold_project(
     visibility: str = "private",
     agent: str = "claude",
     orchestration: str = "auto",
+    memory_scope: str | None = None,
+    graph_scope: str = "local",
     ui_sdk: bool = False,
     compile_companions: bool = True,
     overwrite: bool = False,
@@ -535,6 +550,9 @@ def scaffold_project(
         visibility (str, opcional): Visibilidad del repo ('auto', 'private' o 'public').
         agent (str, opcional): Agente de codigo para el preset de orquestacion.
         orchestration (str, opcional): Topologia de orquestacion ('auto' o valida explicita).
+        memory_scope (str | None, opcional): Scope de memoria ('local', 'global' o 'both');
+            None se resuelve a 'global' si la visibilidad resuelta es 'public' y a 'local' si es 'private'.
+        graph_scope (str, opcional): Scope del grafo de codigo ('local' o 'global', default 'local').
         ui_sdk (bool, opcional): Activa los hooks de ciclo de vida para el UI SDK de OpenCode.
         compile_companions (bool, opcional): Si compila visores HTML e índices.
         overwrite (bool, opcional): Si sobrescribe archivos existentes.
@@ -580,6 +598,12 @@ def scaffold_project(
         target_dir=resolved_target,
         env=os.environ,
     )
+    resolved_visibility = orch_cfg["visibility"]
+    if memory_scope in ("local", "global", "both"):
+        resolved_memory_scope = memory_scope
+    else:
+        resolved_memory_scope = "global" if resolved_visibility == "public" else "local"
+    resolved_graph_scope = graph_scope if graph_scope in ("local", "global") else "local"
     orchestration_file = mode_dir / "orchestration.json"
     orchestration_file.write_text(
         json.dumps(orch_cfg, indent=2) + "\n", encoding="utf-8"
@@ -603,6 +627,7 @@ def scaffold_project(
                 "postEditLint": True,
                 "stopGate": "warn",
             },
+            "memory": {"scope": resolved_memory_scope, "graphScope": resolved_graph_scope},
         }
         tools_config_file.write_text(
             json.dumps(tools_cfg, indent=2) + "\n", encoding="utf-8"
@@ -610,7 +635,12 @@ def scaffold_project(
 
     # 4. Creación o actualización de .gitignore
     gitignore_file = resolved_target / ".gitignore"
-    desired_gitignore = build_gitignore_content(stack=stack, version_work=version_work)
+    desired_gitignore = build_gitignore_content(
+        stack=stack,
+        version_work=version_work,
+        visibility=resolved_visibility,
+        memory_scope=resolved_memory_scope,
+    )
     if gitignore_file.exists() and not overwrite:
         existing_lines = gitignore_file.read_text(encoding="utf-8").splitlines()
         existing_set = set(line.strip() for line in existing_lines if line.strip())
@@ -787,6 +817,18 @@ def build_argument_parser() -> argparse.ArgumentParser:
         help="Topología de orquestación multi-agente (por defecto: auto).",
     )
     parser.add_argument(
+        "--memory-scope",
+        choices=["local", "global", "both"],
+        default=None,
+        help="Scope de la memoria del motor unificado (por defecto: global si visibility=public, local si private).",
+    )
+    parser.add_argument(
+        "--graph-scope",
+        choices=["local", "global"],
+        default="local",
+        help="Scope del grafo de codigo del motor unificado (por defecto: local).",
+    )
+    parser.add_argument(
         "--ui-sdk",
         action="store_true",
         default=False,
@@ -847,6 +889,8 @@ def main(argv: list[str] | None = None) -> int:
             visibility=args.visibility,
             agent=args.agent,
             orchestration=args.orchestration,
+            memory_scope=args.memory_scope,
+            graph_scope=args.graph_scope,
             ui_sdk=args.ui_sdk,
             compile_companions=not args.no_companions,
             overwrite=args.overwrite,

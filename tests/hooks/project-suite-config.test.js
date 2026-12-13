@@ -16,6 +16,8 @@ const {
   DEFAULT_MODE,
   VALID_MODES,
   DEFAULT_TOOLS_CONFIG,
+  VALID_MEMORY_SCOPES,
+  VALID_GRAPH_SCOPES,
   getToolsConfigPath,
   getToolsConfig,
 } = require('../../hooks/project-suite-config');
@@ -183,6 +185,28 @@ test('getToolsConfig reads .project-suite/config.json and sanitizes unsafe shell
   assert.equal(cfg.boardTool, 'tools/board.py');
   assert.equal(cfg.baseBranch, DEFAULT_TOOLS_CONFIG.baseBranch);
   assert.deepEqual(cfg.protectedBranches, ['main', 'integracion']);
+});
+
+test('getToolsConfig: memory defaults y sanitizacion de scope/graphScope', () => {
+  assert.deepEqual(VALID_MEMORY_SCOPES, ['local', 'global', 'both']);
+  assert.deepEqual(VALID_GRAPH_SCOPES, ['local', 'global']);
+  assert.deepEqual(DEFAULT_TOOLS_CONFIG.memory, { scope: 'local', graphScope: 'local' });
+  const repo = mkTempRepo();
+  assert.deepEqual(getToolsConfig(repo).memory, { scope: 'local', graphScope: 'local' });
+  const write = (v) => {
+    fs.mkdirSync(path.dirname(getToolsConfigPath(repo)), { recursive: true });
+    fs.writeFileSync(getToolsConfigPath(repo), JSON.stringify({ memory: v }));
+  };
+  write({ scope: 'global', graphScope: 'global' });
+  assert.deepEqual(getToolsConfig(repo).memory, { scope: 'global', graphScope: 'global' });
+  write({ scope: 'both', graphScope: 'local' });
+  assert.deepEqual(getToolsConfig(repo).memory, { scope: 'both', graphScope: 'local' });
+  write({ scope: 'bogus', graphScope: 'both' });
+  assert.deepEqual(getToolsConfig(repo).memory, { scope: 'local', graphScope: 'local' });
+  write({ scope: 42, graphScope: null });
+  assert.deepEqual(getToolsConfig(repo).memory, { scope: 'local', graphScope: 'local' });
+  write('not-an-object');
+  assert.deepEqual(getToolsConfig(repo).memory, { scope: 'local', graphScope: 'local' });
 });
 
 test('getToolsConfig: executorExterno es opt-in, exige ruta absoluta y vigencia', () => {
