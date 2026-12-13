@@ -175,10 +175,10 @@ test('parseSkillFile handles simple, quoted, folded > and literal | scalars', ()
   assert.deepEqual(parseSkillFile(literal), { name: 'literal', description: 'linea uno\nlinea dos', body: 'Cuerpo' });
 });
 
-test('parseSkillFile parses the 24 real skills in skills/*/SKILL.md', () => {
+test('parseSkillFile parses the 25 real skills in skills/*/SKILL.md', () => {
   const entries = fs.readdirSync(SKILLS_DIR, { withFileTypes: true })
     .filter((entry) => entry.isDirectory());
-  assert.equal(entries.length, 24);
+  assert.equal(entries.length, 25);
   for (const entry of entries) {
     const parsed = parseSkillFile(path.join(SKILLS_DIR, entry.name, 'SKILL.md'));
     assert.ok(parsed, `skills/${entry.name}/SKILL.md debe tener frontmatter`);
@@ -220,11 +220,11 @@ test('index.js default export is the same object as project-suite.mjs default ex
 // V2 contract: setup(ctx)
 // ---------------------------------------------------------------------------
 
-test('setup(ctx) registers 24 skills with id, name, description, path and content', async () => {
+test('setup(ctx) registers 25 skills with id, name, description, path and content', async () => {
   const { skills } = await runSetup();
-  assert.equal(skills.length, 24);
+  assert.equal(skills.length, 25);
   const byId = new Map(skills.map((s) => [s.id, s]));
-  assert.equal(new Set(byId.keys()).size, 24);
+  assert.equal(new Set(byId.keys()).size, 25);
   for (const skill of skills) {
     assert.ok(typeof skill.id === 'string' && skill.id.length > 0);
     assert.ok(typeof skill.name === 'string' && skill.name.length > 0);
@@ -654,7 +654,7 @@ test('opencode.json at repo root does not contain duplicate project-suite.mjs pl
   }
 });
 
-test('Codex manifest .codex-plugin/plugin.json and .agents/plugins/marketplace.json match version 1.13.0', () => {
+test('Codex manifest .codex-plugin/plugin.json and .agents/plugins/marketplace.json match version 1.13.1', () => {
   const codexPluginPath = path.join(REPO_ROOT, '.codex-plugin', 'plugin.json');
   const marketplacePath = path.join(REPO_ROOT, '.agents', 'plugins', 'marketplace.json');
   const claudePluginPath = path.join(REPO_ROOT, '.claude-plugin', 'plugin.json');
@@ -668,14 +668,14 @@ test('Codex manifest .codex-plugin/plugin.json and .agents/plugins/marketplace.j
   const claudePlugin = JSON.parse(fs.readFileSync(claudePluginPath, 'utf8'));
 
   assert.equal(codexPlugin.name, 'project-suite');
-  assert.equal(codexPlugin.version, '1.13.0');
+  assert.equal(codexPlugin.version, '1.13.1');
   assert.equal(codexPlugin.skills, './skills/');
   assert.equal(codexPlugin.commands, './commands/');
 
   const suiteEntry = marketplace.plugins.find((p) => p.name === 'project-suite');
   assert.ok(suiteEntry, 'project-suite must be present in marketplace.plugins');
-  assert.equal(suiteEntry.version, '1.13.0');
+  assert.equal(suiteEntry.version, '1.13.1');
 
-  assert.equal(claudePlugin.version, '1.13.0');
+  assert.equal(claudePlugin.version, '1.13.1');
   assert.equal(codexPlugin.version, claudePlugin.version);
 });

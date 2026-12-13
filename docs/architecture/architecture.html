@@ -1,4 +1,4 @@
-<!-- source-sha256: 37250d8ec43d448c25aacc4ee3079548fff871eece176985e6899ee7d6f8ba32 -->
+<!-- source-sha256: 03bfb49b234da209f722a2d4dabcf07508fdbc9afeb6768d071ee0bdbe9cc431 -->
 <!DOCTYPE html>
 <html lang="es" data-theme="dark">
 <head>
@@ -1048,12 +1048,12 @@
   <script id="arch-data" type="application/json">
 {
   "meta": {
-    "title": "Arquitectura — project-suite (v1.13.0)",
+    "title": "Arquitectura — project-suite (v1.13.1)",
     "subtitle": "Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).",
     "flows_count": 8,
     "components_count": 73,
     "invariants_count": 23,
-    "adrs_count": 23
+    "adrs_count": 24
   },
   "views": [
     {
@@ -1150,7 +1150,7 @@
         },
         {
           "id": "Sistema",
-          "label": "🖥️ project-suite v1.13.0",
+          "label": "🖥️ project-suite v1.13.1",
           "color": "#4dabf7",
           "parent_id": null,
           "children": [
@@ -3575,7 +3575,7 @@
       "name": "ADRs",
       "description": "Registro de Decisiones Arquitectónicas tomadas y descartadas",
       "diagram_type": "adrs_table",
-      "badge": "23",
+      "badge": "24",
       "components": [],
       "boundaries": [],
       "connections": []
@@ -3783,6 +3783,11 @@
       "decision": "Fase 19 v1.13.0: aterrizaje v1.12.1 en Antigravity (CLI N3 `agy -p --model flash`, `EnableSubagentTools` para `invoke_subagent`) y Orca (`--model` explícito, worker N2 vs N3), más Unhobbling (poda de boosters verbales apoyada en los hooks deterministas de Fase 18)",
       "alternative": "Mantener el texto always-on como ritual verbal y despachos multi-harness sin modelo explícito",
       "rationale": "Los hooks refuerzan los gates por código, así que el texto fija criterios: flexibilidad `N1 → N3` en tareas simples, Auditoría en Frío acotada y presupuesto `always_on_chars <= 15500` verificable por censo"
+    },
+    {
+      "decision": "Fase 20 v1.13.1: skill `frontend-design` (25ª skill) con vocabulario compacto `pbakaus/impeccable` (Apache-2.0) y referencias progresivas para UI y reportes HTML",
+      "alternative": "Extender `frontend-standards` con el vocabulario completo o copiar la implementación de Impeccable",
+      "rationale": "Un vocabulario corto y accionable (critique/polish/distill) con referencias bajo demanda mejora el diseño sin inflar la superficie always-on (`always_on_chars <= 15500`) ni arrastrar código ajeno más allá de la atribución Apache-2.0"
     }
   ],
   "search_index": [
@@ -4899,6 +4904,13 @@
       "id": "adr-Fase 19 v1.13.0: aterrizaje v1",
       "title": "Fase 19 v1.13.0: aterrizaje v1.12.1 en Antigravity (CLI N3 `agy -p --model flash`, `EnableSubagentTools` para `invoke_subagent`) y Orca (`--model` explícito, worker N2 vs N3), más Unhobbling (poda de boosters verbales apoyada en los hooks deterministas de Fase 18)",
       "subtitle": "Los hooks refuerzan los gates por código, así que el texto fija criterios: flexibilidad `N1 → N3` en tareas simples, Auditoría en Frío acotada y presupuesto `always_on_chars <= 15500` verificable por censo",
+      "category": "adr",
+      "targetViewId": "adrs"
+    },
+    {
+      "id": "adr-Fase 20 v1.13.1: skill `fronte",
+      "title": "Fase 20 v1.13.1: skill `frontend-design` (25ª skill) con vocabulario compacto `pbakaus/impeccable` (Apache-2.0) y referencias progresivas para UI y reportes HTML",
+      "subtitle": "Un vocabulario corto y accionable (critique/polish/distill) con referencias bajo demanda mejora el diseño sin inflar la superficie always-on (`always_on_chars <= 15500`) ni arrastrar código ajeno más allá de la atribución Apache-2.0",
       "category": "adr",
       "targetViewId": "adrs"
     }

@@ -5,10 +5,10 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.13.0-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.13.1-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837?style=flat-square" alt="paquete npm">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20opencode%20%7C%20Antigravity%20%7C%20Codex-111111?style=flat-square" alt="Works with Claude Code, opencode, Antigravity and Codex">
-  <img src="https://img.shields.io/badge/skills-24-111111?style=flat-square" alt="24 skills">
+  <img src="https://img.shields.io/badge/skills-25-111111?style=flat-square" alt="25 skills">
   <img src="https://img.shields.io/badge/commands-8-111111?style=flat-square" alt="8 comandos">
   <img src="https://img.shields.io/badge/license-MIT-111111?style=flat-square" alt="MIT license">
 </p>
@@ -73,6 +73,10 @@ Desde **1.12.0**, un único motor Node determinista (`hooks/project-suite-guardr
 - **`PreToolUse` — `protectSpecs`:** bloquea escrituras a las specs aprobadas (`description_proyecto.md`, `architecture.md`, `diseno_db.md`) cuando ya existe plan; override con `PROJECT_SUITE_ALLOW_SPEC_EDIT=1`.
 - **`PostToolUse` — `postEditLint`:** corre `ruff check --no-fix` sobre `.py` y `cargo clippy` sobre `.rs`, omitiéndose en silencio si la herramienta no está instalada.
 - **`Stop` — `stopGate`:** avisa o bloquea ante tablero o `architecture.html` desactualizados; se configura como `off` / `warn` / `block` en `.project-suite/config.json`, con protección anti-bucle (`stop_hook_active` / `continuationActive`).
+
+### 1.13.1 — skill `frontend-design` (25ª) con vocabulario Impeccable
+
+Desde **1.13.1** el catálogo crece a 25 skills con `frontend-design`: diseño frontend distintivo y de producción con el vocabulario compacto de `pbakaus/impeccable` (Apache-2.0) — `critique`, `polish`, `distill` — y referencias progresivas para crítica/pulido de UI, tipografía/color/layout y reportes HTML, enlazado desde `frontend-standards`.
 
 ### 1.13.0 — unhobbling + soporte explícito Antigravity/Orca
 
@@ -223,13 +227,13 @@ Los hallazgos se clasifican mediante la matriz de triage del Orquestador en `fix
 | `/audit` | Audita TODO el repo contra `architecture.md` y `diseno_db.md`: detecta drift global. |
 | `/help` | Referencia rápida de comandos y skills. |
 
-## Skills (24)
+## Skills (25)
 
 **Documentos:** `especificar` (description + architecture + diseño DB), `planificar` (plan maestro + tareas), `bitacora` (log de incidentes), `ejecucion` (guía de arranque/deploy).
 
 **El loop de calidad:** `testear` (crea y corre tests unitarios + simulación de usuario), `verificar-dod` (gate de Definition-of-Done con recibos auditables en `docs/logs/recibos/`), `auditar-coherencia` (drift docs↔código), `construir` (ejecuta el plan por subagentes, uno por Tarea).
 
-**Estándares de arquitectura y lenguaje:** `frontend-standards`, `backend-standards`, `python`, `r`, `rust`, `astro`, `sql`, `ts`, `webapp`.
+**Estándares de arquitectura y lenguaje:** `frontend-standards`, `frontend-design`, `backend-standards`, `python`, `r`, `rust`, `astro`, `sql`, `ts`, `webapp`.
 
 **Empaquetadas:** `orquestador` (modo de sesión Orquestador vs. Directo/Simple), `generar-diagramas` (Mermaid), `semantic-commit`, `pull-request`, `triage-repo`, `caveman`, `visualizar-datos`.
 
@@ -272,7 +276,7 @@ Un único default export (`.opencode/plugins/project-suite.mjs`) sirve a ambas A
 
 El repo trae un árbol generado desde la misma fuente:
 
-- `.opencode/skills/` — las 24 skills (SKILL.md nativo de opencode)
+- `.opencode/skills/` — las 25 skills (SKILL.md nativo de opencode)
 - `.opencode/command/` — `/init`, `/nueva-fase`, `/modo`, `/track`, `/fase`, `/review`, `/audit`, `/help`
 - `.opencode/plugins/project-suite.mjs` — el plugin de contrato dual (v1 `server()` + v2 `setup(ctx)`)
 - `.opencode/plugins/index.js` — entrypoint de autodiscovery para OpenCode v2 (reexporta el plugin; v2 descubre los plugins locales por convención, sin registro en ningún JSON)
@@ -293,13 +297,13 @@ Antigravity CLI (`agy`) es el sucesor de Gemini CLI —un agente de terminal nue
 agy plugin install https://github.com/AlexPrietoRomani/project-suite
 ```
 
-La raíz del plugin trae un manifiesto `plugin.json`; `agy plugin validate` procesa las 24 skills y convierte los 8 comandos en skills (se escriben en el chat, ej. `/review` como mensaje, en vez de seleccionarlos de un menú de slash). Desde **1.12.0** el `hooks.json` raíz cablea los hooks híbridos para Antigravity (`SessionStart`, `PreToolUse`, `PostToolUse`, `Stop`) mediante `hooks/project-suite-agy-hook.js`, compartiendo el mismo motor de guardas que Claude Code y OpenCode.
+La raíz del plugin trae un manifiesto `plugin.json`; `agy plugin validate` procesa las 25 skills y convierte los 8 comandos en skills (se escriben en el chat, ej. `/review` como mensaje, en vez de seleccionarlos de un menú de slash). Desde **1.12.0** el `hooks.json` raíz cablea los hooks híbridos para Antigravity (`SessionStart`, `PreToolUse`, `PostToolUse`, `Stop`) mediante `hooks/project-suite-agy-hook.js`, compartiendo el mismo motor de guardas que Claude Code y OpenCode.
 
 ### OpenAI Codex
 
 project-suite ofrece soporte nativo de primera clase para OpenAI Codex:
 
-- **Manifiestos:** `.codex-plugin/plugin.json` expone nativamente las 24 skills (`skills/`), los 8 comandos (`commands/`) y `.mcp.json`. El catálogo `.agents/plugins/marketplace.json` permite el autodescubrimiento e instalación local.
+- **Manifiestos:** `.codex-plugin/plugin.json` expone nativamente las 25 skills (`skills/`), los 8 comandos (`commands/`) y `.mcp.json`. El catálogo `.agents/plugins/marketplace.json` permite el autodescubrimiento e instalación local.
 - **Reglas e instrucciones:** Consume nativamente `AGENTS.md` para las directrices de gobernanza e instrucciones de sesión.
 - **Orquestación:** Totalmente integrado con la jerarquía en 3 niveles usando los presets de Codex (`sol` Orquestador -> `terra` Especialista -> `luna` Ejecutor).
 
@@ -308,7 +312,7 @@ Estructura de `.codex-plugin/plugin.json`:
 ```json
 {
   "name": "project-suite",
-  "version": "1.13.0",
+  "version": "1.13.1",
   "description": "Spec-driven project scaffolder and governor",
   "skills": "./skills/",
   "commands": "./commands/",
@@ -388,7 +392,7 @@ Si el paquete es privado, usa un registry interno y cambia `publishConfig.access
 | Claude Code | ✅ Completo | `/plugin marketplace add AlexPrietoRomani/project-suite` |
 | opencode | ✅ Completo | v2: `{ "plugins": [...] }` en `opencode.json`/`cli.json` o `opencode plugin add`; v1: `{ "plugin": [...] }` |
 | Antigravity CLI | ✅ Completo | `agy plugin install https://github.com/AlexPrietoRomani/project-suite` |
-| Codex | ✅ Completo | Soporte nativo vía `.codex-plugin/plugin.json` y `.agents/plugins/marketplace.json` (expone las 24 skills, comandos, `.mcp.json` y `AGENTS.md`) |
+| Codex | ✅ Completo | Soporte nativo vía `.codex-plugin/plugin.json` y `.agents/plugins/marketplace.json` (expone las 25 skills, comandos, `.mcp.json` y `AGENTS.md`) |
 | Gemini CLI | ⚠️ Legacy (enterprise / API keys) | `gemini extensions install https://github.com/AlexPrietoRomani/project-suite` |
 | Cursor / Windsurf | 🔜 Próximamente | Requiere `.cursor/rules/` y `.windsurf/rules/` |
 

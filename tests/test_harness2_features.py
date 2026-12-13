@@ -61,7 +61,7 @@ class TestSurfaceValidatorAndCensus(unittest.TestCase):
         self.assertLessEqual(census["always_on_chars"], SURFACE_SPEC["always_on_max"])
         self.assertGreater(census["skills_listing_chars"], 1000)
         self.assertLessEqual(census["skills_listing_chars"], SURFACE_SPEC["skills_listing_max"])
-        self.assertEqual(census["skills"], 24)
+        self.assertEqual(census["skills"], 25)
         self.assertGreaterEqual(census["scripts"], 5)
         self.assertEqual(census["templates"], 7)
 
@@ -351,7 +351,7 @@ class TestCliAndHarnessIntegration(unittest.TestCase):
         data = json.loads(res.stdout)
         self.assertIn("always_on_chars", data)
         self.assertIn("skills", data)
-        self.assertEqual(data["skills"], 24)
+        self.assertEqual(data["skills"], 25)
 
     def test_cli_log_index_check_and_query(self) -> None:
         """Simula la invocacion CLI de python scripts/log_index.py con flags --check y --query."""
@@ -442,7 +442,7 @@ class TestFase11Features(unittest.TestCase):
         self.assertIn("auditoria-en-frio.md", review_text)
 
     def test_codex_manifests_exist_and_version_synced(self) -> None:
-        """Verifica que los manifiestos de Codex existan y estén sincronizados en la versión 1.13.0."""
+        """Verifica que los manifiestos de Codex existan y estén sincronizados en la versión 1.13.1."""
         claude_path = ROOT / ".claude-plugin" / "plugin.json"
         codex_path = ROOT / ".codex-plugin" / "plugin.json"
         market_path = ROOT / ".agents" / "plugins" / "marketplace.json"
@@ -455,15 +455,15 @@ class TestFase11Features(unittest.TestCase):
         codex_data = json.loads(codex_path.read_text(encoding="utf-8"))
         market_data = json.loads(market_path.read_text(encoding="utf-8"))
 
-        self.assertEqual(claude_data.get("version"), "1.13.0")
-        self.assertEqual(codex_data.get("version"), "1.13.0")
+        self.assertEqual(claude_data.get("version"), "1.13.1")
+        self.assertEqual(codex_data.get("version"), "1.13.1")
         self.assertEqual(codex_data.get("version"), claude_data.get("version"))
         self.assertEqual(codex_data.get("skills"), "./skills/")
         self.assertEqual(codex_data.get("commands"), "./commands/")
 
         ps_plugins = [p for p in market_data.get("plugins", []) if p.get("name") == "project-suite"]
         self.assertEqual(len(ps_plugins), 1, "Debe existir project-suite en marketplace.json")
-        self.assertEqual(ps_plugins[0].get("version"), "1.13.0")
+        self.assertEqual(ps_plugins[0].get("version"), "1.13.1")
 
     def test_validate_plugin_detects_duplicate_opencode_plugin(self) -> None:
         """Verifica que validate_plugin() detecte error si opencode.json declara redundante project-suite.mjs."""
@@ -718,12 +718,12 @@ class TestFase16OrquestadorPddMcpAudit(unittest.TestCase):
             self.assertIn("scripts/suite.py mcp-audit", txt, f"Falta mcp-audit en {path}")
             self.assertIn("agy mcp", txt, f"Falta agy mcp disable/enable en {path}")
 
-    def test_always_on_surface_spec_and_24_skills_synced(self) -> None:
-        """Verifica SURFACE_SPEC (<6000/archivo, <16000 total) y 24 skills + orquestador + preset Antigravity."""
+    def test_always_on_surface_spec_and_25_skills_synced(self) -> None:
+        """Verifica SURFACE_SPEC (<6000/archivo, <16000 total) y 25 skills + orquestador + preset Antigravity."""
         errs = check_always_on_budget(ROOT)
         self.assertEqual(errs, [], f"SURFACE_SPEC violado: {errs}")
         census = collect_surface_census(ROOT)
-        self.assertEqual(census["skills"], 24)
+        self.assertEqual(census["skills"], 25)
         self.assertLess(census["always_on_chars"], SURFACE_SPEC["always_on_max"])
         for rel in SURFACE_SPEC["always_on_files"]:
             n = len((ROOT / rel).read_text(encoding="utf-8"))
@@ -732,7 +732,7 @@ class TestFase16OrquestadorPddMcpAudit(unittest.TestCase):
         for rel in ("AGENTS.md", "CLAUDE.md", "templates/generated/rules-body.tmpl.md"):
             txt = (ROOT / rel).read_text(encoding="utf-8")
             self.assertIn("orquestador", txt, f"Falta orquestador en {rel}")
-            self.assertIn("24 skills", txt, f"Falta '24 skills' en {rel}")
+            self.assertIn("25 skills", txt, f"Falta '25 skills' en {rel}")
             self.assertIn("neon -> hydrogen -> flash", txt, f"Falta preset neon -> hydrogen -> flash en {rel}")
 
 
@@ -891,6 +891,38 @@ class TestFase19OrcaAntigravityYUnhobbling(unittest.TestCase):
         """Verifica el presupuesto Unhobbling: always_on_chars <= 15500 (censo validate_plugin.py)."""
         self.assertEqual(check_always_on_budget(ROOT), [])
         census = collect_surface_census(ROOT)
+        self.assertLessEqual(census["always_on_chars"], 15500)
+
+
+class TestFase20FrontendDesignYImpeccable(unittest.TestCase):
+    """Pruebas estructurales para Fase 20 (v1.13.1): skill frontend-design + vocabulario Impeccable."""
+
+    def test_frontend_design_skill_and_references_exist(self) -> None:
+        """Verifica skills/frontend-design/SKILL.md y sus 3 referencias progresivas."""
+        base = ROOT / "skills" / "frontend-design"
+        for rel in (
+            "references/critique-y-polish.md",
+            "references/tipografia-color-layout.md",
+            "references/reportes-html.md",
+        ):
+            ref = base / rel
+            alt = base / Path(rel).name
+            self.assertTrue(ref.exists() or alt.exists(), f"Falta referencia {rel} en skills/frontend-design/")
+        skill = base / "SKILL.md"
+        self.assertTrue(skill.exists(), f"Falta {skill}")
+
+    def test_impeccable_vocabulary_and_frontend_standards_link(self) -> None:
+        """Verifica el vocabulario clave (polish/distill/critique/impeccable/Apache-2.0) y el enlace desde frontend-standards."""
+        skill_txt = (ROOT / "skills" / "frontend-design" / "SKILL.md").read_text(encoding="utf-8")
+        for token in ("polish", "distill", "critique", "impeccable", "Apache-2.0"):
+            self.assertIn(token, skill_txt, f"Falta '{token}' en skills/frontend-design/SKILL.md")
+        frontend_txt = (ROOT / "skills" / "frontend-standards" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("frontend-design", frontend_txt, "Falta enlace a frontend-design en skills/frontend-standards/SKILL.md")
+
+    def test_census_25_skills_and_always_on_budget(self) -> None:
+        """Verifica census['skills'] == 25 y always_on_chars <= 15500."""
+        census = collect_surface_census(ROOT)
+        self.assertEqual(census["skills"], 25)
         self.assertLessEqual(census["always_on_chars"], 15500)
 
 

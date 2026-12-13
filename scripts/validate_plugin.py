@@ -65,6 +65,7 @@ EXPECTED_SKILLS = {
     "ts-standards",
     "webapp-standards",
     "frontend-standards",
+    "frontend-design",
     "backend-standards",
     "generar-diagramas",
     "semantic-commit",

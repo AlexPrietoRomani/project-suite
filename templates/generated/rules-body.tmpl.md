@@ -19,7 +19,7 @@ Jerarquía `Orquestador -> Especialista -> Ejecutor` (`N1 -> N2 -> N3`), por cos
 - **N3 Ejecutores:** rápidos; los lanza N2 (Tareas) o N1 (reportes/validaciones/Auditoría en Frío, o directo en tarea simple).
 - **Verificación Activa (Cero Confianza Ciega):** N1 revisa `git diff --stat`, archivos reales y tests/DoD; no aprueba por reporte verbal. Auditoría en Frío solo al cerrar Sub fase/Fase y en `/nueva-fase`, `especificar`, `planificar` (no por micro-tarea).
 - **Presets (`N1 -> N2 -> N3`):** Claude (`fable/opus -> sonnet -> haiku`), Codex (`sol -> terra -> luna`), Antigravity (`neon -> hydrogen -> flash`; `agy -p --model`, `invoke_subagent` `pro|flash|flash_lite`), OpenCode (`model -> specialist -> small_model`).
-- **Modo de sesión:** skill `orquestador` (24 skills) — Orquestador por defecto o Directo/Simple; `/modo delegacion-total` = sin edición directa del Orquestador.
+- **Modo de sesión:** skill `orquestador` (25 skills, incl. `frontend-design`) — Orquestador por defecto o Directo/Simple; `/modo delegacion-total` = sin edición directa del Orquestador.
 - **Privado vs. Público (`.project-suite/orchestration.json`):** privado = `single-agent`; público con Orca = `multi-agent-orca` (`opencode2`/`claude`/`codex`). Se cambia en `/init` o `/modo orquestacion`.
 
 ## Committing & PRs

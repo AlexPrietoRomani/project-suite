@@ -41,10 +41,10 @@ Jerarquía `Orquestador -> Especialista -> Ejecutor` (`N1 -> N2 -> N3`), por cos
 - `/audit` — drift vs architecture/diseno_db
 - `/help` — quick reference
 
-## Skills (24)
+## Skills (25)
 **Docs:** especificar, planificar, bitacora, ejecucion
 **Quality loop:** construir, testear, verificar-dod, auditar-coherencia
-**Standards:** frontend, backend, python, r, rust, astro, sql, ts, webapp
+**Standards:** frontend, frontend-design, backend, python, r, rust, astro, sql, ts, webapp
 **Packaged:** orquestador, generar-diagramas, semantic-commit, pull-request, caveman, visualizar-datos
 
 ---
@@ -52,7 +52,7 @@ Jerarquía `Orquestador -> Especialista -> Ejecutor` (`N1 -> N2 -> N3`), por cos
 ## Maintainer notes (plugin repo only)
 
 This repository **is** the `project-suite` plugin. Canonical source:
-- `skills/<name>/SKILL.md` — the 24 skills (single source of truth)
+- `skills/<name>/SKILL.md` — the 25 skills (single source of truth)
 - `commands/*.md` — the 8 commands
 - `.mcp.json` — bundled MCP servers (empty by design; servers are opt-in per project via `init`)
 - `templates/` — the 7 doc templates + `templates/generated/`

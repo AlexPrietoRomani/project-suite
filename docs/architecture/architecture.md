@@ -1,4 +1,4 @@
-# Arquitectura — project-suite (v1.13.0)
+# Arquitectura — project-suite (v1.13.1)
 
 > Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).
 
@@ -12,7 +12,7 @@ flowchart TB
         U1["👤 Desarrollador\n(Claude Code / opencode / Antigravity / Codex)"]
     end
 
-    subgraph Sistema["🖥️ project-suite v1.13.0"]
+    subgraph Sistema["🖥️ project-suite v1.13.1"]
         PLUGIN["Skills + Comandos + Hooks + Compiladores HTML"]
     end
 
@@ -161,7 +161,7 @@ Para combatir el **sesgo de autor** (releer especificaciones, planes o código c
 ### 2.4 Soporte Nativo para OpenAI Codex
 
 Desde la versión **1.8.0**, project-suite cuenta con soporte nativo de primera clase para **OpenAI Codex**:
-- **Manifiestos dedicados:** `.codex-plugin/plugin.json` y el catálogo `.agents/plugins/marketplace.json` exponen nativamente las 24 skills, los comandos y `.mcp.json` además de `AGENTS.md`.
+- **Manifiestos dedicados:** `.codex-plugin/plugin.json` y el catálogo `.agents/plugins/marketplace.json` exponen nativamente las 25 skills, los comandos y `.mcp.json` además de `AGENTS.md`.
 - **Limpieza de configuración:** Se elimina la duplicación de `"plugin"` redundante en `opencode.json`, normalizando la convivencia de Codex con otros arneses.
 - **Validación automatizada:** `scripts/validate_plugin.py` verifica la paridad entre los manifiestos de Claude Code, Antigravity, OpenCode y Codex garantizando coherencia en versión, descripciones y presupuesto de superficie context `always-on`.
 
@@ -184,6 +184,11 @@ Desde **1.12.0** un único motor Node stdlib (`hooks/project-suite-guardrails.js
 - **Antigravity (aterrizaje de v1.12.1):** el despacho N3 por CLI usa la forma exacta `agy -p "<instrucción>" --model "<modelo>" --dangerously-skip-permissions` (p. ej. `--model "flash"` para el Ejecutor), y el enum nativo `invoke_subagent` (`pro | flash | flash_lite`) requiere `EnableSubagentTools` habilitado en la config del proyecto (ver `skills/construir/references/orquestacion-3-niveles.md`).
 - **Orca:** el despacho de workers pasa el modelo explícito con `--model`; el Orquestador distingue **worker N2** (Especialista persistente, sesión reutilizable `--keep-open`) de **worker N3** (Ejecutor efímero de una tarea) al lanzar vía `orca orchestration worker-start`.
 - **Unhobbling del harness:** con los hooks deterministas de Fase 18 (`PreToolUse`/`PostToolUse`/`Stop`) reforzando los gates por código, se podan los *boosters* verbales del texto always-on (presupuesto `always_on_chars <= 15500`, verificado por `validate_plugin.py --census`). El texto resultante fija criterios, no rituales: flexibilidad `N1 → N3` (o worker único) en tareas simples de 1-2 archivos, y Auditoría en Frío acotada al cierre de Sub fase/Fase y a `nueva-fase`/`especificar`/`planificar`, no por micro-tarea.
+
+### 2.7 Fase 20 (v1.13.1) — frontend-design con vocabulario Impeccable
+
+- **Skill `frontend-design` (25ª):** diseño frontend distintivo y de producción con referencias progresivas (`references/critique-y-polish.md`, `references/tipografia-color-layout.md`, `references/reportes-html.md`) para UI y reportes HTML.
+- **Vocabulario compacto:** adopta el vocabulario de `pbakaus/impeccable` (licencia Apache-2.0) — `critique`, `polish`, `distill` — enlazado desde `skills/frontend-standards/SKILL.md`, sin copiar su implementación.
 
 ---
 
@@ -362,7 +367,7 @@ flowchart LR
 - **Claude Code:** marketplace local, caché versionada por `plugin.json`.
 - **opencode / npm (`@alexprietoromani/project-suite`):** publicación automatizada mediante `.github/workflows/publish-npm.yml` al empujar tags `v*` (o por `workflow_dispatch`, con opción `dry_run`); corre los gates de `ci.yml`, valida coherencia tag ↔ `package.json` de forma idempotente y autentica con **npm Trusted Publishing (OIDC)** o `NPM_TOKEN`. También puede usarse desde checkout local (`.opencode/plugins/project-suite.mjs`).
 - **Antigravity:** `agy plugin install <url-o-ruta>` — requiere el `plugin.json` raíz (1.5.0+), validado con `agy plugin validate`. `gemini-extension.json` se conserva para el Gemini CLI legacy (enterprise/API-key).
-- **OpenAI Codex:** manifiesto nativo `.codex-plugin/plugin.json` y catálogo `.agents/plugins/marketplace.json`, que exponen las 24 skills, comandos y `.mcp.json` con soporte completo.
+- **OpenAI Codex:** manifiesto nativo `.codex-plugin/plugin.json` y catálogo `.agents/plugins/marketplace.json`, que exponen las 25 skills, comandos y `.mcp.json` con soporte completo.
 - La caché se indexa por número de versión — sin bump de `plugin.json`, `/plugin marketplace update` puede no detectar cambios.
 - No hay build/compilación de código de aplicación — el plugin es Markdown + JS/Python interpretados directamente.
 
@@ -393,3 +398,4 @@ flowchart LR
 | Fase 17 v1.11.0: Prompt Cache estático por modo (estado de sesión al final), modo `delegacion-total`, Blind Adversarial Review (`/review --blind`, Juez A + Juez B), skill `triage-repo` de solo lectura (`scripts/triage_repo.py`) y `scripts/repo_map.py` / `suite.py map` CLI-first con Engram opcional | Interpolar track y tools dentro del prefijo del ruleset, revisión ciega en el mismo contexto del autor, triaje manual de issues/PRs y memoria estructural dependiente de un MCP | El prefijo byte-idéntico mantiene el hit de prompt cache; el doble juez con contexto limpio separa Bloqueantes de Sugerencias; el triaje es determinista y no muta GitHub sin confirmación; la estructura del código se consulta por CLI y Engram queda como memoria episódica opcional complementaria a Codegraph/`bitacora` |
 | Fase 18 v1.12.0: `@ui-sdk` opt-in (`ui-sdk.dev`, `createAgent` + WebMCP) preguntado en `/init` y documentado en `frontend-standards`, y hooks híbridos tri-harness (`PreToolUse`, `PostToolUse`, `Stop`) con motor único `hooks/project-suite-guardrails.js` + adaptadores para Claude Code, Antigravity (`hooks.json` raíz) y OpenCode | Instalar `@ui-sdk` por defecto como sustituto de `shadcn/ui`/Playwright, y duplicar la lógica de guardas por arnés | `@ui-sdk` es una alternativa opt-in para primitivas headless complejas y Agent Bridge, sin reemplazar `npx playwright test`; un solo motor determinista con protección anti-bucle (`stop_hook_active` / `continuationActive`) evita divergencia entre arneses y mantiene el opt-in por repo |
 | Fase 19 v1.13.0: aterrizaje v1.12.1 en Antigravity (CLI N3 `agy -p --model flash`, `EnableSubagentTools` para `invoke_subagent`) y Orca (`--model` explícito, worker N2 vs N3), más Unhobbling (poda de boosters verbales apoyada en los hooks deterministas de Fase 18) | Mantener el texto always-on como ritual verbal y despachos multi-harness sin modelo explícito | Los hooks refuerzan los gates por código, así que el texto fija criterios: flexibilidad `N1 → N3` en tareas simples, Auditoría en Frío acotada y presupuesto `always_on_chars <= 15500` verificable por censo |
+| Fase 20 v1.13.1: skill `frontend-design` (25ª skill) con vocabulario compacto `pbakaus/impeccable` (Apache-2.0) y referencias progresivas para UI y reportes HTML | Extender `frontend-standards` con el vocabulario completo o copiar la implementación de Impeccable | Un vocabulario corto y accionable (critique/polish/distill) con referencias bajo demanda mejora el diseño sin inflar la superficie always-on (`always_on_chars <= 15500`) ni arrastrar código ajeno más allá de la atribución Apache-2.0 |
