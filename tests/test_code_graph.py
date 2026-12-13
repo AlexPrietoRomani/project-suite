@@ -501,6 +501,20 @@ class TestQueries(unittest.TestCase):
             self.assertEqual(files, {"a.py", "b.py"})
             self.assertTrue({"bar", "run", "main", "Worker", "Base"} <= symbols)
 
+            # sync=False sobre la base ya sincronizada lee sin tocarla.
+            files_ro, symbols_ro = code_graph.get_existing_anchors(repo, sync=False)
+            self.assertEqual(files_ro, {"a.py", "b.py"})
+            self.assertTrue({"bar", "run", "main", "Worker", "Base"} <= symbols_ro)
+
+    def test_existing_anchors_sin_sync_no_crea_db(self) -> None:
+        """sync=False sin base previa devuelve vacios y no crea codegraph.db."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _make_python_repo(repo)
+            files, symbols = code_graph.get_existing_anchors(repo, sync=False)
+            self.assertEqual((files, symbols), (set(), set()))
+            self.assertFalse((repo / ".project-suite" / "codegraph.db").exists())
+
     def test_format_compact_una_linea_por_item(self) -> None:
         """`format_compact` emite una linea por fila y vacio sin filas."""
         rows = [

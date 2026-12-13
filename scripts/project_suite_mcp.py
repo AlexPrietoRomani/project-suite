@@ -54,7 +54,7 @@ code_graph = _load_module("code_graph")
 
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_NAME = "project-suite-ctx"
-SERVER_VERSION = "1.14.1"
+SERVER_VERSION = "1.14.3"
 
 MEMORY_SCOPES = ("local", "global", "both")
 GRAPH_SCOPES = ("local", "global")
@@ -423,15 +423,12 @@ def handle_request(request: object, config: dict) -> dict | None:
 
 def _read_messages(stream):  # type: ignore[no-untyped-def]
     """Genera `(body_bytes, framing)` soportando Content-Length y NDJSON."""
-    at_start = True
     while True:
         first_line = stream.readline()
         if not first_line:
             return
-        if at_start:
-            at_start = False
-            if first_line.startswith(b"\xef\xbb\xbf"):
-                first_line = first_line[3:]
+        if first_line.startswith(b"\xef\xbb\xbf"):
+            first_line = first_line[3:]
         if first_line.strip() == b"":
             continue
         stripped = first_line.lstrip()
@@ -455,6 +452,8 @@ def _read_messages(stream):  # type: ignore[no-untyped-def]
             line = stream.readline()
             if not line or line in (b"\r\n", b"\n"):
                 break
+            if line.startswith(b"\xef\xbb\xbf"):
+                line = line[3:]
             found = _length_of(line)
             if found is not None:
                 content_length = found

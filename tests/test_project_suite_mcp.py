@@ -163,7 +163,7 @@ class TestMcpContentLength(unittest.TestCase):
                 self.assertEqual(result["protocolVersion"], "2024-11-05")
                 self.assertEqual(result["capabilities"], {"tools": {}})
                 self.assertEqual(result["serverInfo"]["name"], "project-suite-ctx")
-                self.assertEqual(result["serverInfo"]["version"], "1.14.1")
+                self.assertEqual(result["serverInfo"]["version"], "1.14.3")
 
                 # La notificacion no debe producir respuesta: el siguiente
                 # mensaje legible debe ser la respuesta al ping.
@@ -299,6 +299,28 @@ class TestMcpContentLength(unittest.TestCase):
                 client.close()
             self.assertEqual(client._proc.returncode, 0)
 
+    def test_cl_con_bom_en_segundo_mensaje(self) -> None:
+        """BOM delante de la cabecera CL del 2.º mensaje: ambos responden en CL."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            repo = base / "repo"
+            repo.mkdir()
+            _make_repo(repo)
+            client = McpClient(repo, base / "memory.db", base / "graph.db")
+            try:
+                client.send_cl({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+                self.assertEqual(client.read_cl()["id"], 1)
+                body = json.dumps({"jsonrpc": "2.0", "id": 2, "method": "ping"}).encode("utf-8")
+                assert client._proc.stdin is not None
+                client._proc.stdin.write(
+                    b"\xef\xbb\xbfContent-Length: " + str(len(body)).encode("ascii") + b"\r\n\r\n" + body
+                )
+                client._proc.stdin.flush()
+                self.assertEqual(client.read_cl()["id"], 2)
+            finally:
+                client.close()
+            self.assertEqual(client._proc.returncode, 0)
+
     def test_errores_limpios_con_iserror(self) -> None:
         """Tool y accion desconocidas devuelven isError sin caer el proceso."""
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -396,7 +418,6 @@ class TestMcpNdjson(unittest.TestCase):
                 client.close()
             self.assertEqual(client._proc.returncode, 0)
 
-
     def test_ndjson_con_bom_inicial(self) -> None:
         """BOM delante de initialize NDJSON: responden el 1.º y el 2.º mensaje."""
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -414,6 +435,50 @@ class TestMcpNdjson(unittest.TestCase):
                 self.assertEqual(init["id"], 1)
                 self.assertEqual(init["result"]["serverInfo"]["name"], "project-suite-ctx")
                 client.send_ndjson({"jsonrpc": "2.0", "id": 2, "method": "ping"})
+                ping = client.read_ndjson()
+                self.assertEqual(ping["id"], 2)
+                self.assertEqual(ping["result"], {})
+            finally:
+                client.close()
+            self.assertEqual(client._proc.returncode, 0)
+
+    def test_ndjson_blancos_previos_y_bom(self) -> None:
+        """Lineas en blanco antes del BOM del 1.er NDJSON: responden el 1.º y el 2.º."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            repo = base / "repo"
+            repo.mkdir()
+            _make_repo(repo)
+            client = McpClient(repo, base / "memory.db", base / "graph.db")
+            try:
+                assert client._proc.stdin is not None
+                payload = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}
+                client._proc.stdin.write(b"\n\n\xef\xbb\xbf" + (json.dumps(payload) + "\n").encode("utf-8"))
+                client._proc.stdin.flush()
+                init = client.read_ndjson()
+                self.assertEqual(init["id"], 1)
+                self.assertEqual(init["result"]["serverInfo"]["name"], "project-suite-ctx")
+                client.send_ndjson({"jsonrpc": "2.0", "id": 2, "method": "ping"})
+                self.assertEqual(client.read_ndjson()["id"], 2)
+            finally:
+                client.close()
+            self.assertEqual(client._proc.returncode, 0)
+
+    def test_ndjson_con_bom_en_segundo_mensaje(self) -> None:
+        """BOM solo delante del 2.º NDJSON: responden ambos mensajes."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            repo = base / "repo"
+            repo.mkdir()
+            _make_repo(repo)
+            client = McpClient(repo, base / "memory.db", base / "graph.db")
+            try:
+                client.send_ndjson({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+                self.assertEqual(client.read_ndjson()["id"], 1)
+                assert client._proc.stdin is not None
+                payload = {"jsonrpc": "2.0", "id": 2, "method": "ping"}
+                client._proc.stdin.write(b"\xef\xbb\xbf" + (json.dumps(payload) + "\n").encode("utf-8"))
+                client._proc.stdin.flush()
                 ping = client.read_ndjson()
                 self.assertEqual(ping["id"], 2)
                 self.assertEqual(ping["result"], {})
