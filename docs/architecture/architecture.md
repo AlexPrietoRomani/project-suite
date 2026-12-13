@@ -1,6 +1,8 @@
-# Arquitectura — project-suite (v1.14.3)
+# Arquitectura — project-suite (v1.14.4)
 
 > Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).
+>
+> **PATCH v1.14.4:** verificación con cliente real Codex (`mcp_tool_call` a `ctx_search` completada con resultado del servidor, `error:null`) y con cliente real Claude Code vía LiteLLM+Ollama local (`qwen2.5-coder:7b`, `MAX_THINKING_TOKENS=0`: `tool_use` a `ctx_search` y `tool_result` del servidor); cierra el pendiente de 1.14.3 («`tools/call` pendiente de re-login OAuth») sin usar OAuth. Sin cambios de código de producto en esta tanda (solo bump/docs de verificación).
 >
 > **PATCH v1.14.3:** verificación de handshake `initialize` del servidor MCP contra Claude Code real (`--strict-mcp-config` efímero: conectado, `hasTools`, `serverVersion`); `tools/call` pendiente de re-login OAuth (sesión expirada, costo $0). Sin cambios de código.
 >
@@ -18,7 +20,7 @@ flowchart TB
         U1["👤 Desarrollador\n(Claude Code / opencode / Antigravity / Codex)"]
     end
 
-    subgraph Sistema["🖥️ project-suite v1.14.3"]
+    subgraph Sistema["🖥️ project-suite v1.14.4"]
         PLUGIN["Skills + Comandos + Hooks + Compiladores HTML"]
     end
 

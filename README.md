@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.14.3-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.14.4-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837?style=flat-square" alt="npm package">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20opencode%20%7C%20Antigravity%20%7C%20Codex-111111?style=flat-square" alt="Works with Claude Code, opencode, Antigravity and Codex">
   <img src="https://img.shields.io/badge/skills-25-111111?style=flat-square" alt="25 skills">
@@ -73,6 +73,10 @@ Since **1.12.0**, one deterministic Node engine (`hooks/project-suite-guardrails
 - **`PreToolUse` — `protectSpecs`:** blocks edits to approved specs (`description_proyecto.md`, `architecture.md`, `diseno_db.md`) once a plan exists; override with `PROJECT_SUITE_ALLOW_SPEC_EDIT=1`.
 - **`PostToolUse` — `postEditLint`:** runs `ruff check --no-fix` on `.py` and `cargo clippy` on `.rs`, skipping silently when the tool is not installed.
 - **`Stop` — `stopGate`:** warns or blocks on a stale board or `architecture.html`; configured as `off` / `warn` / `block` in `.project-suite/config.json`, with anti-loop protection (`stop_hook_active` / `continuationActive`).
+
+### 1.14.4 — real-client verification with Codex and Claude Code (via Ollama)
+
+A verification patch (no product code changes): an `mcp_tool_call` to `ctx_search` completed against a real Codex client with the server's result (`error: null`). With a real Claude Code client via LiteLLM + local Ollama (`qwen2.5-coder:7b`, `MAX_THINKING_TOKENS=0`), a `tool_use` to `ctx_search` returned the server's `tool_result` — closing the 1.14.3 pending item ("`tools/call` pending OAuth re-login") without using OAuth.
 
 ### 1.14.3 — Claude Code handshake verification
 
@@ -317,7 +321,7 @@ Example `.codex-plugin/plugin.json`:
 ```json
 {
   "name": "project-suite",
-  "version": "1.14.3",
+  "version": "1.14.4",
   "description": "Spec-driven project scaffolder and governor",
   "skills": "./skills/",
   "commands": "./commands/",
