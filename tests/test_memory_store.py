@@ -118,7 +118,7 @@ class MemoryStoreTests(unittest.TestCase):
         memory_store.save_memory(self.root, title="Sin ancla", body="lección libre",
                                  scope="local", db_path=self.local_db)
         original = memory_store.get_existing_anchors
-        memory_store.get_existing_anchors = lambda root, scope="local", db_path=None: ({"scripts/b.py"}, set())
+        memory_store.get_existing_anchors = lambda root, scope="local", db_path=None, sync=True: ({"scripts/b.py"}, set())
         try:
             preview = memory_store.prune_memories(self.root, scope="local", db_path=self.local_db, dry_run=True)
             self.assertEqual(preview["marked_stale"], 1)
@@ -149,6 +149,7 @@ class MemoryStoreTests(unittest.TestCase):
 
     def test_migrate_dry_run_idempotent_and_gitignore(self) -> None:
         log_path = self._write_log()
+        (self.root / "scripts" / "tablero.py").write_text("def tablero():\n    pass\n", encoding="utf-8")
         (self.root / ".project-suite").mkdir(exist_ok=True)
         (self.root / ".project-suite" / "config.json").write_text('{"otra": 1}\n', encoding="utf-8")
 
@@ -156,6 +157,9 @@ class MemoryStoreTests(unittest.TestCase):
                                           dry_run=True, db_path=self.local_db, gitignore=True)
         self.assertEqual(dry["imported"], 1)
         self.assertFalse(self.local_db.exists())
+        ps_dir = self.root / ".project-suite"
+        for db_name in ("codegraph.db", "codegraph.db-wal", "codegraph.db-shm", "memory.db"):
+            self.assertFalse((ps_dir / db_name).exists(), db_name)
         self.assertFalse((self.root / ".gitignore").exists())
 
         first = memory_store.migrate_log_md(self.root, log_path=log_path, scope="local",
@@ -190,6 +194,78 @@ class MemoryStoreTests(unittest.TestCase):
                                              db_path=self.local_db)
         self.assertEqual(result["parsed"], 2)
         self.assertEqual(result["imported"], 2)
+
+    def test_parse_titulo_con_guion_interno(self) -> None:
+        """Titulo con `—` interno: se trunca en el primer `—` y el resto es `components`."""
+        entries = memory_store._parse_log_entries(
+            "## 2026-01-04 — Fallo — causa raíz en CI\n\n### Síntoma\nAlgo\n"
+        )
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["title"], "Fallo")
+        self.assertEqual(entries[0]["components"], "causa raíz en CI")
+        self.assertEqual(entries[0]["cue"], "Fallo")
+
+    def test_migrate_anclas_solo_vivas_y_prune_dry_run(self) -> None:
+        """Solo sobreviven anclas al grafo o a disco; tras re-migrar, prune dry-run no marca stale."""
+        (self.root / "scripts" / "tablero.py").write_text("def tablero():\n    pass\n", encoding="utf-8")
+        (self.root / "docs").mkdir(parents=True, exist_ok=True)
+        (self.root / "docs" / "nota.md").write_text("nota\n", encoding="utf-8")
+        log_path = self.root / "docs" / "logs" / "log.md"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        log_path.write_text(
+            "# Bitácora\n\n"
+            "## 2026-01-02 — Error cp1252 en tablero — scripts\n\n"
+            "### 1. Síntoma\n"
+            "Falla en scripts/tablero.py y scripts/inexistente.py; ver docs/nota.md; "
+            "usar `foo` y `simbolo_inexistente`.\n\n"
+            "- **Cue:** cp1252\n",
+            encoding="utf-8",
+        )
+        result = memory_store.migrate_log_md(self.root, log_path=log_path, scope="local",
+                                             db_path=self.local_db)
+        self.assertEqual(result["imported"], 1)
+        self.assertEqual(result["anchors_created"], 3)
+        rows = memory_store._read_rows(self.local_db)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(
+            {(a["file_path"], a["symbol_name"]) for a in rows[0]["anchors"]},
+            {("scripts/tablero.py", ""), ("docs/nota.md", ""), ("", "foo")},
+        )
+        preview = memory_store.prune_memories(self.root, scope="local", db_path=self.local_db, dry_run=True)
+        self.assertEqual(preview["marked_stale"], 0)
+
+    def test_migrate_edicion_actualiza_misma_fila(self) -> None:
+        """Editar el cuerpo conservando el titulo actualiza la fila por `source_key`."""
+        log_path = self._write_log()
+        (self.root / "scripts" / "tablero.py").write_text("def tablero():\n    pass\n", encoding="utf-8")
+        first = memory_store.migrate_log_md(self.root, log_path=log_path, scope="local",
+                                            db_path=self.local_db)
+        self.assertEqual((first["imported"], first["skipped_duplicates"]), (1, 0))
+        rows_before = memory_store._read_rows(self.local_db)
+        self.assertEqual(len(rows_before), 1)
+
+        edited = log_path.read_text(encoding="utf-8").replace(
+            "Falla al imprimir en scripts/tablero.py",
+            "Falla al imprimir en scripts/tablero.py con zumbidoeditado",
+        )
+        log_path.write_text(edited, encoding="utf-8")
+        second = memory_store.migrate_log_md(self.root, log_path=log_path, scope="local",
+                                             db_path=self.local_db)
+        self.assertEqual((second["imported"], second["skipped_duplicates"]), (0, 1))
+        rows = memory_store._read_rows(self.local_db)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["id"], rows_before[0]["id"])
+        self.assertIn("zumbidoeditado", rows[0]["body"])
+
+        found = memory_store.search_memories(self.root, "zumbidoeditado", scope="local",
+                                             db_path=self.local_db)
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["id"], rows_before[0]["id"])
+
+        third = memory_store.migrate_log_md(self.root, log_path=log_path, scope="local",
+                                            db_path=self.local_db)
+        self.assertEqual((third["imported"], third["skipped_duplicates"]), (0, 1))
+        self.assertEqual(len(memory_store._read_rows(self.local_db)), 1)
 
     def test_migrate_archive_moves_log(self) -> None:
         log_path = self._write_log()

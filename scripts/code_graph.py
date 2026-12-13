@@ -1498,7 +1498,7 @@ def get_neighborhood(
 
 
 def get_existing_anchors(
-    root: Path, scope: str = "local", db_path: Path | None = None
+    root: Path, scope: str = "local", db_path: Path | None = None, sync: bool = True
 ) -> tuple[set[str], set[str]]:
     """Devuelve los archivos y simbolos existentes para detectar referencias stale.
 
@@ -1506,11 +1506,22 @@ def get_existing_anchors(
         root (Path): Raiz del repositorio.
         scope (str): Alcance de la base cuando `db_path` es None.
         db_path (Path | None): Ruta explicita de la base.
+        sync (bool): Si es False, lee la base ya sincronizada en modo solo
+            lectura sin crearla ni tocarla; sin base devuelve conjuntos vacios.
 
     Returns:
         tuple[set[str], set[str]]: `(archivos_posix, nombres_de_simbolo)`.
     """
-    conn, _ = _open_synced(Path(root), scope, db_path)
+    if sync:
+        conn, _ = _open_synced(Path(root), scope, db_path)
+    else:
+        resolved = _resolve_db_path(Path(root), scope, db_path).resolve()
+        if not resolved.exists():
+            return set(), set()
+        try:
+            conn = sqlite3.connect(f"{resolved.as_uri()}?mode=ro", uri=True)
+        except Exception:
+            return set(), set()
     try:
         files = {
             row[0] for row in conn.execute("SELECT path FROM files").fetchall()
@@ -1519,6 +1530,10 @@ def get_existing_anchors(
             row[0] for row in conn.execute("SELECT DISTINCT name FROM nodes").fetchall()
         }
         return files, symbols
+    except Exception:
+        if not sync:
+            return set(), set()
+        raise
     finally:
         conn.close()
 

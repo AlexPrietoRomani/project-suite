@@ -16,7 +16,6 @@ import math
 import re
 import sqlite3
 import sys
-import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -109,7 +108,7 @@ def _fallback_get_neighborhood(root, target, depth=2, scope="local", db_path=Non
     return _fallback_neighborhood(root, target, depth=depth)
 
 
-def _fallback_get_existing_anchors(root, scope="local", db_path=None):
+def _fallback_get_existing_anchors(root, scope="local", db_path=None, sync=True):
     return _fallback_existing_anchors(root)
 
 
@@ -262,6 +261,34 @@ def _insert_one(conn: sqlite3.Connection, repo_id: str, kind: str, title: str, b
     if existing:
         return int(existing["id"]), True
     now = _now_iso()
+    if source_key:
+        edited = conn.execute(
+            "SELECT id, content_hash FROM memories WHERE repo_id=? AND source_key=?",
+            (repo_id, source_key),
+        ).fetchone()
+        if edited:
+            edited_id = int(edited["id"])
+            if edited["content_hash"] == content_hash:
+                return edited_id, True
+            try:
+                conn.execute(
+                    "UPDATE memories SET title=?, body=?, cue=?, scope_class=?, content_hash=?, "
+                    "status='active', updated_at=? WHERE id=?",
+                    (title, body, cue or "", scope_class, content_hash, now, edited_id),
+                )
+            except sqlite3.IntegrityError:
+                clash = conn.execute(
+                    "SELECT id FROM memories WHERE repo_id=? AND content_hash=?",
+                    (repo_id, content_hash),
+                ).fetchone()
+                return int(clash["id"]), True
+            conn.execute("DELETE FROM memory_anchors WHERE memory_id=?", (edited_id,))
+            for anchor in anchors:
+                conn.execute(
+                    "INSERT INTO memory_anchors(memory_id,file_path,symbol_name) VALUES (?,?,?)",
+                    (edited_id, anchor["file_path"], anchor["symbol_name"]),
+                )
+            return edited_id, True
     cursor = conn.execute(
         "INSERT INTO memories(repo_id,kind,title,body,cue,scope_class,status,content_hash,"
         "source_key,use_count,created_at,updated_at) VALUES (?,?,?,?,?,?, 'active',?,?,0,?,?)",
@@ -518,7 +545,8 @@ def prune_memories(root: Path, *, scope: str = "both", graph_scope: str = "local
     """Marca `stale` las memorias cuyos anclajes ya no existen en el grafo."""
     scope = str(kwargs.get("scope", scope)).lower()
     try:
-        existing = _code_graph_call("get_existing_anchors", root, scope=graph_scope, db_path=graph_db_path)
+        existing = _code_graph_call("get_existing_anchors", root, scope=graph_scope,
+                                    db_path=graph_db_path, sync=not dry_run)
         existing_files = {_norm_rel(str(p)) for p in (existing[0] if existing else set())}
         existing_symbols = {str(s) for s in (existing[1] if len(existing) > 1 and existing[1] else set())}
     except TypeError:
@@ -579,7 +607,13 @@ _SYMBOL_STOPWORDS = {"true", "false", "print", "if", "for", "while", "return", "
 
 
 def _detect_anchors(text: str, existing_files: set[str], existing_symbols: set[str], root: Path) -> list[dict[str, str]]:
-    """Autodetecta rutas y símbolos en un texto, cruzándolos con los existentes."""
+    """Autodetecta rutas y símbolos en un texto, cruzándolos con los existentes.
+
+    Un archivo se conserva si está en `existing_files` o existe en disco; un
+    símbolo solo si está en `existing_symbols`, salvo cuando ese conjunto está
+    vacío (fallback sin grafo), caso en el que se conserva por no tener
+    conocimiento contrario.
+    """
     anchors: list[dict[str, str]] = []
     seen: set[tuple[str, str]] = set()
 
@@ -593,18 +627,19 @@ def _detect_anchors(text: str, existing_files: set[str], existing_symbols: set[s
         rel = _norm_rel(match.group(0).rstrip(".,;:)>\"'"))
         if rel.startswith(("http", "www.")):
             continue
-        # Se conservan aunque el grafo aún no las conozca: prune las marcará stale si desaparecen.
-        _add(rel, "")
+        if rel in existing_files or (root / rel).exists():
+            _add(rel, "")
     for match in _SYMBOL_RE.finditer(text):
         symbol = match.group(1) or match.group(2) or ""
         if not symbol or symbol.lower() in _SYMBOL_STOPWORDS:
             continue
-        _add("", symbol)
+        if not existing_symbols or symbol in existing_symbols:
+            _add("", symbol)
     return anchors
 
 
 def _parse_log_entries(md_text: str) -> list[dict]:
-    """Extrae entradas `## YYYY-MM-DD — título — componente` con cue y clase INV/DOM."""
+    """Extrae entradas `## YYYY-MM-DD — título — componente` con cue y clase INV/DOM. La partición es no-greedy: un título con `—` interno se trunca en el primer `—` y el resto pasa a `components`."""
     entries: list[dict] = []
     matches = list(_INCIDENT_HEADER_RE.finditer(md_text))
     for idx, match in enumerate(matches):
@@ -674,14 +709,6 @@ def migrate_log_md(root: Path, *, log_path: Path | None = None, scope: str = "gl
         return {"imported": 0, "skipped_duplicates": 0, "total": 0, "parsed": 0, "dry_run": dry_run, "missing_log": True}
 
     entries = _parse_log_entries(log_path.read_text(encoding="utf-8", errors="replace"))
-    try:
-        existing = _code_graph_call("get_existing_anchors", root, scope="local", db_path=graph_db_path)
-        existing_files = {_norm_rel(str(p)) for p in existing[0]} if existing else set()
-        existing_symbols = {str(s) for s in existing[1]} if existing and len(existing) > 1 else set()
-    except Exception:
-        existing_files, existing_symbols = _fallback_existing_anchors(root)
-    if not existing_files:
-        existing_files, _ = _fallback_existing_anchors(root)
 
     repo_id_value = resolve_repo_id(root)
     imported = 0
@@ -702,6 +729,16 @@ def migrate_log_md(root: Path, *, log_path: Path | None = None, scope: str = "gl
                 known_hashes.add(digest)
         return {"imported": imported, "skipped_duplicates": skipped, "total": len(entries),
                 "parsed": len(entries), "anchors_created": 0, "dry_run": True}
+
+    try:
+        existing = _code_graph_call("get_existing_anchors", root, scope="local",
+                                    db_path=graph_db_path, sync=True)
+        existing_files = {_norm_rel(str(p)) for p in existing[0]} if existing else set()
+        existing_symbols = {str(s) for s in existing[1]} if existing and len(existing) > 1 else set()
+    except Exception:
+        existing_files, existing_symbols = _fallback_existing_anchors(root)
+    if not existing_files:
+        existing_files, _ = _fallback_existing_anchors(root)
 
     for entry in entries:
         anchors = _detect_anchors(entry["body"], existing_files, existing_symbols, root)
