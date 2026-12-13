@@ -1,4 +1,4 @@
-<!-- source-sha256: 9a83f64a1d414cea66f171634af44f82d925c413771ba8ffb39af464bb7fd74e -->
+<!-- source-sha256: 7c8d17315a69123da384fac873c449224cb0b72d2c52248b2f3f7e94c93d9d50 -->
 <!DOCTYPE html>
 <html lang="es" data-theme="dark">
 <head>
@@ -1048,8 +1048,8 @@
   <script id="arch-data" type="application/json">
 {
   "meta": {
-    "title": "Arquitectura — project-suite (v1.14.0)",
-    "subtitle": "Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).",
+    "title": "Arquitectura — project-suite (v1.14.1)",
+    "subtitle": "**PATCH v1.14.1:** el servidor MCP descarta un BOM UTF-8 inicial una sola vez (NDJSON y Content-Length), el anclaje de `ctx_graph` acepta la forma combinada `ruta::símbolo`, y el parser de migración de `log.md` acepta cabeceras de dos partes. Probado con migración real en repo externo (scope local).",
     "flows_count": 8,
     "components_count": 73,
     "invariants_count": 23,
@@ -1150,7 +1150,7 @@
         },
         {
           "id": "Sistema",
-          "label": "🖥️ project-suite v1.14.0",
+          "label": "🖥️ project-suite v1.14.1",
           "color": "#4dabf7",
           "parent_id": null,
           "children": [

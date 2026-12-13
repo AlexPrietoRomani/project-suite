@@ -1,5 +1,7 @@
-# Arquitectura — project-suite (v1.14.0)
+# Arquitectura — project-suite (v1.14.1)
 
+> **PATCH v1.14.1:** el servidor MCP descarta un BOM UTF-8 inicial una sola vez (NDJSON y Content-Length), el anclaje de `ctx_graph` acepta la forma combinada `ruta::símbolo`, y el parser de migración de `log.md` acepta cabeceras de dos partes. Probado con migración real en repo externo (scope local).
+>
 > Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).
 
 ---
@@ -12,7 +14,7 @@ flowchart TB
         U1["👤 Desarrollador\n(Claude Code / opencode / Antigravity / Codex)"]
     end
 
-    subgraph Sistema["🖥️ project-suite v1.14.0"]
+    subgraph Sistema["🖥️ project-suite v1.14.1"]
         PLUGIN["Skills + Comandos + Hooks + Compiladores HTML"]
     end
 
