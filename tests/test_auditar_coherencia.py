@@ -221,6 +221,48 @@ erDiagram
         self.assertEqual(undoc[0]["severity"], "ALTA")
         self.assertIn("audit_logs", undoc[0]["message"])
 
+    def test_project_suite_dbs_are_not_audited(self) -> None:
+        """Regresion: .project-suite/codegraph.db y memory.db no generan hallazgos.
+
+        Las bases internas de project-suite (grafo y memoria) viven en
+        `.project-suite/` y sus tablas no son tablas de aplicacion: el
+        auto-descubrimiento de SQLite debe ignorar ese directorio.
+        """
+        suite_dir = self.root / ".project-suite"
+        suite_dir.mkdir(parents=True, exist_ok=True)
+        for db_name, tables in (
+            (
+                "codegraph.db",
+                (
+                    "CREATE TABLE files (path TEXT PRIMARY KEY, lang TEXT)",
+                    "CREATE TABLE nodes (id INTEGER PRIMARY KEY, name TEXT)",
+                    "CREATE TABLE edges (id INTEGER PRIMARY KEY, dst_name TEXT)",
+                ),
+            ),
+            (
+                "memory.db",
+                (
+                    "CREATE TABLE memories (id INTEGER PRIMARY KEY, title TEXT)",
+                    "CREATE TABLE memory_anchors (id INTEGER PRIMARY KEY)",
+                ),
+            ),
+        ):
+            db_path = suite_dir / db_name
+            conn = sqlite3.connect(str(db_path))
+            try:
+                for statement in tables:
+                    conn.execute(statement)
+                conn.commit()
+            finally:
+                conn.close()
+
+        findings = audit_db_coherence(self.root, db_md_path=self.db_md_path)
+        undocumented = [f for f in findings if f["category"] == "tabla_no_documentada"]
+        self.assertEqual(undocumented, [])
+        messages = " ".join(f["message"] for f in findings)
+        for internal_table in ("files", "nodes", "edges", "memories", "memory_anchors"):
+            self.assertNotIn(internal_table, messages)
+
     def test_detect_missing_table_in_code(self) -> None:
         """Detecta una tabla documentada en diseno_db.md pero ausente en los esquemas SQL."""
         sql_file = self.root / "schema.sql"

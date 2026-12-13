@@ -116,6 +116,7 @@ COLUMN_CONSTRAINT_KEYWORDS: Set[str] = {
 # Directorios excluidos durante el descubrimiento automático de esquemas
 EXCLUDED_DIR_NAMES: Set[str] = {
     ".git",
+    ".project-suite",
     "node_modules",
     ".opencode",
     ".venv",

@@ -1,0 +1,1662 @@
+#!/usr/bin/env python3
+"""Archivo: code_graph.py
+Autor: project-suite
+
+Descripcion:
+    Indice incremental SQLite (WAL) del grafo de codigo de un repositorio:
+    archivos, simbolos (nodos) y aristas (imports, llamadas, herencia,
+    decoradores, referencias SQL...). Extrae con `ast` para Python y con
+    regex sobre texto limpio de comentarios/strings para el resto de
+    lenguajes, sin dependencias externas. Expone consultas transitivas
+    (`WITH RECURSIVE`) de callers/callees/impacto/camino y una CLI minima.
+
+Acciones Principales:
+    - Sincroniza el indice de forma perezosa e incremental (`sync_graph`).
+    - Resuelve `edges.dst_id` contra `nodes(name|qualname)` tras indexar.
+    - Responde consultas de grafo y vecindarios para `memory_store` y el MCP.
+
+Estructura Interna:
+    - `sync_graph`: recorre el arbol y mantiene `files`/`nodes`/`edges` al dia.
+    - `query_callers` / `query_callees` / `query_impact` / `query_path`: grafo.
+    - `get_neighborhood` / `get_existing_anchors`: apoyo a `memory_store.py`.
+    - `main`: subcomandos `index`, `callers`, `callees`, `impact`, `dead-code`, `path`.
+
+Entradas / Dependencias:
+    - Arbol de archivos bajo `root`; solo biblioteca estandar.
+
+Salidas / Efectos:
+    - Base SQLite en `root/.project-suite/codegraph.db` (scope local) o en
+      `~/.project-suite/graphs/<repo_id>.db` (scope global).
+
+Ejecucion:
+    python scripts/code_graph.py index --root . [--scope local|global] [--json]
+    python scripts/code_graph.py callers --root . --target run --depth 2
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import sys
+from collections import deque
+from pathlib import Path
+
+IGNORED_DIRS = frozenset(
+    {
+        ".git",
+        "node_modules",
+        "__pycache__",
+        ".venv",
+        "dist",
+        "build",
+        ".opencode",
+        ".project-suite",
+    }
+)
+
+SUPPORTED_EXTENSIONS = frozenset(
+    {".py", ".js", ".mjs", ".ts", ".tsx", ".rs", ".r", ".sql", ".astro"}
+)
+
+LANG_BY_EXT: dict[str, str] = {
+    ".py": "py",
+    ".js": "js",
+    ".mjs": "js",
+    ".ts": "ts",
+    ".tsx": "tsx",
+    ".rs": "rs",
+    ".r": "R",
+    ".sql": "sql",
+    ".astro": "astro",
+}
+
+MAX_SIGNATURE_CHARS = 200
+
+_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS files(
+    path TEXT PRIMARY KEY,
+    lang TEXT,
+    mtime_ns INTEGER,
+    size INTEGER,
+    sha256 TEXT
+);
+CREATE TABLE IF NOT EXISTS nodes(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    qualname TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    line_start INTEGER,
+    line_end INTEGER,
+    signature TEXT
+);
+CREATE TABLE IF NOT EXISTS edges(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    src_id INTEGER REFERENCES nodes(id) ON DELETE CASCADE,
+    src_file TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
+    dst_name TEXT NOT NULL,
+    dst_id INTEGER,
+    kind TEXT NOT NULL,
+    line INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_nodes_file_path ON nodes(file_path);
+CREATE INDEX IF NOT EXISTS idx_nodes_name ON nodes(name);
+CREATE INDEX IF NOT EXISTS idx_nodes_qualname ON nodes(qualname);
+CREATE INDEX IF NOT EXISTS idx_edges_src_id ON edges(src_id);
+CREATE INDEX IF NOT EXISTS idx_edges_dst_name ON edges(dst_name);
+CREATE INDEX IF NOT EXISTS idx_edges_dst_id ON edges(dst_id);
+CREATE INDEX IF NOT EXISTS idx_edges_src_file ON edges(src_file);
+CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts USING fts5(
+    name, qualname, file_path, signature
+);
+"""
+
+# ---------------------------------------------------------------------------
+# Rutas, conexion y esquema
+# ---------------------------------------------------------------------------
+
+
+def resolve_repo_id(root: Path) -> str:
+    """Calcula un identificador estable y sin colisiones para un repositorio.
+
+    Args:
+        root (Path): Raiz del repositorio.
+
+    Returns:
+        str: `"<nombre>-<hash8>"` sobre la ruta resuelta en minusculas.
+    """
+    resolved = Path(root).resolve()
+    suffix = hashlib.sha1(str(resolved).lower().encode("utf-8")).hexdigest()[:8]
+    return f"{resolved.name}-{suffix}"
+
+
+def resolve_graph_db_path(root: Path, scope: str = "local") -> Path:
+    """Resuelve la ruta de la base del grafo segun el alcance.
+
+    Args:
+        root (Path): Raiz del repositorio.
+        scope (str): `"local"` (dentro del repo) o `"global"` (en el HOME).
+
+    Returns:
+        Path: Ruta de `codegraph.db` (local) o de `<repo_id>.db` (global).
+    """
+    if scope == "global":
+        return Path.home() / ".project-suite" / "graphs" / f"{resolve_repo_id(root)}.db"
+    return Path(root) / ".project-suite" / "codegraph.db"
+
+
+def _resolve_db_path(root: Path, scope: str, db_path: Path | None) -> Path:
+    """Prioriza `db_path` explicito sobre la ruta derivada del alcance."""
+    return Path(db_path) if db_path is not None else resolve_graph_db_path(root, scope)
+
+
+def _connect(db_path: Path) -> sqlite3.Connection:
+    """Abre la base con WAL/`busy_timeout`/FK activados y el esquema creado.
+
+    Args:
+        db_path (Path): Ruta del archivo SQLite.
+
+    Returns:
+        sqlite3.Connection: Conexion lista para usar.
+    """
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db_path))
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("PRAGMA busy_timeout=5000;")
+    conn.execute("PRAGMA foreign_keys=ON;")
+    conn.executescript(_SCHEMA_SQL)
+    return conn
+
+
+def _open_synced(
+    root: Path, scope: str, db_path: Path | None
+) -> tuple[sqlite3.Connection, Path]:
+    """Sincroniza el indice (perezoso) y devuelve una conexion abierta."""
+    resolved_db = _resolve_db_path(root, scope, db_path)
+    sync_graph(root, db_path=resolved_db, scope=scope)
+    return _connect(resolved_db), resolved_db
+
+
+# ---------------------------------------------------------------------------
+# Limpieza de texto (comentarios/strings) para extractores regex
+# ---------------------------------------------------------------------------
+
+_FAMILY_LINE_COMMENT: dict[str, str] = {"js": "//", "rs": "//", "r": "#", "sql": "--"}
+_FAMILY_QUOTES: dict[str, str] = {
+    "js": "'\"`",
+    "rs": "'\"",
+    "r": "'\"",
+    "sql": "'\"",
+}
+
+
+def _family(lang: str) -> str:
+    """Mapea un lenguaje normalizado a su familia de limpieza."""
+    lowered = lang.lower()
+    if lowered in {"js", "ts", "tsx", "astro"}:
+        return "js"
+    if lowered == "rs":
+        return "rs"
+    if lowered == "r":
+        return "r"
+    if lowered == "sql":
+        return "sql"
+    return "js"
+
+
+def _clean_text(text: str, family: str, strip_strings: bool) -> str:
+    """Blanquea comentarios (y opcionalmente strings) conservando saltos de linea.
+
+    El resultado tiene la misma longitud y las mismas posiciones que la
+    entrada, de modo que los numeros de linea calculados sobre el texto
+    limpio coinciden con el original.
+
+    Args:
+        text (str): Codigo fuente.
+        family (str): Familia de sintaxis (`js`, `rs`, `r`, `sql`).
+        strip_strings (bool): Si blanquea tambien el contenido de los literales.
+
+    Returns:
+        str: Texto limpio con espacios donde habia comentarios/strings.
+    """
+    line_comment = _FAMILY_LINE_COMMENT.get(family, "//")
+    quotes = _FAMILY_QUOTES.get(family, "'\"`")
+    allow_block = family in {"js", "rs", "sql"}
+    out = list(text)
+    length = len(text)
+    i = 0
+
+    def blank(start: int, end: int) -> None:
+        for pos in range(start, end):
+            if out[pos] != "\n":
+                out[pos] = " "
+
+    while i < length:
+        char = text[i]
+        if allow_block and text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            end = length if end < 0 else end + 2
+            blank(i, end)
+            i = end
+            continue
+        if text.startswith(line_comment, i):
+            end = text.find("\n", i)
+            end = length if end < 0 else end
+            blank(i, end)
+            i = end
+            continue
+        if char in quotes:
+            j = i + 1
+            while j < length:
+                if text[j] == "\\" and family != "sql":
+                    j += 2
+                    continue
+                if text[j] == char:
+                    if family == "sql" and j + 1 < length and text[j + 1] == char:
+                        j += 2
+                        continue
+                    break
+                if text[j] == "\n" and char != "`":
+                    break
+                j += 1
+            end = min(j + 1, length)
+            if strip_strings:
+                blank(i, end)
+            i = end
+            continue
+        i += 1
+    return "".join(out)
+
+
+def _line_at(text: str, pos: int) -> int:
+    """Calcula la linea (1-based) de una posicion dentro del texto."""
+    return text.count("\n", 0, pos) + 1
+
+
+def _line_text(text: str, pos: int) -> str:
+    """Extrae la linea completa que contiene la posicion, recortada."""
+    start = text.rfind("\n", 0, pos) + 1
+    end = text.find("\n", pos)
+    line = text[start : end if end >= 0 else len(text)]
+    return line.strip()[:MAX_SIGNATURE_CHARS]
+
+
+def _truncate(text: str) -> str:
+    """Colapsa espacios y acota una firma a `MAX_SIGNATURE_CHARS` caracteres."""
+    collapsed = re.sub(r"\s+", " ", text).strip()
+    return collapsed if len(collapsed) <= MAX_SIGNATURE_CHARS else collapsed[:MAX_SIGNATURE_CHARS]
+
+
+# ---------------------------------------------------------------------------
+# Extractores: devuelven (nodes, edges) con src_key = qualname origen o None
+# ---------------------------------------------------------------------------
+
+
+def _node(
+    name: str,
+    qualname: str,
+    kind: str,
+    line_start: int,
+    line_end: int,
+    signature: str = "",
+) -> dict:
+    """Construye un nodo crudo listo para enlazar e insertar."""
+    return {
+        "name": name,
+        "qualname": qualname,
+        "kind": kind,
+        "line_start": line_start,
+        "line_end": line_end,
+        "signature": _truncate(signature),
+    }
+
+
+def _edge(src_key: str | None, dst_name: str, kind: str, line: int) -> dict:
+    """Construye una arista cruda; `src_key` se resuelve a `src_id` al insertar."""
+    return {"src_key": src_key, "dst_name": dst_name, "kind": kind, "line": line}
+
+
+def _call_target_name(func: ast.expr) -> str:
+    """Extrae el nombre destino de una expresion invocable de Python."""
+    if isinstance(func, ast.Name):
+        return func.id
+    if isinstance(func, ast.Attribute):
+        return func.attr
+    if isinstance(func, ast.Call):
+        return _call_target_name(func.func)
+    if isinstance(func, ast.Subscript):
+        return _call_target_name(func.value)
+    return ast.unparse(func) if hasattr(ast, "unparse") else ""
+
+
+MODULE_NAME = "<module>"
+
+
+def _extract_python(text: str) -> tuple[list[dict], list[dict]]:
+    """Extrae nodos y aristas de Python recorriendo el AST con contexto.
+
+    Emite aristas `REFERENCES` cuando un `ast.Name` en carga coincide con un
+    simbolo definido en el mismo archivo (tablas de despacho, callbacks),
+    ademas de las llamadas. El contexto de nivel superior es el nodo modulo
+    (`<module>`), salvo en los imports, que conservan `src_id` nulo.
+    """
+    tree = ast.parse(text)
+    nodes: list[dict] = []
+    edges: list[dict] = []
+    references: list[tuple[str | None, str, int]] = []
+
+    def visit(
+        node: ast.AST, prefix: str, ctx: str | None, parent_is_class: bool
+    ) -> None:
+        """Visita un nodo del AST manteniendo cualificado y contexto actual."""
+        if isinstance(node, ast.ClassDef):
+            qualname = f"{prefix}{node.name}"
+            bases = ", ".join(ast.unparse(base) for base in node.bases)
+            nodes.append(
+                _node(
+                    node.name,
+                    qualname,
+                    "class",
+                    node.lineno,
+                    node.end_lineno or node.lineno,
+                    f"({bases})" if bases else (node.name + "()"),
+                )
+            )
+            for base in node.bases:
+                edges.append(
+                    _edge(qualname, _call_target_name(base), "INHERITS", node.lineno)
+                )
+            for decorator in node.decorator_list:
+                edges.append(
+                    _edge(qualname, _call_target_name(decorator), "DECORATES", node.lineno)
+                )
+            for child in node.body:
+                visit(child, f"{qualname}.", qualname, True)
+            return
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            qualname = f"{prefix}{node.name}"
+            kind = "method" if parent_is_class else "function"
+            signature = f"({ast.unparse(node.args)})"
+            if node.returns is not None:
+                signature += f" -> {ast.unparse(node.returns)}"
+            nodes.append(
+                _node(
+                    node.name,
+                    qualname,
+                    kind,
+                    node.lineno,
+                    node.end_lineno or node.lineno,
+                    signature,
+                )
+            )
+            for decorator in node.decorator_list:
+                edges.append(
+                    _edge(qualname, _call_target_name(decorator), "DECORATES", node.lineno)
+                )
+            for stmt in node.body:
+                visit(stmt, f"{qualname}.", qualname, False)
+            return
+        if isinstance(node, ast.Import):
+            src_key = None if ctx == MODULE_NAME else ctx
+            for alias in node.names:
+                edges.append(_edge(src_key, alias.name, "IMPORTS", node.lineno))
+            return
+        if isinstance(node, ast.ImportFrom):
+            src_key = None if ctx == MODULE_NAME else ctx
+            module = "." * node.level + (node.module or "")
+            for alias in node.names:
+                dst = f"{module}.{alias.name}" if module.strip(".") else alias.name
+                edges.append(_edge(src_key, dst, "IMPORTS", node.lineno))
+            return
+        if isinstance(node, ast.Call):
+            dst = _call_target_name(node.func)
+            if dst:
+                edges.append(_edge(ctx, dst, "CALLS", node.lineno))
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+            references.append((ctx, node.id, node.lineno))
+        for child in ast.iter_child_nodes(node):
+            visit(child, prefix, ctx, False)
+
+    for stmt in tree.body:
+        visit(stmt, "", MODULE_NAME, False)
+
+    defined_names = {node["name"] for node in nodes}
+    seen_references: set[tuple[str | None, str, int]] = set()
+    for ctx_key, name, line in references:
+        key = (ctx_key, name, line)
+        if name in defined_names and key not in seen_references:
+            seen_references.add(key)
+            edges.append(_edge(ctx_key, name, "REFERENCES", line))
+    return nodes, edges
+
+
+_JS_FROM_RE = re.compile(
+    r"""(?m)^\s*(?:import|export)\s[^'"]*?\bfrom\s+['"]([^'"]+)['"]"""
+)
+_JS_BARE_IMPORT_RE = re.compile(r"""(?m)^\s*import\s+['"]([^'"]+)['"]""")
+_JS_REQUIRE_RE = re.compile(r"""\brequire\(\s*['"]([^'"]+)['"]\s*\)""")
+_JS_DYNAMIC_IMPORT_RE = re.compile(r"""\bimport\(\s*['"]([^'"]+)['"]\s*\)""")
+_JS_CLASS_RE = re.compile(
+    r"(?m)^[ \t]*(?:export\s+(?:default\s+)?)?(?:abstract\s+)?class\s+"
+    r"([A-Za-z_$][\w$]*)\s*(?:extends\s+([A-Za-z_$][\w$.]*))?"
+    r"\s*(?:implements\s+([^\{]+))?"
+)
+_JS_FUNCTION_RE = re.compile(
+    r"(?m)^[ \t]*(?:export\s+(?:default\s+)?)?(?:async\s+)?function\s*\*?\s*"
+    r"([A-Za-z_$][\w$]*)\s*(\([^)]*\))"
+)
+_JS_VARIABLE_RE = re.compile(
+    r"(?m)^[ \t]*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)"
+    r"\s*(?::[^=]+)?=\s*(?:async\s*)?(?:function\b[^\n]*|(\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>)"
+)
+_JS_TYPE_RE = re.compile(
+    r"(?m)^[ \t]*(?:export\s+)?(interface|type|enum)\s+([A-Za-z_$][\w$]*)"
+    r"\s*(?:extends\s+([A-Za-z_$][\w$.]*(?:\s*,\s*[A-Za-z_$][\w$.]*)*))?"
+)
+_JS_METHOD_RE = re.compile(
+    r"(?m)^[ \t]{2,}(?:public\s+|private\s+|protected\s+|static\s+|async\s+|get\s+|set\s+)*"
+    r"([A-Za-z_$][\w$]*)\s*(\([^)]*\))\s*(?::[^\{]+)?\{"
+)
+_CALL_RE = re.compile(r"([A-Za-z_$][\w$]*)\s*\(")
+_JS_KEYWORDS = frozenset(
+    {
+        "if",
+        "for",
+        "while",
+        "switch",
+        "catch",
+        "else",
+        "function",
+        "return",
+        "do",
+        "try",
+        "new",
+        "typeof",
+        "await",
+        "class",
+        "super",
+    }
+)
+
+_RS_USE_RE = re.compile(r"(?m)^[ \t]*(?:pub(?:\([^)]*\))?\s+)?use\s+([^;]+);")
+_RS_SYMBOL_RE = re.compile(
+    r"(?m)^[ \t]*(?:pub(?:\([^)]*\))?\s+)?(fn|struct|enum|trait|mod|impl|type|const|static)"
+    r"\s+([A-Za-z_]\w*)"
+)
+_RS_IMPL_FOR_RE = re.compile(
+    r"(?m)^[ \t]*impl\s*(?:<[^>]*>)?\s*([A-Za-z_][\w:]*)"
+    r"(?:\s+for\s+([A-Za-z_][\w:]*(?:<[^>]*>)?))?"
+)
+_RS_EXTENDS_RE = re.compile(r"\bwhere\b")
+_R_LIB_RE = re.compile(r'''(?m)^[ \t]*(?:library|require)\(\s*["']?([\w.]+)["']?\s*\)''')
+_R_SOURCE_RE = re.compile(r'''(?m)^[ \t]*source\(\s*["']([^"']+)["']''')
+_R_FUNC_RE = re.compile(
+    r"(?m)^[ \t]*([A-Za-z.][\w.]*)\s*(?:<-|=)\s*function\s*(\([^)]*\))"
+)
+_R_SET_RE = re.compile(r'''(?m)^[ \t]*set(?:Class|Generic|Method)\(\s*["']([\w.]+)["']''')
+_SQL_OBJECT_RE = re.compile(
+    r"(?im)^[ \t]*create\s+(?:or\s+replace\s+)?"
+    r"(table|view|materialized\s+view|index|schema|function|procedure|trigger|sequence)"
+    r"\s+(?:if\s+not\s+exists\s+)?([\w.\"`\[\]]+)"
+)
+_SQL_REFERENCE_RE = re.compile(r"(?i)\breferences\s+([\w.\"`\[\]]+)")
+_SQL_FROM_RE = re.compile(r"(?i)\b(?:from|join|into|update)\s+([\w.\"`\[\]]+)")
+
+_RS_KEYWORDS = frozenset(
+    {"if", "for", "while", "return", "match", "else", "unsafe", "move", "impl", "fn"}
+)
+_R_KEYWORDS = frozenset(
+    {"if", "for", "while", "return", "function", "library", "require", "source"}
+)
+
+
+def _calls_from_cleaned(
+    cleaned: str,
+    symbols: list[dict],
+    symbol_positions: dict[int, str],
+    keywords: frozenset[str],
+    call_kind: str = "CALLS",
+) -> list[dict]:
+    """Genera aristas de llamada atribuyendo cada llamada al simbolo previo.
+
+    Las llamadas sin simbolo previo se atribuyen al nodo modulo del archivo.
+    """
+    edges: list[dict] = []
+    ordered = sorted(symbols, key=lambda item: item["_pos"])
+    qualnames_by_pos = [
+        (item["_pos"], item["qualname"], _line_at(cleaned, item["_pos"]))
+        for item in ordered
+    ]
+
+    # Profundidad de llaves antes de cada posicion (los strings ya estan
+    # blanqueados): a profundidad 0 la llamada es de nivel superior.
+    brace_depths = [0] * (len(cleaned) + 1)
+    depth = 0
+    for idx, char in enumerate(cleaned):
+        brace_depths[idx] = depth
+        if char == "{":
+            depth += 1
+        elif char == "}" and depth > 0:
+            depth -= 1
+    brace_depths[len(cleaned)] = depth
+
+    def enclosing(pos: int) -> tuple[str, int]:
+        """Devuelve (qualname, linea) del ultimo simbolo previo o el modulo."""
+        current: tuple[str, int] = (MODULE_NAME, -1)
+        for start, qualname, line in qualnames_by_pos:
+            if start > pos:
+                break
+            current = (qualname, line)
+        return current
+
+    for match in _CALL_RE.finditer(cleaned):
+        name = match.group(1)
+        if name in keywords:
+            continue
+        if match.start(1) in symbol_positions:
+            continue
+        prefix = cleaned[max(0, match.start(1) - 24) : match.start(1)]
+        if re.search(r"\bfunction\s*\*?\s*$", prefix):
+            continue
+        src_key, src_line = enclosing(match.start(1))
+        call_line = _line_at(cleaned, match.start(1))
+        # Nivel superior (profundidad 0 y otro renglon) cuelga del modulo;
+        # el cuerpo de una sola linea (R, arrow sin llaves) comparte renglon.
+        if brace_depths[match.start(1)] == 0 and src_line != call_line:
+            src_key = MODULE_NAME
+        edges.append(_edge(src_key, name, call_kind, call_line))
+    return edges
+
+
+def _extract_js_like(text: str, family: str = "js") -> tuple[list[dict], list[dict]]:
+    """Extrae simbolos, imports, herencia y llamadas de JS/TS/TSX/Astro."""
+    no_comments = _clean_text(text, family, strip_strings=False)
+    cleaned = _clean_text(text, family, strip_strings=True)
+
+    edges: list[dict] = []
+    for pattern in (_JS_FROM_RE, _JS_BARE_IMPORT_RE, _JS_REQUIRE_RE, _JS_DYNAMIC_IMPORT_RE):
+        for match in pattern.finditer(no_comments):
+            edges.append(
+                _edge(None, match.group(1), "IMPORTS", _line_at(no_comments, match.start()))
+            )
+
+    raw_symbols: list[dict] = []
+    definition_positions: set[int] = set()
+
+    for match in _JS_CLASS_RE.finditer(cleaned):
+        name = match.group(1)
+        raw_symbols.append(
+            {**_node(name, name, "class", _line_at(cleaned, match.start()), _line_at(cleaned, match.start()), _line_text(cleaned, match.start())), "_pos": match.start(1)}
+        )
+        definition_positions.add(match.start(1))
+        if match.group(2):
+            edges.append(_edge(name, match.group(2).split(".")[-1], "INHERITS", _line_at(cleaned, match.start())))
+        if match.group(3):
+            for parent in match.group(3).split(","):
+                parent = parent.strip().split("<")[0].strip().split(".")[-1]
+                if parent:
+                    edges.append(_edge(name, parent, "IMPLEMENTS", _line_at(cleaned, match.start())))
+
+    for match in _JS_FUNCTION_RE.finditer(cleaned):
+        name = match.group(1)
+        raw_symbols.append(
+            {**_node(name, name, "function", _line_at(cleaned, match.start()), _line_at(cleaned, match.start()), _line_text(cleaned, match.start())), "_pos": match.start(1)}
+        )
+        definition_positions.add(match.start(1))
+
+    seen_variables: set[str] = set()
+    for match in _JS_VARIABLE_RE.finditer(cleaned):
+        name = match.group(1)
+        if name in seen_variables:
+            continue
+        seen_variables.add(name)
+        raw_symbols.append(
+            {**_node(name, name, "variable", _line_at(cleaned, match.start()), _line_at(cleaned, match.start()), _line_text(cleaned, match.start())), "_pos": match.start(1)}
+        )
+        definition_positions.add(match.start(1))
+
+    for match in _JS_TYPE_RE.finditer(cleaned):
+        kind, name = match.group(1), match.group(2)
+        raw_symbols.append(
+            {**_node(name, name, kind, _line_at(cleaned, match.start()), _line_at(cleaned, match.start()), _line_text(cleaned, match.start())), "_pos": match.start(1)}
+        )
+        definition_positions.add(match.start(1))
+        if match.group(3):
+            for parent in match.group(3).split(","):
+                parent = parent.strip().split(".")[-1]
+                if parent:
+                    edges.append(_edge(name, parent, "INHERITS", _line_at(cleaned, match.start())))
+
+    for match in _JS_METHOD_RE.finditer(cleaned):
+        name = match.group(1)
+        if name in _JS_KEYWORDS or name in {"constructor"}:
+            continue
+        raw_symbols.append(
+            {**_node(name, name, "method", _line_at(cleaned, match.start()), _line_at(cleaned, match.start()), _line_text(cleaned, match.start())), "_pos": match.start(1)}
+        )
+        definition_positions.add(match.start(1))
+
+    # Dedupe conservando la primera aparicion de cada (kind, name).
+    seen: set[tuple[str, str]] = set()
+    symbols: list[dict] = []
+    symbol_positions: dict[int, str] = {}
+    for symbol in sorted(raw_symbols, key=lambda item: item["_pos"]):
+        key = (symbol["kind"], symbol["name"])
+        if key in seen:
+            continue
+        seen.add(key)
+        symbol_positions[symbol["_pos"]] = symbol["qualname"]
+        symbols.append(symbol)
+
+    edges += _calls_from_cleaned(cleaned, symbols, definition_positions, _JS_KEYWORDS)
+    for symbol in symbols:
+        symbol.pop("_pos", None)
+    return symbols, edges
+
+
+def _extract_rust(text: str) -> tuple[list[dict], list[dict]]:
+    """Extrae simbolos, imports, impls y llamadas de Rust."""
+    no_comments = _clean_text(text, "rs", strip_strings=False)
+    cleaned = _clean_text(text, "rs", strip_strings=True)
+
+    edges: list[dict] = []
+    for match in _RS_USE_RE.finditer(no_comments):
+        edges.append(_edge(None, match.group(1).strip(), "IMPORTS", _line_at(no_comments, match.start())))
+
+    kind_map = {
+        "fn": "function",
+        "struct": "struct",
+        "enum": "enum",
+        "trait": "trait",
+        "mod": "module",
+        "impl": "impl",
+        "type": "type",
+        "const": "variable",
+        "static": "variable",
+    }
+    symbols: list[dict] = []
+    definition_positions: set[int] = set()
+    for match in _RS_SYMBOL_RE.finditer(cleaned):
+        name = match.group(2)
+        symbols.append(
+            {**_node(name, name, kind_map[match.group(1)], _line_at(cleaned, match.start()), _line_at(cleaned, match.start()), _line_text(cleaned, match.start())), "_pos": match.start(2)}
+        )
+        definition_positions.add(match.start(2))
+
+    for match in _RS_IMPL_FOR_RE.finditer(cleaned):
+        trait_name = match.group(1).split("::")[-1]
+        target = (match.group(2) or "").split("::")[-1].split("<")[0]
+        if target:
+            edges.append(_edge(target, trait_name, "IMPLEMENTS", _line_at(cleaned, match.start())))
+
+    symbols.sort(key=lambda item: item["_pos"])
+    deduped: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+    for symbol in symbols:
+        key = (symbol["kind"], symbol["name"])
+        if key not in seen:
+            seen.add(key)
+            deduped.append(symbol)
+    edges += _calls_from_cleaned(cleaned, deduped, definition_positions, _RS_KEYWORDS)
+    for symbol in deduped:
+        symbol.pop("_pos", None)
+    # Un `impl` sin nombre propio no genera nodo util; se conserva tal cual.
+    return deduped, edges
+
+
+def _extract_r(text: str) -> tuple[list[dict], list[dict]]:
+    """Extrae funciones, clases S3/S4, imports y llamadas de R."""
+    no_comments = _clean_text(text, "r", strip_strings=False)
+    cleaned = _clean_text(text, "r", strip_strings=True)
+
+    edges: list[dict] = []
+    for pattern in (_R_LIB_RE, _R_SOURCE_RE):
+        for match in pattern.finditer(no_comments):
+            edges.append(_edge(None, match.group(1), "IMPORTS", _line_at(no_comments, match.start())))
+
+    symbols: list[dict] = []
+    definition_positions: set[int] = set()
+    for match in _R_FUNC_RE.finditer(cleaned):
+        name = match.group(1)
+        symbols.append(
+            {**_node(name, name, "function", _line_at(cleaned, match.start()), _line_at(cleaned, match.start()), _line_text(cleaned, match.start())), "_pos": match.start(1)}
+        )
+        definition_positions.add(match.start(1))
+    for match in _R_SET_RE.finditer(cleaned):
+        name = match.group(1)
+        symbols.append(
+            {**_node(name, name, "class", _line_at(cleaned, match.start()), _line_at(cleaned, match.start()), _line_text(cleaned, match.start())), "_pos": match.start(1)}
+        )
+        definition_positions.add(match.start(1))
+
+    symbols.sort(key=lambda item: item["_pos"])
+    edges += _calls_from_cleaned(cleaned, symbols, definition_positions, _R_KEYWORDS)
+    for symbol in symbols:
+        symbol.pop("_pos", None)
+    return symbols, edges
+
+
+def _sql_name(raw: str) -> str:
+    """Normaliza un nombre SQL quitando comillas y el esquema (`schema.name`)."""
+    cleaned_name = raw.strip().strip('"`[]')
+    return cleaned_name.split(".")[-1].strip('"`[]')
+
+
+def _extract_sql(text: str) -> tuple[list[dict], list[dict]]:
+    """Extrae objetos creados y aristas `REFERENCES`/`TABLE` de SQL."""
+    no_comments = _clean_text(text, "sql", strip_strings=False)
+
+    symbols: list[dict] = []
+    edges: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+    ordered: list[tuple[int, str]] = []
+    for match in _SQL_OBJECT_RE.finditer(no_comments):
+        kind = re.sub(r"\s+", "_", match.group(1).lower())
+        full_name = match.group(2).strip('"`[]')
+        name = _sql_name(match.group(2))
+        key = (kind, name)
+        if key not in seen:
+            seen.add(key)
+            symbols.append(
+                _node(name, full_name, kind, _line_at(no_comments, match.start()), _line_at(no_comments, match.start()), _line_text(no_comments, match.start()))
+            )
+        ordered.append((match.start(), name))
+
+    def enclosing(pos: int) -> str:
+        """Devuelve el qualname del ultimo objeto creado antes de `pos` o el modulo."""
+        current: str = MODULE_NAME
+        for start, name in ordered:
+            if start > pos:
+                break
+            current = name
+        return current
+
+    for match in _SQL_REFERENCE_RE.finditer(no_comments):
+        edges.append(
+            _edge(enclosing(match.start()), _sql_name(match.group(1)), "REFERENCES", _line_at(no_comments, match.start()))
+        )
+    for match in _SQL_FROM_RE.finditer(no_comments):
+        edges.append(
+            _edge(enclosing(match.start()), _sql_name(match.group(1)), "TABLE", _line_at(no_comments, match.start()))
+        )
+    return symbols, edges
+
+
+_EXTRACTORS = {
+    "py": _extract_python,
+    "js": _extract_js_like,
+    "ts": _extract_js_like,
+    "tsx": _extract_js_like,
+    "astro": _extract_js_like,
+    "rs": _extract_rust,
+    "r": _extract_r,
+    "sql": _extract_sql,
+}
+
+
+def _extract_file(text: str, lang: str) -> tuple[list[dict], list[dict]]:
+    """Despacha al extractor del lenguaje; el lenguaje desconocido no aporta nada."""
+    extractor = _EXTRACTORS.get(lang.lower())
+    if extractor is None:
+        return [], []
+    if lang.lower() in {"js", "ts", "tsx", "astro"}:
+        return extractor(text, _family(lang))
+    return extractor(text)
+
+
+# ---------------------------------------------------------------------------
+# Sincronizacion incremental
+# ---------------------------------------------------------------------------
+
+
+def _collect_files(root: Path) -> list[Path]:
+    """Recorre el arbol ignorando directorios pesados y devuelve rutas ordenadas."""
+    resolved = root.resolve()
+    found: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(resolved):
+        dirnames[:] = sorted(name for name in dirnames if name not in IGNORED_DIRS)
+        for filename in sorted(filenames):
+            if Path(filename).suffix.lower() in SUPPORTED_EXTENSIONS:
+                found.append(Path(dirpath) / filename)
+    return sorted(found)
+
+
+def _delete_file_rows(conn: sqlite3.Connection, rel_paths: list[str]) -> int:
+    """Elimina filas de `files` (cascada sobre nodos/aristas y FTS) y cuenta."""
+    deleted = 0
+    for rel_path in rel_paths:
+        node_ids = [
+            row[0]
+            for row in conn.execute(
+                "SELECT id FROM nodes WHERE file_path = ?", (rel_path,)
+            )
+        ]
+        for node_id in node_ids:
+            conn.execute("DELETE FROM nodes_fts WHERE rowid = ?", (node_id,))
+        conn.execute("DELETE FROM files WHERE path = ?", (rel_path,))
+        deleted += 1
+    return deleted
+
+
+def _resolve_all_edges(conn: sqlite3.Connection) -> None:
+    """Enlaza `edges.dst_id` contra `nodes(qualname)`/`nodes(name)` cuando hay match.
+
+    Cuando varios archivos definen el mismo simbolo, se prefiere el nodo del
+    mismo archivo que la arista (`nodes.file_path = edges.src_file`) por
+    cualificado y por nombre, antes que cualquier otro archivo.
+    """
+    nodes = conn.execute("SELECT id, name, qualname, file_path FROM nodes").fetchall()
+    by_qualname: dict[str, list[tuple[int, str]]] = {}
+    by_name: dict[str, list[tuple[int, str]]] = {}
+    for row in nodes:
+        by_qualname.setdefault(row["qualname"], []).append((row["id"], row["file_path"]))
+        by_name.setdefault(row["name"], []).append((row["id"], row["file_path"]))
+
+    def _prefer_same_file(candidates: list[tuple[int, str]], src_file: str) -> int:
+        """Devuelve el id del candidato del mismo archivo o el primero."""
+        for node_id, file_path in candidates:
+            if file_path == src_file:
+                return node_id
+        return candidates[0][0]
+
+    def lookup(dst_name: str, src_file: str) -> int | None:
+        """Busca el destino prefiriendo el mismo archivo y el ultimo componente."""
+        candidates = by_qualname.get(dst_name)
+        if candidates:
+            return _prefer_same_file(candidates, src_file)
+        named = by_name.get(dst_name)
+        if named:
+            return _prefer_same_file(named, src_file)
+        tail = re.split(r"[.:/]", dst_name)[-1] if dst_name else ""
+        if tail and tail != dst_name:
+            return lookup(tail, src_file)
+        return None
+
+    pending = conn.execute(
+        "SELECT id, dst_name, dst_id, src_file FROM edges"
+    ).fetchall()
+    for row in pending:
+        dst_id = lookup(row["dst_name"], row["src_file"])
+        if dst_id is not None and dst_id != row["dst_id"]:
+            conn.execute("UPDATE edges SET dst_id = ? WHERE id = ?", (dst_id, row["id"]))
+
+
+def sync_graph(
+    root: Path, db_path: Path | None = None, scope: str = "local"
+) -> dict:
+    """Sincroniza el grafo con el disco de forma incremental y tolerante a errores.
+
+    Omite sin leer los archivos cuyo `(mtime_ns, size)` no cambio. Si el
+    contenido cambio pero el hash no, solo actualiza `mtime_ns`/`size`. Si
+    desaparecio un archivo, lo elimina en cascada. Un archivo con
+    `SyntaxError`/`UnicodeDecodeError`/`OSError` no aborta la sincronizacion.
+
+    Args:
+        root (Path): Raiz del repositorio a indexar.
+        db_path (Path | None): Ruta explicita de la base; None la deriva de `scope`.
+        scope (str): `"local"` o `"global"` cuando `db_path` es None.
+
+    Returns:
+        dict: Estadisticas de la corrida (`indexed_files`, `skipped_files`,
+        `updated_files`, `deleted_files`, `error_files`, `errors`, `nodes`,
+        `edges`, `db_path`).
+    """
+    root = Path(root)
+    resolved_db = _resolve_db_path(root, scope, db_path)
+    stats: dict = {
+        "indexed_files": 0,
+        "skipped_files": 0,
+        "updated_files": 0,
+        "deleted_files": 0,
+        "error_files": 0,
+        "errors": [],
+        "nodes": 0,
+        "edges": 0,
+        "db_path": str(resolved_db),
+    }
+    if not root.is_dir():
+        stats["errors"].append(f"root_no_existe:{root}")
+        _connect(resolved_db).close()
+        return stats
+
+    disk_files = _collect_files(root)
+    rel_paths: dict[str, Path] = {}
+    for path in disk_files:
+        rel_paths[path.relative_to(root.resolve()).as_posix()] = path
+
+    conn = _connect(resolved_db)
+    try:
+        existing = {
+            row["path"]: row
+            for row in conn.execute(
+                "SELECT path, mtime_ns, size, sha256 FROM files"
+            ).fetchall()
+        }
+
+        # Borrado en cascada de archivos que ya no existen en disco.
+        missing = [path for path in existing if path not in rel_paths]
+        if missing:
+            stats["deleted_files"] += _delete_file_rows(conn, missing)
+
+        for rel_path in sorted(rel_paths):
+            path = rel_paths[rel_path]
+            lang = LANG_BY_EXT.get(path.suffix.lower(), path.suffix.lower().lstrip("."))
+            try:
+                stat_result = path.stat()
+            except OSError as exc:
+                stats["errors"].append(f"{rel_path}: {exc}")
+                stats["error_files"] += 1
+                continue
+            mtime_ns, size = stat_result.st_mtime_ns, stat_result.st_size
+            row = existing.get(rel_path)
+            if (
+                row is not None
+                and row["mtime_ns"] == mtime_ns
+                and row["size"] == size
+            ):
+                stats["skipped_files"] += 1
+                continue
+
+            try:
+                raw = path.read_bytes()
+            except OSError as exc:
+                stats["errors"].append(f"{rel_path}: {exc}")
+                stats["error_files"] += 1
+                continue
+            digest = hashlib.sha256(raw).hexdigest()
+            if row is not None and row["sha256"] == digest:
+                conn.execute(
+                    "UPDATE files SET mtime_ns = ?, size = ? WHERE path = ?",
+                    (mtime_ns, size, rel_path),
+                )
+                stats["updated_files"] += 1
+                stats["skipped_files"] += 1
+                continue
+
+            try:
+                text = raw.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                stats["errors"].append(f"{rel_path}: {exc}")
+                stats["error_files"] += 1
+                text = raw.decode("utf-8", errors="replace")
+                nodes, edges = [], []
+            else:
+                try:
+                    nodes, edges = _extract_file(text, lang)
+                except (SyntaxError, ValueError) as exc:
+                    stats["errors"].append(f"{rel_path}: {exc}")
+                    stats["error_files"] += 1
+                    nodes, edges = [], []
+
+            # Nodo modulo ligero por archivo: origen real de las llamadas y
+            # referencias de nivel superior (excluido de dead_code).
+            nodes = [
+                _node(MODULE_NAME, MODULE_NAME, "module", 1, 1),
+                *nodes,
+            ]
+            if row is not None:
+                node_ids = [
+                    r[0]
+                    for r in conn.execute(
+                        "SELECT id FROM nodes WHERE file_path = ?", (rel_path,)
+                    )
+                ]
+                for node_id in node_ids:
+                    conn.execute("DELETE FROM nodes_fts WHERE rowid = ?", (node_id,))
+                # La cascada limpia nodos y aristas del archivo previo.
+                conn.execute("DELETE FROM files WHERE path = ?", (rel_path,))
+            conn.execute(
+                "INSERT INTO files(path, lang, mtime_ns, size, sha256) VALUES (?,?,?,?,?)",
+                (rel_path, lang, mtime_ns, size, digest),
+            )
+            qual_to_id: dict[str, int] = {}
+            name_to_id: dict[str, int] = {}
+            for node in nodes:
+                cursor = conn.execute(
+                    "INSERT INTO nodes(file_path, name, qualname, kind, line_start, line_end, signature)"
+                    " VALUES (?,?,?,?,?,?,?)",
+                    (
+                        rel_path,
+                        node["name"],
+                        node["qualname"],
+                        node["kind"],
+                        node["line_start"],
+                        node["line_end"],
+                        node["signature"],
+                    ),
+                )
+                node_id = int(cursor.lastrowid)
+                qual_to_id[node["qualname"]] = node_id
+                name_to_id.setdefault(node["name"], node_id)
+                conn.execute(
+                    "INSERT INTO nodes_fts(rowid, name, qualname, file_path, signature)"
+                    " VALUES (?,?,?,?,?)",
+                    (
+                        node_id,
+                        node["name"],
+                        node["qualname"],
+                        rel_path,
+                        node["signature"],
+                    ),
+                )
+            for edge in edges:
+                src_key = edge["src_key"]
+                src_id = None
+                if src_key is not None:
+                    src_id = qual_to_id.get(src_key, name_to_id.get(src_key))
+                conn.execute(
+                    "INSERT INTO edges(src_id, src_file, dst_name, dst_id, kind, line)"
+                    " VALUES (?,?,?,?,?,?)",
+                    (src_id, rel_path, edge["dst_name"], None, edge["kind"], edge["line"]),
+                )
+            stats["indexed_files"] += 1
+
+        _resolve_all_edges(conn)
+        conn.commit()
+        stats["nodes"] = conn.execute("SELECT COUNT(*) FROM nodes").fetchone()[0]
+        stats["edges"] = conn.execute("SELECT COUNT(*) FROM edges").fetchone()[0]
+    finally:
+        conn.close()
+    # Alias comodos para consumidores que esperan nombres cortos.
+    stats["indexed"] = stats["indexed_files"]
+    stats["skipped"] = stats["skipped_files"]
+    stats["deleted"] = stats["deleted_files"]
+    stats["unchanged_files"] = stats["skipped_files"]
+    return stats
+
+
+# ---------------------------------------------------------------------------
+# Consultas de grafo
+# ---------------------------------------------------------------------------
+
+
+def _rows_to_dicts(rows: list[sqlite3.Row]) -> list[dict]:
+    """Convierte filas SQLite a dicts planos."""
+    return [dict(row) for row in rows]
+
+
+def _target_node_ids(conn: sqlite3.Connection, target: str) -> list[int]:
+    """Resuelve un nombre o cualificado a los ids de nodos coincidentes."""
+    return [
+        row[0]
+        for row in conn.execute(
+            "SELECT id FROM nodes WHERE name = ? OR qualname = ?", (target, target)
+        ).fetchall()
+    ]
+
+
+def _walk(
+    conn: sqlite3.Connection, target: str, depth: int, direction: str
+) -> list[dict]:
+    """Recorre `direction` (`callers`/`callees`) con `WITH RECURSIVE` hasta `depth`."""
+    depth = max(0, int(depth))
+    target_ids = _target_node_ids(conn, target)
+    if not target_ids or depth == 0:
+        return []
+    placeholders = ",".join("?" * len(target_ids))
+    join_clause = (
+        "JOIN edges e ON e.dst_id = w.id"
+        if direction == "callers"
+        else "JOIN edges e ON e.src_id = w.id"
+    )
+    next_id = "e.src_id" if direction == "callers" else "e.dst_id"
+    sql = f"""
+    WITH RECURSIVE walk(id, hop, edge_kind, line) AS (
+        SELECT id, 0, '', NULL FROM nodes WHERE id IN ({placeholders})
+        UNION
+        SELECT {next_id}, w.hop + 1, e.kind, e.line
+        FROM walk w {join_clause}
+        WHERE w.hop < ? AND {next_id} IS NOT NULL
+    )
+    SELECT n.name, n.qualname, n.kind, n.file_path, n.line_start, n.line_end,
+           MIN(w.hop) AS hop, w.edge_kind, w.line
+    FROM walk w JOIN nodes n ON n.id = w.id
+    WHERE w.hop > 0
+    GROUP BY n.id
+    ORDER BY hop, n.name, n.qualname
+    """
+    rows = conn.execute(sql, (*target_ids, depth)).fetchall()
+    return _rows_to_dicts(rows)
+
+
+def query_callers(
+    root: Path,
+    target: str,
+    depth: int = 2,
+    scope: str = "local",
+    db_path: Path | None = None,
+) -> list[dict]:
+    """Devuelve quienes llaman (directa o transitivamente) a `target`.
+
+    Args:
+        root (Path): Raiz del repositorio.
+        target (str): Nombre o cualificado del simbolo buscado.
+        depth (int): Hop maximo a recorrer.
+        scope (str): Alcance de la base cuando `db_path` es None.
+        db_path (Path | None): Ruta explicita de la base.
+
+    Returns:
+        list[dict]: Nodos invocantes con `hop` (1 = llamada directa).
+    """
+    conn, _ = _open_synced(Path(root), scope, db_path)
+    try:
+        return _walk(conn, target, depth, "callers")
+    finally:
+        conn.close()
+
+
+def query_callees(
+    root: Path,
+    target: str,
+    depth: int = 2,
+    scope: str = "local",
+    db_path: Path | None = None,
+) -> list[dict]:
+    """Devuelve a quienes llama (directa o transitivamente) `target`.
+
+    Args:
+        root (Path): Raiz del repositorio.
+        target (str): Nombre o cualificado del simbolo buscado.
+        depth (int): Hop maximo a recorrer.
+        scope (str): Alcance de la base cuando `db_path` es None.
+        db_path (Path | None): Ruta explicita de la base.
+
+    Returns:
+        list[dict]: Nodos invocados con `hop` (1 = llamada directa).
+    """
+    conn, _ = _open_synced(Path(root), scope, db_path)
+    try:
+        return _walk(conn, target, depth, "callees")
+    finally:
+        conn.close()
+
+
+def query_impact(
+    root: Path,
+    target: str,
+    depth: int = 2,
+    scope: str = "local",
+    db_path: Path | None = None,
+) -> list[dict]:
+    """Devuelve nodos y archivos impactados al cambiar `target`.
+
+    Acepta un nombre/cualificado de simbolo o una ruta relativa POSIX de
+    archivo. Para un simbolo incluye el propio simbolo (`hop` 0) y sus
+    invocantes transitivos; para un archivo incluye sus simbolos en
+    `hop` 0 y los invocantes de estos. Ademas emite una fila por archivo
+    afectado (`kind="file"`).
+
+    Args:
+        root (Path): Raiz del repositorio.
+        target (str): Simbolo o ruta relativa de archivo.
+        depth (int): Hop maximo para invocantes.
+        scope (str): Alcance de la base cuando `db_path` es None.
+        db_path (Path | None): Ruta explicita de la base.
+
+    Returns:
+        list[dict]: Filas con `hop` ordenadas por hop y nombre.
+    """
+    conn, _ = _open_synced(Path(root), scope, db_path)
+    try:
+        normalized = target.replace("\\", "/")
+        file_row = conn.execute(
+            "SELECT path FROM files WHERE path = ?", (normalized,)
+        ).fetchone()
+        rows: list[dict] = []
+        affected_files: dict[str, int] = {}
+
+        def note_file(file_path: str, hop: int) -> None:
+            """Registra el hop minimo conocido para un archivo afectado."""
+            if file_path not in affected_files or hop < affected_files[file_path]:
+                affected_files[file_path] = hop
+
+        if file_row is not None:
+            base_rows = conn.execute(
+                "SELECT name, qualname, kind, file_path, line_start, line_end,"
+                " 0 AS hop, '' AS edge_kind, NULL AS line FROM nodes WHERE file_path = ?",
+                (normalized,),
+            ).fetchall()
+            rows.extend(_rows_to_dicts(base_rows))
+            note_file(normalized, 0)
+            seeds = [
+                row["name"] for row in base_rows
+            ] + [row["qualname"] for row in base_rows]
+            seen_names: set[str] = set()
+            for seed in seeds:
+                if seed in seen_names:
+                    continue
+                seen_names.add(seed)
+                for caller in _walk(conn, seed, depth, "callers"):
+                    caller = dict(caller)
+                    caller["_seed_file"] = normalized
+                    rows.append(caller)
+                    note_file(caller["file_path"], caller["hop"])
+        else:
+            target_ids = _target_node_ids(conn, target)
+            if not target_ids:
+                return []
+            placeholders = ",".join("?" * len(target_ids))
+            base_rows = conn.execute(
+                "SELECT name, qualname, kind, file_path, line_start, line_end,"
+                f" 0 AS hop, '' AS edge_kind, NULL AS line FROM nodes WHERE id IN ({placeholders})",
+                tuple(target_ids),
+            ).fetchall()
+            rows.extend(_rows_to_dicts(base_rows))
+            for row in base_rows:
+                note_file(row["file_path"], 0)
+            for caller in _walk(conn, target, depth, "callers"):
+                rows.append(caller)
+                note_file(caller["file_path"], caller["hop"])
+
+        # Dedup por cualificado conservando el hop minimo.
+        best: dict[tuple[str, str], dict] = {}
+        for row in rows:
+            key = (row.get("file_path", ""), row.get("qualname", row.get("name", "")))
+            row.pop("_seed_file", None)
+            if key not in best or row.get("hop", 0) < best[key].get("hop", 0):
+                best[key] = row
+        result = list(best.values())
+        for file_path, hop in sorted(affected_files.items()):
+            result.append(
+                {
+                    "name": file_path,
+                    "qualname": file_path,
+                    "kind": "file",
+                    "file_path": file_path,
+                    "line_start": None,
+                    "line_end": None,
+                    "hop": hop,
+                    "edge_kind": "",
+                    "line": None,
+                }
+            )
+        result.sort(key=lambda r: (r.get("hop", 0), r.get("kind") == "file", r.get("name", "")))
+        return result
+    finally:
+        conn.close()
+
+
+def query_dead_code(
+    root: Path, scope: str = "local", db_path: Path | None = None
+) -> list[dict]:
+    """Devuelve simbolos sin aristas entrantes, excluidos puntos de entrada.
+
+    Excluye `main`, dunder (`__*__`), `test_*` y todo lo bajo `tests/`.
+
+    Args:
+        root (Path): Raiz del repositorio.
+        scope (str): Alcance de la base cuando `db_path` es None.
+        db_path (Path | None): Ruta explicita de la base.
+
+    Returns:
+        list[dict]: Simbolos sin referencias entrantes.
+    """
+    conn, _ = _open_synced(Path(root), scope, db_path)
+    try:
+        rows = conn.execute(
+            """
+            SELECT n.name, n.qualname, n.kind, n.file_path, n.line_start, n.line_end,
+                   n.signature
+            FROM nodes n
+            WHERE NOT EXISTS (
+                SELECT 1 FROM edges e WHERE e.dst_id = n.id
+            )
+            AND n.name <> 'main'
+            AND n.kind <> 'module'
+            AND substr(n.name, 1, 2) <> '__'
+            AND substr(n.name, 1, 5) <> 'test_'
+            AND n.file_path NOT LIKE 'tests/%'
+            AND n.file_path NOT LIKE '%/tests/%'
+            ORDER BY n.file_path, n.line_start, n.name
+            """
+        ).fetchall()
+        return _rows_to_dicts(rows)
+    finally:
+        conn.close()
+
+
+def query_path(
+    root: Path,
+    src: str,
+    dst: str,
+    max_depth: int = 5,
+    scope: str = "local",
+    db_path: Path | None = None,
+) -> list[dict]:
+    """Devuelve el camino mas corto dirigido de `src` a `dst` (invocante -> invocado).
+
+    Args:
+        root (Path): Raiz del repositorio.
+        src (str): Simbolo origen (nombre o cualificado).
+        dst (str): Simbolo destino (nombre o cualificado).
+        max_depth (int): Longitud maxima del camino en aristas.
+        scope (str): Alcance de la base cuando `db_path` es None.
+        db_path (Path | None): Ruta explicita de la base.
+
+    Returns:
+        list[dict]: Nodos del camino en orden con `hop` creciente; vacio si no hay camino.
+    """
+    conn, _ = _open_synced(Path(root), scope, db_path)
+    try:
+        src_ids = set(_target_node_ids(conn, src))
+        dst_ids = set(_target_node_ids(conn, dst))
+        if not src_ids or not dst_ids:
+            return []
+
+        adjacency: dict[int, list[tuple[int, str]]] = {}
+        edges = conn.execute(
+            "SELECT src_id, dst_id, kind FROM edges WHERE src_id IS NOT NULL AND dst_id IS NOT NULL"
+        ).fetchall()
+        for edge in edges:
+            adjacency.setdefault(edge["src_id"], []).append((edge["dst_id"], edge["kind"]))
+
+        # BFS con multiples fuentes; cada nodo guarda su mejor padre y arista.
+        parent: dict[int, tuple[int | None, str]] = {}
+        queue: deque[tuple[int, int]] = deque()
+        for node_id in sorted(src_ids):
+            parent[node_id] = (None, "")
+            queue.append((node_id, 0))
+        found: int | None = None
+        if src_ids & dst_ids:
+            found = sorted(src_ids & dst_ids)[0]
+        while queue and found is None:
+            node_id, hop = queue.popleft()
+            if hop >= max_depth:
+                continue
+            for next_id, kind in sorted(adjacency.get(node_id, [])):
+                if next_id in parent:
+                    continue
+                parent[next_id] = (node_id, kind)
+                if next_id in dst_ids:
+                    found = next_id
+                    queue.clear()
+                    break
+                queue.append((next_id, hop + 1))
+        if found is None:
+            return []
+
+        chain: list[int] = []
+        edge_kinds: list[str] = []
+        cursor: int | None = found
+        while cursor is not None:
+            chain.append(cursor)
+            prev, kind = parent[cursor]
+            edge_kinds.append(kind)
+            cursor = prev
+        chain.reverse()
+        edge_kinds.reverse()
+
+        rows_by_id = {
+            row["id"]: dict(row)
+            for row in conn.execute(
+                f"SELECT id, name, qualname, kind, file_path, line_start, line_end FROM nodes WHERE id IN ({','.join('?' * len(chain))})",
+                tuple(chain),
+            ).fetchall()
+        }
+        result: list[dict] = []
+        for idx, node_id in enumerate(chain):
+            row = rows_by_id.get(node_id, {"id": node_id})
+            row = {**row, "hop": idx, "edge_kind": edge_kinds[idx] if idx < len(edge_kinds) else ""}
+            result.append(row)
+        return result
+    finally:
+        conn.close()
+
+
+def get_neighborhood(
+    root: Path,
+    target: str,
+    depth: int = 2,
+    scope: str = "local",
+    db_path: Path | None = None,
+) -> dict[str, int]:
+    """Devuelve el vecindario de `target` como mapa clave -> hop minimo.
+
+    Las claves son nombres de simbolo, cualificados y rutas POSIX de los
+    archivos de los simbolos vecinos (y del propio objetivo, `hop` 0).
+    Se recorren aristas en ambas direcciones (invocantes e invocados).
+
+    Args:
+        root (Path): Raiz del repositorio.
+        target (str): Simbolo (nombre/cualificado) o ruta de archivo.
+        depth (int): Hop maximo a explorar.
+        scope (str): Alcance de la base cuando `db_path` es None.
+        db_path (Path | None): Ruta explicita de la base.
+
+    Returns:
+        dict[str, int]: Clave -> hop minimo (0 para el objetivo).
+    """
+    conn, _ = _open_synced(Path(root), scope, db_path)
+    try:
+        normalized = target.replace("\\", "/")
+        file_row = conn.execute(
+            "SELECT path FROM files WHERE path = ?", (normalized,)
+        ).fetchone()
+        if file_row is not None:
+            seed_ids = [
+                row[0]
+                for row in conn.execute(
+                    "SELECT id FROM nodes WHERE file_path = ?", (normalized,)
+                ).fetchall()
+            ]
+        else:
+            seed_ids = _target_node_ids(conn, target)
+        if not seed_ids:
+            return {target: 0} if file_row is None else {normalized: 0}
+
+        adjacency: dict[int, set[int]] = {}
+        for edge in conn.execute(
+            "SELECT src_id, dst_id FROM edges WHERE src_id IS NOT NULL AND dst_id IS NOT NULL"
+        ).fetchall():
+            adjacency.setdefault(edge["src_id"], set()).add(edge["dst_id"])
+            adjacency.setdefault(edge["dst_id"], set()).add(edge["src_id"])
+
+        node_rows = {
+            row["id"]: dict(row)
+            for row in conn.execute(
+                "SELECT id, name, qualname, file_path FROM nodes"
+            ).fetchall()
+        }
+
+        hop_of: dict[int, int] = {node_id: 0 for node_id in seed_ids}
+        queue: deque[int] = deque(sorted(seed_ids))
+        while queue:
+            node_id = queue.popleft()
+            hop = hop_of[node_id]
+            if hop >= max(0, int(depth)):
+                continue
+            for neighbor in sorted(adjacency.get(node_id, ())):
+                if neighbor not in hop_of:
+                    hop_of[neighbor] = hop + 1
+                    queue.append(neighbor)
+
+        result: dict[str, int] = {}
+
+        def note(key: str | None, hop: int) -> None:
+            """Registra el hop minimo para una clave de vecindario."""
+            if key and (key not in result or hop < result[key]):
+                result[key] = hop
+
+        if file_row is not None:
+            note(normalized, 0)
+        for node_id, hop in hop_of.items():
+            row = node_rows.get(node_id)
+            if not row:
+                continue
+            note(row["name"], hop)
+            note(row["qualname"], hop)
+            note(row["file_path"], hop)
+        return result
+    finally:
+        conn.close()
+
+
+def get_existing_anchors(
+    root: Path, scope: str = "local", db_path: Path | None = None
+) -> tuple[set[str], set[str]]:
+    """Devuelve los archivos y simbolos existentes para detectar referencias stale.
+
+    Args:
+        root (Path): Raiz del repositorio.
+        scope (str): Alcance de la base cuando `db_path` es None.
+        db_path (Path | None): Ruta explicita de la base.
+
+    Returns:
+        tuple[set[str], set[str]]: `(archivos_posix, nombres_de_simbolo)`.
+    """
+    conn, _ = _open_synced(Path(root), scope, db_path)
+    try:
+        files = {
+            row[0] for row in conn.execute("SELECT path FROM files").fetchall()
+        }
+        symbols = {
+            row[0] for row in conn.execute("SELECT DISTINCT name FROM nodes").fetchall()
+        }
+        return files, symbols
+    finally:
+        conn.close()
+
+
+def format_compact(rows: list[dict]) -> str:
+    """Formatea filas del grafo como una linea por item, minimo gasto de tokens.
+
+    Args:
+        rows (list[dict]): Filas devueltas por las consultas del grafo.
+
+    Returns:
+        str: Bloque de texto con una linea por fila; vacio si no hay filas.
+    """
+    lines: list[str] = []
+    for row in rows:
+        hop = row.get("hop")
+        kind = row.get("kind", "")
+        name = row.get("name", "")
+        qualname = row.get("qualname", "")
+        file_path = row.get("file_path", "")
+        line_start = row.get("line_start")
+        label = name or qualname
+        if qualname and qualname != name:
+            label = f"{name} ({qualname})" if name else qualname
+        parts: list[str] = []
+        if hop is not None:
+            parts.append(f"hop{hop}")
+        if kind:
+            parts.append(kind)
+        parts.append(label)
+        location = file_path
+        if line_start:
+            location = f"{location}:{line_start}" if location else f":{line_start}"
+        if location:
+            parts.append(f"[{location}]")
+        if row.get("edge_kind"):
+            parts.append(f"via {row['edge_kind']}")
+        lines.append(" ".join(part for part in parts if part))
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
+
+
+def build_argument_parser() -> argparse.ArgumentParser:
+    """Construye el parser CLI con los subcomandos del grafo."""
+    parser = argparse.ArgumentParser(
+        prog="code_graph.py",
+        description="Indice incremental y consultas del grafo de codigo.",
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    def add_common(sub: argparse.ArgumentParser) -> None:
+        """Agrega los argumentos compartidos a un subcomando."""
+        sub.add_argument("--root", type=Path, default=Path.cwd(), help="Raiz del repositorio.")
+        sub.add_argument("--scope", default="local", choices=("local", "global"), help="Alcance de la base.")
+        sub.add_argument("--json", action="store_true", help="Emite JSON compacto.")
+
+    index_parser = subparsers.add_parser("index", help="Sincroniza el indice.")
+    add_common(index_parser)
+
+    for command in ("callers", "callees", "impact"):
+        sub = subparsers.add_parser(command, help=f"Consulta {command}.")
+        add_common(sub)
+        sub.add_argument("target_pos", nargs="?", default=None, help="Simbolo o archivo objetivo.")
+        sub.add_argument("--target", default=None, help="Simbolo o archivo objetivo.")
+        sub.add_argument("--depth", type=int, default=2, help="Hop maximo (por defecto: 2).")
+
+    dead_parser = subparsers.add_parser("dead-code", help="Lista simbolos sin uso.")
+    add_common(dead_parser)
+
+    path_parser = subparsers.add_parser("path", help="Camino mas corto entre dos simbolos.")
+    add_common(path_parser)
+    path_parser.add_argument("src_pos", nargs="?", default=None, help="Simbolo origen.")
+    path_parser.add_argument("dst_pos", nargs="?", default=None, help="Simbolo destino.")
+    path_parser.add_argument("--src", default=None, help="Simbolo origen.")
+    path_parser.add_argument("--dst", default=None, help="Simbolo destino.")
+    path_parser.add_argument("--depth", type=int, default=5, help="Longitud maxima (por defecto: 5).")
+    path_parser.add_argument("--max-depth", type=int, default=None, help="Alias de --depth.")
+    return parser
+
+
+def _emit(rows: list[dict], as_json: bool) -> None:
+    """Imprime el resultado de una consulta en JSON o formato compacto."""
+    if as_json:
+        print(json.dumps(rows, ensure_ascii=False, separators=(",", ":")))
+    else:
+        text = format_compact(rows)
+        if text:
+            print(text)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Punto de entrada CLI de code_graph.py."""
+    args = build_argument_parser().parse_args(argv)
+    root = Path(args.root).resolve()
+    if not root.is_dir():
+        print(f"Error: --root no es un directorio: {root}", file=sys.stderr)
+        return 1
+
+    if args.command == "index":
+        stats = sync_graph(root, scope=args.scope)
+        if args.json:
+            print(json.dumps(stats, ensure_ascii=False, separators=(",", ":"), default=str))
+        else:
+            for key in ("indexed_files", "skipped_files", "updated_files", "deleted_files", "error_files", "nodes", "edges"):
+                print(f"{key}={stats[key]}")
+            print(f"db_path={stats['db_path']}")
+        return 0
+
+    if args.command == "dead-code":
+        _emit(query_dead_code(root, scope=args.scope), args.json)
+        return 0
+
+    if args.command == "path":
+        src = args.src or args.src_pos
+        dst = args.dst or args.dst_pos
+        if not src or not dst:
+            print("Error: path requiere --src y --dst.", file=sys.stderr)
+            return 1
+        max_depth = args.max_depth if args.max_depth is not None else args.depth
+        _emit(query_path(root, src, dst, max_depth=max_depth, scope=args.scope), args.json)
+        return 0
+
+    target = args.target or args.target_pos
+    if not target:
+        print(f"Error: {args.command} requiere --target.", file=sys.stderr)
+        return 1
+    query = {
+        "callers": query_callers,
+        "callees": query_callees,
+        "impact": query_impact,
+    }[args.command]
+    _emit(query(root, target, depth=args.depth, scope=args.scope), args.json)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,743 @@
+#!/usr/bin/env python3
+"""Pruebas unitarias y de simulacion de usuario para scripts/code_graph.py."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import sqlite3
+import sys
+import tempfile
+import time
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPTS_DIR = ROOT / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import code_graph  # noqa: E402
+
+
+def _write(path: Path, content: str) -> None:
+    """Crea un archivo de prueba creando sus directorios padre."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+
+
+def _bump_mtime(path: Path) -> None:
+    """Fuerza un `mtime_ns` posterior para que la sincronizacion detecte el cambio."""
+    stat_result = path.stat()
+    os.utime(path, ns=(stat_result.st_atime_ns, stat_result.st_mtime_ns + 1_000_000_000))
+
+
+def _make_python_repo(repo: Path) -> None:
+    """Crea un repo Python minimo: a.py llama a b.bar y hereda de b.Base."""
+    _write(
+        repo / "b.py",
+        "class Base:\n"
+        "    pass\n\n\n"
+        "def bar(value):\n"
+        "    return value + 1\n",
+    )
+    _write(
+        repo / "a.py",
+        "from b import bar, Base\n\n\n"
+        "class Worker(Base):\n"
+        "    def run(self):\n"
+        "        return bar(1)\n\n\n"
+        "def main():\n"
+        "    return Worker().run()\n",
+    )
+
+
+def _db_rows(db_path: Path, sql: str, params: tuple = ()) -> list[tuple]:
+    """Lee filas crudas de la base del grafo para aserciones de esquema/datos."""
+    conn = sqlite3.connect(str(db_path))
+    try:
+        return conn.execute(sql, params).fetchall()
+    finally:
+        conn.close()
+
+
+class TestPathsAndSchema(unittest.TestCase):
+    """Valida `resolve_repo_id`, scopes y el esquema SQLite."""
+
+    def test_resolve_repo_id_y_scopes(self) -> None:
+        """Cada scope resuelve su ruta y el repo_id es estable entre llamadas."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir) / "mi_repo"
+            repo.mkdir()
+            repo_id = code_graph.resolve_repo_id(repo)
+            self.assertTrue(repo_id.startswith("mi_repo-"))
+            self.assertEqual(len(repo_id.rsplit("-", 1)[1]), 8)
+            self.assertEqual(repo_id, code_graph.resolve_repo_id(repo))
+
+            self.assertEqual(
+                code_graph.resolve_graph_db_path(repo),
+                repo / ".project-suite" / "codegraph.db",
+            )
+            with mock.patch.object(Path, "home", return_value=Path(tmp_dir) / "home"):
+                self.assertEqual(
+                    code_graph.resolve_graph_db_path(repo, scope="global"),
+                    Path(tmp_dir) / "home" / ".project-suite" / "graphs" / f"{repo_id}.db",
+                )
+
+    def test_esquema_pragmas_e_indices(self) -> None:
+        """La base local usa WAL, claves foraneas, indices y FTS5 sobre nodos."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _make_python_repo(repo)
+            code_graph.sync_graph(repo)
+            db_path = repo / ".project-suite" / "codegraph.db"
+            self.assertTrue(db_path.is_file())
+
+            conn = sqlite3.connect(str(db_path))
+            try:
+                mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
+                tables = {
+                    row[0]
+                    for row in conn.execute(
+                        "SELECT name FROM sqlite_master WHERE type IN ('table', 'view')"
+                    )
+                }
+                indexes = {
+                    row[0]
+                    for row in conn.execute(
+                        "SELECT name FROM sqlite_master WHERE type = 'index'"
+                    )
+                }
+                fts_hits = conn.execute(
+                    "SELECT name FROM nodes_fts WHERE nodes_fts MATCH 'bar'"
+                ).fetchall()
+            finally:
+                conn.close()
+            self.assertEqual(mode.lower(), "wal")
+            self.assertTrue({"files", "nodes", "edges", "nodes_fts"} <= tables)
+            self.assertTrue(
+                {
+                    "idx_nodes_file_path",
+                    "idx_nodes_name",
+                    "idx_nodes_qualname",
+                    "idx_edges_src_id",
+                    "idx_edges_dst_name",
+                    "idx_edges_dst_id",
+                    "idx_edges_src_file",
+                }
+                <= indexes
+            )
+            self.assertTrue(fts_hits)
+
+
+class TestIncrementalSync(unittest.TestCase):
+    """Valida la sincronizacion incremental (skip/touch/edit/delete)."""
+
+    def test_segunda_corrida_salta_todo(self) -> None:
+        """Sin cambios, la segunda corrida omite todos los archivos."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _make_python_repo(repo)
+            first = code_graph.sync_graph(repo)
+            self.assertEqual(first["indexed_files"], 2)
+            self.assertEqual(first["skipped_files"], 0)
+
+            second = code_graph.sync_graph(repo)
+            self.assertEqual(second["indexed_files"], 0)
+            self.assertEqual(second["skipped_files"], 2)
+            self.assertEqual(second["deleted_files"], 0)
+
+    def test_editar_un_archivo_reindexa_solo_ese(self) -> None:
+        """Editar un archivo reindexa solo ese; el resto se omite."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _make_python_repo(repo)
+            code_graph.sync_graph(repo)
+            _write(
+                repo / "a.py",
+                "from b import bar\n\n\n"
+                "def extra():\n"
+                "    return bar(2)\n",
+            )
+            _bump_mtime(repo / "a.py")
+            stats = code_graph.sync_graph(repo)
+            self.assertEqual(stats["indexed_files"], 1)
+            self.assertEqual(stats["skipped_files"], 1)
+            names = {row[0] for row in _db_rows(_db_path(repo), "SELECT name FROM nodes")}
+            self.assertIn("extra", names)
+            self.assertNotIn("Worker", names)
+
+    def test_touch_sin_cambio_de_contenido_solo_actualiza_stat(self) -> None:
+        """Si el hash no cambio, solo se actualizan mtime/size (sin re-parsear)."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _make_python_repo(repo)
+            code_graph.sync_graph(repo)
+            target = repo / "a.py"
+            original = target.read_text(encoding="utf-8")
+            _write(target, original)
+            _bump_mtime(target)
+            stats = code_graph.sync_graph(repo)
+            self.assertEqual(stats["indexed_files"], 0)
+            self.assertEqual(stats["updated_files"], 1)
+
+    def test_borrar_archivo_elimina_en_cascada(self) -> None:
+        """Borrar un archivo elimina su fila, nodos y aristas en cascada."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _make_python_repo(repo)
+            code_graph.sync_graph(repo)
+            (repo / "b.py").unlink()
+            stats = code_graph.sync_graph(repo)
+            self.assertEqual(stats["deleted_files"], 1)
+            db_path = _db_path(repo)
+            self.assertEqual(
+                _db_rows(db_path, "SELECT COUNT(*) FROM nodes WHERE file_path = 'b.py'"),
+                [(0,)],
+            )
+            self.assertEqual(
+                _db_rows(db_path, "SELECT COUNT(*) FROM edges WHERE src_file = 'b.py'"),
+                [(0,)],
+            )
+            remaining = {row[0] for row in _db_rows(db_path, "SELECT name FROM nodes")}
+            self.assertNotIn("bar", remaining)
+
+    def test_syntax_error_no_aborta_la_indexacion(self) -> None:
+        """Un archivo con SyntaxError se tolera y el resto se indexa igual."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _write(repo / "roto.py", "def roto(:\n    pass\n")
+            _write(repo / "bien.py", "def bien():\n    return 1\n")
+            stats = code_graph.sync_graph(repo)
+            self.assertEqual(stats["error_files"], 1)
+            self.assertTrue(stats["errors"])
+            names = {row[0] for row in _db_rows(_db_path(repo), "SELECT name FROM nodes")}
+            self.assertIn("bien", names)
+
+    def test_ignora_directorios_pesados(self) -> None:
+        """Los directorios ignorados no entran al indice."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _write(repo / "ok.py", "def ok():\n    return 1\n")
+            _write(repo / "node_modules" / "x.js", "function oculto() {}\n")
+            _write(repo / ".git" / "y.py", "def oculto_py():\n    pass\n")
+            stats = code_graph.sync_graph(repo)
+            self.assertEqual(stats["indexed_files"], 1)
+
+
+def _db_path(repo: Path) -> Path:
+    """Ruta de la base local de un repo de prueba."""
+    return repo / ".project-suite" / "codegraph.db"
+
+
+class TestPythonExtraction(unittest.TestCase):
+    """Valida la extraccion Python con `ast` (nodos, aristas, resolucion dst_id)."""
+
+    def test_nodos_y_aristas_python(self) -> None:
+        """Clases/herencia/decoradores/imports/llamadas quedan en el grafo."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _write(
+                repo / "mod.py",
+                "import os\n"
+                "from util import helper\n\n\n"
+                "@decorate_me\n"
+                "class Service(Base):\n"
+                "    def run(self, x):\n"
+                "        return helper(x)\n\n\n"
+                "def top():\n"
+                "    return helper(1)\n",
+            )
+            _write(repo / "util.py", "def helper(v):\n    return v\n")
+            _write(repo / "base.py", "class Base:\n    pass\n")
+            code_graph.sync_graph(repo)
+            db_path = _db_path(repo)
+
+            kinds = {
+                (row[0], row[1])
+                for row in _db_rows(db_path, "SELECT kind, name FROM nodes")
+            }
+            self.assertIn(("class", "Service"), kinds)
+            self.assertIn(("method", "run"), kinds)
+            self.assertIn(("function", "top"), kinds)
+            self.assertIn(("function", "helper"), kinds)
+
+            edge_kinds = {
+                row[0] for row in _db_rows(db_path, "SELECT DISTINCT kind FROM edges")
+            }
+            self.assertTrue({"IMPORTS", "CALLS", "INHERITS", "DECORATES"} <= edge_kinds)
+
+            inherits = _db_rows(
+                db_path,
+                "SELECT dst_name FROM edges WHERE kind = 'INHERITS'",
+            )
+            self.assertEqual(inherits, [("Base",)])
+            decorates = _db_rows(
+                db_path,
+                "SELECT dst_name FROM edges WHERE kind = 'DECORATES'",
+            )
+            self.assertEqual(decorates, [("decorate_me",)])
+
+            # dst_id resuelto: la llamada a helper apunta al nodo helper.
+            resolved = _db_rows(
+                db_path,
+                "SELECT COUNT(*) FROM edges e JOIN nodes n ON n.id = e.dst_id"
+                " WHERE e.kind = 'CALLS' AND e.dst_name = 'helper' AND n.name = 'helper'",
+            )
+            self.assertEqual(resolved, [(2,)])
+
+            signature = _db_rows(
+                db_path,
+                "SELECT signature FROM nodes WHERE name = 'run'",
+            )[0][0]
+            self.assertIn("self, x", signature)
+            bounds = _db_rows(
+                db_path,
+                "SELECT line_start, line_end FROM nodes WHERE name = 'run'",
+            )[0]
+            self.assertLessEqual(bounds[0], bounds[1])
+
+
+class TestRegexExtraction(unittest.TestCase):
+    """Valida la extraccion JS/TS/Rust/R/SQL/Astro con limpieza de comentarios."""
+
+    def test_js_calls_imports_herencia_sin_falsos_positivos(self) -> None:
+        """JS extrae extends/import/calls; comentarios y strings no disparan falsos."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _write(
+                repo / "app.ts",
+                "import { util } from './util';\n"
+                "// const fantasma = util(99);\n"
+                "const texto = \"util(42)\";\n\n"
+                "export class App extends Base {\n"
+                "  start() {\n"
+                "    return util(texto);\n"
+                "  }\n"
+                "}\n\n"
+                "export function main() {\n"
+                "  const app = new App();\n"
+                "  return app.start();\n"
+                "}\n",
+            )
+            _write(repo / "util.ts", "export function util(v: string) { return v; }\n")
+            _write(repo / "base.ts", "export class Base {}\n")
+            code_graph.sync_graph(repo)
+            db_path = _db_path(repo)
+
+            kinds = {
+                (row[0], row[1])
+                for row in _db_rows(db_path, "SELECT kind, name FROM nodes")
+            }
+            self.assertIn(("class", "App"), kinds)
+            self.assertIn(("function", "util"), kinds)
+            self.assertIn(("method", "start"), kinds)
+            self.assertNotIn(("variable", "fantasma"), kinds)
+
+            edge_kinds = {
+                row[0] for row in _db_rows(db_path, "SELECT DISTINCT kind FROM edges")
+            }
+            self.assertTrue({"IMPORTS", "CALLS", "INHERITS"} <= edge_kinds)
+            self.assertEqual(
+                _db_rows(db_path, "SELECT dst_name FROM edges WHERE kind = 'INHERITS'"),
+                [("Base",)],
+            )
+            callers = code_graph.query_callers(repo, "util", depth=1)
+            self.assertEqual({row["name"] for row in callers}, {"start"})
+
+    def test_sql_tablas_y_referencias(self) -> None:
+        """SQL extrae tablas creadas y aristas REFERENCES/TABLE."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _write(
+                repo / "schema.sql",
+                "-- comentario con create table falsa (x int)\n"
+                "CREATE TABLE autores (id INTEGER PRIMARY KEY);\n"
+                "CREATE TABLE libros (\n"
+                "  id INTEGER PRIMARY KEY,\n"
+                "  autor_id INTEGER REFERENCES autores(id)\n"
+                ");\n"
+                "SELECT * FROM libros;\n",
+            )
+            code_graph.sync_graph(repo)
+            db_path = _db_path(repo)
+            kinds = {
+                (row[0], row[1])
+                for row in _db_rows(db_path, "SELECT kind, name FROM nodes")
+            }
+            self.assertIn(("table", "autores"), kinds)
+            self.assertIn(("table", "libros"), kinds)
+            self.assertEqual(
+                _db_rows(
+                    db_path,
+                    "SELECT dst_name FROM edges WHERE kind = 'REFERENCES'",
+                ),
+                [("autores",)],
+            )
+            table_edges = _db_rows(
+                db_path, "SELECT dst_name FROM edges WHERE kind = 'TABLE'"
+            )
+            self.assertIn(("libros",), table_edges)
+
+    def test_rust_y_r(self) -> None:
+        """Rust y R extraen simbolos, imports y llamadas basicas."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _write(
+                repo / "main.rs",
+                "use std::fmt;\n\n"
+                "pub fn principal() {\n"
+                "    helper();\n"
+                "}\n\n"
+                "fn helper() {}\n",
+            )
+            _write(
+                repo / "script.R",
+                "library(dplyr)\n"
+                "mi_funcion <- function(x) {\n"
+                "  otra(x)\n"
+                "}\n"
+                "otra <- function(x) x + 1\n",
+            )
+            code_graph.sync_graph(repo)
+            db_path = _db_path(repo)
+            names = {row[0] for row in _db_rows(db_path, "SELECT name FROM nodes")}
+            self.assertTrue({"principal", "helper", "mi_funcion", "otra"} <= names)
+            imports = {
+                row[0]
+                for row in _db_rows(
+                    db_path, "SELECT dst_name FROM edges WHERE kind = 'IMPORTS'"
+                )
+            }
+            self.assertTrue(any("std::fmt" in item for item in imports))
+            self.assertIn("dplyr", imports)
+
+
+class TestQueries(unittest.TestCase):
+    """Valida callers/callees/impact/dead-code/path/neighborhood/anchors."""
+
+    def test_callers_callees_y_transitividad(self) -> None:
+        """La recursion respeta la profundidad en ambas direcciones."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _make_python_repo(repo)
+            direct = code_graph.query_callers(repo, "bar", depth=1)
+            self.assertEqual({row["name"] for row in direct}, {"run"})
+            self.assertEqual(direct[0]["hop"], 1)
+
+            deep = code_graph.query_callers(repo, "bar", depth=2)
+            self.assertEqual({row["name"] for row in deep}, {"run", "main"})
+            hops = {row["name"]: row["hop"] for row in deep}
+            self.assertEqual(hops["main"], 2)
+
+            callees = code_graph.query_callees(repo, "main", depth=2)
+            # main instancia Worker (hop 1) y llama a run; de ahi bar y Base (hop 2).
+            self.assertEqual(
+                {row["name"] for row in callees}, {"run", "Worker", "bar", "Base"}
+            )
+            missing = code_graph.query_callers(repo, "inexistente")
+            self.assertEqual(missing, [])
+
+    def test_impact_por_simbolo_y_por_archivo(self) -> None:
+        """Impacto acepta simbolo o ruta de archivo e incluye filas de archivo."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _make_python_repo(repo)
+            by_symbol = code_graph.query_impact(repo, "bar", depth=2)
+            self.assertEqual(
+                {row["name"] for row in by_symbol},
+                {"bar", "run", "main", "a.py", "b.py"},
+            )
+            by_file = code_graph.query_impact(repo, "b.py", depth=1)
+            file_rows = [row for row in by_file if row["kind"] == "file"]
+            self.assertEqual({row["name"] for row in file_rows}, {"b.py", "a.py"})
+            self.assertIn("bar", {row["name"] for row in by_file})
+            self.assertIn("run", {row["name"] for row in by_file})
+
+    def test_dead_code_excluye_entradas(self) -> None:
+        """Dead-code excluye main, dunder, test_* y el arbol tests/."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _write(
+                repo / "mod.py",
+                "def usada():\n"
+                "    return 1\n\n\n"
+                "def muerta():\n"
+                "    return 2\n\n\n"
+                "def main():\n"
+                "    return usada()\n\n\n"
+                "def __extra__():\n"
+                "    return 3\n",
+            )
+            _write(repo / "tests" / "test_algo.py", "def test_caso():\n    pass\n")
+            dead = {row["name"] for row in code_graph.query_dead_code(repo)}
+            self.assertEqual(dead, {"muerta"})
+
+    def test_path_mas_corto_y_sin_camino(self) -> None:
+        """`query_path` devuelve el camino dirigido mas corto o vacio."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _make_python_repo(repo)
+            path = code_graph.query_path(repo, "main", "bar", max_depth=5)
+            self.assertEqual([row["name"] for row in path], ["main", "run", "bar"])
+            self.assertEqual([row["hop"] for row in path], [0, 1, 2])
+            self.assertEqual(code_graph.query_path(repo, "bar", "main"), [])
+
+    def test_neighborhood_y_anchors(self) -> None:
+        """Vecindario con hop 0 en el objetivo; anchors con archivos y nombres."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _make_python_repo(repo)
+            neighborhood = code_graph.get_neighborhood(repo, "bar", depth=1)
+            self.assertEqual(neighborhood.get("bar"), 0)
+            self.assertEqual(neighborhood.get("b.py"), 0)
+            self.assertEqual(neighborhood.get("run"), 1)
+            self.assertEqual(neighborhood.get("a.py"), 1)
+
+            files, symbols = code_graph.get_existing_anchors(repo)
+            self.assertEqual(files, {"a.py", "b.py"})
+            self.assertTrue({"bar", "run", "main", "Worker", "Base"} <= symbols)
+
+    def test_format_compact_una_linea_por_item(self) -> None:
+        """`format_compact` emite una linea por fila y vacio sin filas."""
+        rows = [
+            {"name": "run", "qualname": "Worker.run", "kind": "method",
+             "file_path": "a.py", "line_start": 5, "hop": 1},
+            {"name": "bar", "qualname": "bar", "kind": "function",
+             "file_path": "b.py", "line_start": 5, "hop": 2},
+        ]
+        text = code_graph.format_compact(rows)
+        lines = text.splitlines()
+        self.assertEqual(len(lines), 2)
+        self.assertIn("hop1", lines[0])
+        self.assertIn("a.py:5", lines[0])
+        self.assertEqual(code_graph.format_compact([]), "")
+
+
+class TestLiveRepoRegressions(unittest.TestCase):
+    """Regresiones de las pruebas en vivo sobre el propio repo (Fase 21)."""
+
+    def test_same_file_preference_en_dst_id_y_dead_code(self) -> None:
+        """Mismo simbolo en dos archivos: la arista resuelve al de su archivo."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _write(
+                repo / "a.py",
+                "def helper():\n"
+                "    return 1\n\n\n"
+                "def usuario():\n"
+                "    return helper()\n",
+            )
+            _write(repo / "b.py", "def helper():\n    return 2\n")
+            code_graph.sync_graph(repo)
+            db_path = _db_path(repo)
+
+            resolved = _db_rows(
+                db_path,
+                "SELECT n.file_path FROM edges e JOIN nodes n ON n.id = e.dst_id"
+                " WHERE e.kind = 'CALLS' AND e.dst_name = 'helper' AND e.src_file = 'a.py'",
+            )
+            self.assertEqual(resolved, [("a.py",)])
+
+            # El helper de b.py queda muerto; el de a.py no (referenciado ahi).
+            dead = {
+                (row["name"], row["file_path"])
+                for row in code_graph.query_dead_code(repo)
+            }
+            self.assertIn(("helper", "b.py"), dead)
+            self.assertNotIn(("helper", "a.py"), dead)
+
+            # Preferencia same-file tambien por qualname duplicado (C.run).
+            _write(
+                repo / "c1.py",
+                "class C:\n    def run(self):\n        return 1\n",
+            )
+            _write(
+                repo / "c2.py",
+                "class C:\n    def run(self):\n        return 2\n",
+            )
+            code_graph.sync_graph(repo)
+            conn = sqlite3.connect(str(db_path))
+            try:
+                conn.execute(
+                    "INSERT INTO edges(src_id, src_file, dst_name, dst_id, kind, line)"
+                    " VALUES (NULL, 'c1.py', 'C.run', NULL, 'CALLS', 1)"
+                )
+                conn.commit()
+            finally:
+                conn.close()
+            code_graph.sync_graph(repo)
+            target_files = _db_rows(
+                db_path,
+                "SELECT n.file_path FROM edges e JOIN nodes n ON n.id = e.dst_id"
+                " WHERE e.dst_name = 'C.run' AND e.src_file = 'c1.py'",
+            )
+            self.assertEqual(target_files, [("c1.py",)])
+
+    def test_references_python_no_marca_muertos(self) -> None:
+        """Nombres cargados que coinciden con simbolos del archivo emiten REFERENCES."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _write(
+                repo / "despacho.py",
+                "def extractor():\n"
+                "    return 'py'\n\n\n"
+                "def callback():\n"
+                "    return 1\n\n\n"
+                "EXTRACTORS = {'py': extractor}\n"
+                "CALLBACKS = [callback]\n\n\n"
+                "def register():\n"
+                "    return callback\n\n\n"
+                "def orphan():\n"
+                "    return 0\n",
+            )
+            code_graph.sync_graph(repo)
+            db_path = _db_path(repo)
+
+            reference_dsts = {
+                row[0]
+                for row in _db_rows(
+                    db_path,
+                    "SELECT dst_name FROM edges WHERE kind = 'REFERENCES'"
+                    " AND src_file = 'despacho.py'",
+                )
+            }
+            self.assertIn("extractor", reference_dsts)
+            self.assertIn("callback", reference_dsts)
+
+            # extractor/callback tienen entrantes (REFERENCES): no son dead_code.
+            dead_names = {row["name"] for row in code_graph.query_dead_code(repo)}
+            self.assertNotIn("extractor", dead_names)
+            self.assertNotIn("callback", dead_names)
+            self.assertIn("orphan", dead_names)
+
+            # Impacto: el modulo aparece como invocante del extractor.
+            impact = code_graph.query_impact(repo, "extractor", depth=1)
+            self.assertIn("<module>", {row["name"] for row in impact})
+
+    def test_nodo_module_y_llamadas_top_level(self) -> None:
+        """Cada archivo tiene nodo <module>; las llamadas top-level cuelgan de el."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _write(
+                repo / "entry.py",
+                "def check():\n"
+                "    return 1\n\n\n"
+                "check()\n",
+            )
+            _write(
+                repo / "hook.js",
+                "function checkSpecWriteGuard() { return true; }\n"
+                "checkSpecWriteGuard();\n",
+            )
+            code_graph.sync_graph(repo)
+            db_path = _db_path(repo)
+
+            modules = _db_rows(
+                db_path,
+                "SELECT file_path, line_start FROM nodes WHERE kind = 'module'"
+                " ORDER BY file_path",
+            )
+            self.assertEqual(
+                modules, [("entry.py", 1), ("hook.js", 1)]
+            )
+
+            py_callers = {
+                row["name"] for row in code_graph.query_callers(repo, "check", depth=1)
+            }
+            self.assertIn("<module>", py_callers)
+
+            js_callers = {
+                row["name"]
+                for row in code_graph.query_callers(
+                    repo, "checkSpecWriteGuard", depth=1
+                )
+            }
+            self.assertIn("<module>", js_callers)
+
+            # El modulo nunca es dead_code y `check` tampoco (lo llama el modulo).
+            dead_names = {row["name"] for row in code_graph.query_dead_code(repo)}
+            self.assertNotIn("<module>", dead_names)
+            self.assertNotIn("check", dead_names)
+            self.assertNotIn("checkSpecWriteGuard", dead_names)
+
+
+class TestScopesAndCli(unittest.TestCase):
+    """Valida scope global (sin tocar el HOME real) y el CLI `main`."""
+
+    def test_scope_global_usa_home_simulado(self) -> None:
+        """Con scope global la base vive en el HOME simulado, no en el repo."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir) / "repo_global"
+            repo.mkdir()
+            fake_home = Path(tmp_dir) / "home"
+            _make_python_repo(repo)
+            with mock.patch.object(Path, "home", return_value=fake_home):
+                stats = code_graph.sync_graph(repo, scope="global")
+                expected = (
+                    fake_home
+                    / ".project-suite"
+                    / "graphs"
+                    / f"{code_graph.resolve_repo_id(repo)}.db"
+                )
+                self.assertEqual(Path(stats["db_path"]), expected)
+                self.assertTrue(expected.is_file())
+                self.assertFalse((repo / ".project-suite" / "codegraph.db").exists())
+                callers = code_graph.query_callers(repo, "bar", depth=1, scope="global")
+            self.assertEqual({row["name"] for row in callers}, {"run"})
+
+    def test_cli_index_callers_path_y_dead_code(self) -> None:
+        """El CLI indexa y consulta por subcomandos, en texto y en JSON."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _make_python_repo(repo)
+
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(code_graph.main(["index", "--root", str(repo)]), 0)
+            self.assertIn("indexed_files=2", out.getvalue())
+
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rc = code_graph.main(
+                    ["callers", "--root", str(repo), "--target", "bar",
+                     "--depth", "1", "--json"]
+                )
+            self.assertEqual(rc, 0)
+            payload = json.loads(out.getvalue())
+            self.assertEqual([row["name"] for row in payload], ["run"])
+
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rc = code_graph.main(
+                    ["path", "--root", str(repo), "--src", "main", "--dst", "bar"]
+                )
+            self.assertEqual(rc, 0)
+            self.assertEqual(len(out.getvalue().splitlines()), 3)
+            self.assertIn("main", out.getvalue().splitlines()[0])
+
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rc = code_graph.main(["dead-code", "--root", str(repo), "--json"])
+            self.assertEqual(rc, 0)
+            self.assertIsInstance(json.loads(out.getvalue()), list)
+
+    def test_cli_errores(self) -> None:
+        """El CLI devuelve 1 sin root valido o sin target en subcomandos de consulta."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _make_python_repo(repo)
+            err = io.StringIO()
+            with redirect_stderr(err):
+                self.assertEqual(
+                    code_graph.main(["index", "--root", str(repo / "nope")]), 1
+                )
+            with redirect_stderr(err):
+                self.assertEqual(code_graph.main(["callers", "--root", str(repo)]), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
