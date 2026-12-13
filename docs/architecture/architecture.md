@@ -1,6 +1,8 @@
-# Arquitectura — project-suite (v1.14.2)
+# Arquitectura — project-suite (v1.14.3)
 
 > Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).
+>
+> **PATCH v1.14.3:** verificación de handshake `initialize` del servidor MCP contra Claude Code real (`--strict-mcp-config` efímero: conectado, `hasTools`, `serverVersion`); `tools/call` pendiente de re-login OAuth (sesión expirada, costo $0). Sin cambios de código.
 >
 > **PATCH v1.14.2:** el servidor MCP limpia el BOM UTF-8 por mensaje, el dry-run de migración es puro (no abre ni crea el grafo), las anclas de memoria solo nacen vivas (grafo o disco) y la migración deduplica por edición (`source_key` con update). Probado en charlas con prune real `stale=0` y handshake OpenCode real.
 >
@@ -16,7 +18,7 @@ flowchart TB
         U1["👤 Desarrollador\n(Claude Code / opencode / Antigravity / Codex)"]
     end
 
-    subgraph Sistema["🖥️ project-suite v1.14.2"]
+    subgraph Sistema["🖥️ project-suite v1.14.3"]
         PLUGIN["Skills + Comandos + Hooks + Compiladores HTML"]
     end
 

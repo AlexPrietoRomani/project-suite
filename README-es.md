@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.14.2-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.14.3-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837?style=flat-square" alt="paquete npm">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20opencode%20%7C%20Antigravity%20%7C%20Codex-111111?style=flat-square" alt="Works with Claude Code, opencode, Antigravity and Codex">
   <img src="https://img.shields.io/badge/skills-25-111111?style=flat-square" alt="25 skills">
@@ -73,6 +73,10 @@ Desde **1.12.0**, un único motor Node determinista (`hooks/project-suite-guardr
 - **`PreToolUse` — `protectSpecs`:** bloquea escrituras a las specs aprobadas (`description_proyecto.md`, `architecture.md`, `diseno_db.md`) cuando ya existe plan; override con `PROJECT_SUITE_ALLOW_SPEC_EDIT=1`.
 - **`PostToolUse` — `postEditLint`:** corre `ruff check --no-fix` sobre `.py` y `cargo clippy` sobre `.rs`, omitiéndose en silencio si la herramienta no está instalada.
 - **`Stop` — `stopGate`:** avisa o bloquea ante tablero o `architecture.html` desactualizados; se configura como `off` / `warn` / `block` en `.project-suite/config.json`, con protección anti-bucle (`stop_hook_active` / `continuationActive`).
+
+### 1.14.3 — verificación de handshake con Claude Code
+
+Un parche de verificación (sin cambios de código): el handshake `initialize` del servidor MCP se verificó contra una sesión real de Claude Code (conectado, `hasTools`, `serverVersion` reportado, `--strict-mcp-config` efímero, $0). `tools/call` queda pendiente de re-login OAuth (la sesión OAuth local estaba expirada).
 
 ### 1.14.2 — BOM por mensaje, dry-run puro, anclas vivas y dedup por edición
 
@@ -324,7 +328,7 @@ Estructura de `.codex-plugin/plugin.json`:
 ```json
 {
   "name": "project-suite",
-  "version": "1.14.2",
+  "version": "1.14.3",
   "description": "Spec-driven project scaffolder and governor",
   "skills": "./skills/",
   "commands": "./commands/",
