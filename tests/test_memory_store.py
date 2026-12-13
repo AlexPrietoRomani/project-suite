@@ -1,0 +1,203 @@
+"""Tests de `scripts/memory_store.py`: dedup, scopes, FTS5, grafo, poda y migración."""
+
+from __future__ import annotations
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+
+import memory_store  # noqa: E402
+
+
+class MemoryStoreTests(unittest.TestCase):
+    """Cubre el contrato SF21.2 sin tocar nunca la DB real del usuario."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.base = Path(self._tmp.name)
+        self.root = self.base / "repo"
+        (self.root / "scripts").mkdir(parents=True)
+        (self.root / "scripts" / "a.py").write_text("def foo():\n    pass\n", encoding="utf-8")
+        (self.root / "scripts" / "b.py").write_text("def bar():\n    pass\n", encoding="utf-8")
+        self.home = self.base / "home"
+        self.home.mkdir()
+        patcher = mock.patch.object(Path, "home", classmethod(lambda cls: self.home))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.local_db = self.root / ".project-suite" / "memory.db"
+        self.global_db = self.home / ".project-suite" / "memory.db"
+
+    def tearDown(self) -> None:
+        pass
+
+    def test_save_and_dedup(self) -> None:
+        first = memory_store.save_memory(self.root, title="Lección WAL", body="Usar WAL en Windows",
+                                         scope="local", db_path=self.local_db)
+        second = memory_store.save_memory(self.root, title="Lección WAL", body="Usar WAL en Windows",
+                                          scope="local", db_path=self.local_db)
+        self.assertFalse(first["deduplicated"])
+        self.assertTrue(second["deduplicated"])
+        self.assertEqual(first["id"], second["id"])
+        rows = memory_store.search_memories(self.root, "WAL", scope="local", db_path=self.local_db)
+        self.assertEqual(len(rows), 1)
+
+    def test_inv_vs_dom_in_both_scope(self) -> None:
+        memory_store.save_memory(self.root, title="Invariante", body="Lección transferible windows",
+                                 scope="both", scope_class="INV", db_path=self.local_db,
+                                 global_db_path=self.global_db)
+        memory_store.save_memory(self.root, title="Dominio", body="Esquema propio del proyecto",
+                                 scope="both", scope_class="DOM", db_path=self.local_db,
+                                 global_db_path=self.global_db)
+        local_rows = memory_store._read_rows(self.local_db)
+        global_rows = memory_store._read_rows(self.global_db)
+        self.assertEqual({r["title"] for r in local_rows}, {"Invariante", "Dominio"})
+        self.assertEqual([r["title"] for r in global_rows], ["Invariante"])
+
+    def test_search_fts_special_chars(self) -> None:
+        memory_store.save_memory(self.root, title="Ruta tablero",
+                                 body="Editar scripts/tablero.py ante error cp1252 al imprimir",
+                                 scope="local", db_path=self.local_db)
+        rows = memory_store.search_memories(self.root, "scripts/tablero.py cp1252:", scope="local", db_path=self.local_db)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["title"], "Ruta tablero")
+
+    def test_graph_ranking_boost(self) -> None:
+        memory_store.save_memory(self.root, title="Cerca", body="error zumbido modulo",
+                                 scope="local", db_path=self.local_db,
+                                 anchors=[{"file_path": "scripts/a.py"}])
+        memory_store.save_memory(self.root, title="Lejos", body="error zumbido modulo",
+                                 scope="local", db_path=self.local_db,
+                                 anchors=[{"file_path": "scripts/b.py"}])
+        original = memory_store.get_neighborhood
+        memory_store.get_neighborhood = lambda root, target, depth=2, scope="local", db_path=None: {
+            "scripts/a.py": 0, "scripts/b.py": 2}
+        try:
+            rows = memory_store.search_memories(self.root, "zumbido", target="scripts/a.py",
+                                                scope="local", db_path=self.local_db, read_only=True)
+        finally:
+            memory_store.get_neighborhood = original
+        self.assertEqual(rows[0]["title"], "Cerca")
+        self.assertEqual(rows[0]["hops"], 0)
+        self.assertGreater(rows[0]["score"], rows[1]["score"])
+        compact = memory_store.format_search_compact(rows)
+        self.assertIn(" | 0 | ", compact)
+
+    def test_small_db_positive_scores_and_hop0_beats_unconnected(self) -> None:
+        # DB diminuta: las 3 filas contienen el término -> bm25≈0/positivo en FTS5.
+        memory_store.save_memory(self.root, title="HopCero", body="fallo comun aqui",
+                                 scope="local", db_path=self.local_db,
+                                 anchors=[{"file_path": "scripts/a.py"}])
+        memory_store.save_memory(self.root, title="SinConexion", body="fallo comun aqui",
+                                 scope="local", db_path=self.local_db,
+                                 anchors=[{"file_path": "scripts/otro.py"}])
+        memory_store.save_memory(self.root, title="Libre", body="fallo comun aqui",
+                                 scope="local", db_path=self.local_db)
+        original = memory_store.get_neighborhood
+        memory_store.get_neighborhood = lambda root, target, depth=2, scope="local", db_path=None: {
+            "scripts/a.py": 0, "scripts/b.py": 1}
+        try:
+            rows = memory_store.search_memories(self.root, "fallo comun", target="scripts/a.py",
+                                                scope="local", db_path=self.local_db, read_only=True)
+        finally:
+            memory_store.get_neighborhood = original
+        self.assertEqual(len(rows), 3)
+        self.assertTrue(all(row["score"] > 0 for row in rows), rows)
+        by_title = {row["title"]: row for row in rows}
+        self.assertGreater(by_title["HopCero"]["score"], by_title["SinConexion"]["score"])
+        self.assertEqual(by_title["HopCero"]["hops"], 0)
+
+    def test_prune_marks_stale_when_file_disappears(self) -> None:
+        memory_store.save_memory(self.root, title="Anclada", body="lección anclada",
+                                 scope="local", db_path=self.local_db,
+                                 anchors=[{"file_path": "scripts/a.py"}])
+        memory_store.save_memory(self.root, title="Sin ancla", body="lección libre",
+                                 scope="local", db_path=self.local_db)
+        original = memory_store.get_existing_anchors
+        memory_store.get_existing_anchors = lambda root, scope="local", db_path=None: ({"scripts/b.py"}, set())
+        try:
+            preview = memory_store.prune_memories(self.root, scope="local", db_path=self.local_db, dry_run=True)
+            self.assertEqual(preview["marked_stale"], 1)
+            active = memory_store.search_memories(self.root, "anclada", scope="local", db_path=self.local_db)
+            self.assertEqual(len(active), 1)  # dry-run no marcó nada
+            result = memory_store.prune_memories(self.root, scope="local", db_path=self.local_db)
+            self.assertEqual(result["marked_stale"], 1)
+        finally:
+            memory_store.get_existing_anchors = original
+        self.assertEqual(memory_store.search_memories(self.root, "anclada", scope="local", db_path=self.local_db), [])
+        self.assertEqual(len(memory_store.search_memories(self.root, "anclada", scope="local",
+                                                          db_path=self.local_db, include_stale=True)), 1)
+
+    def _write_log(self) -> Path:
+        log_path = self.root / "docs" / "logs" / "log.md"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        log_path.write_text(
+            "# Bitácora\n\n"
+            "## 2026-01-02 — Error cp1252 en tablero — scripts\n\n"
+            "### 1. Síntoma\nFalla al imprimir en scripts/tablero.py\n\n"
+            "### 6. Lecciones aprendidas\n"
+            "- **Cue:** UnicodeEncodeError cp1252\n"
+            "- **Tipo:** DOM\n"
+            "- **Lección accionable:** Forzar utf-8 en stdout de scripts/tablero.py\n",
+            encoding="utf-8",
+        )
+        return log_path
+
+    def test_migrate_dry_run_idempotent_and_gitignore(self) -> None:
+        log_path = self._write_log()
+        (self.root / ".project-suite").mkdir(exist_ok=True)
+        (self.root / ".project-suite" / "config.json").write_text('{"otra": 1}\n', encoding="utf-8")
+
+        dry = memory_store.migrate_log_md(self.root, log_path=log_path, scope="local",
+                                          dry_run=True, db_path=self.local_db, gitignore=True)
+        self.assertEqual(dry["imported"], 1)
+        self.assertFalse(self.local_db.exists())
+        self.assertFalse((self.root / ".gitignore").exists())
+
+        first = memory_store.migrate_log_md(self.root, log_path=log_path, scope="local",
+                                            db_path=self.local_db, gitignore=True)
+        self.assertEqual((first["imported"], first["skipped_duplicates"]), (1, 0))
+        second = memory_store.migrate_log_md(self.root, log_path=log_path, scope="local", db_path=self.local_db)
+        self.assertEqual((second["imported"], second["skipped_duplicates"]), (0, 1))
+
+        self.assertIn("docs/logs/log.md", (self.root / ".gitignore").read_text(encoding="utf-8"))
+        config_text = (self.root / ".project-suite" / "config.json").read_text(encoding="utf-8")
+        self.assertIn('"otra": 1', config_text)
+        self.assertIn('"scope": "local"', config_text)
+        self.assertTrue(log_path.exists())  # Sin --archive no se borra.
+
+        rows = memory_store.search_memories(self.root, "cp1252", scope="local", db_path=self.local_db)
+        self.assertEqual(len(rows), 1)
+        self.assertTrue(any(a["file_path"] == "scripts/tablero.py" for a in rows[0]["anchors"]))
+
+    def test_migrate_archive_moves_log(self) -> None:
+        log_path = self._write_log()
+        result = memory_store.migrate_log_md(self.root, log_path=log_path, scope="local",
+                                             db_path=self.local_db, archive=True)
+        self.assertEqual(result["imported"], 1)
+        self.assertFalse(log_path.exists())
+        self.assertTrue((self.root / ".project-suite" / "archive" / "log.md").exists())
+
+    def test_export_and_detail_and_cli(self) -> None:
+        saved = memory_store.save_memory(self.root, title="Exportable", body="cuerpo exportable único",
+                                         cue="señal-x", scope="local", db_path=self.local_db)
+        md = memory_store.export_memories_md(self.root, scope="local", db_path=self.local_db)
+        self.assertIn("Exportable", md)
+        self.assertIn("cuerpo exportable único", md)
+        details = memory_store.get_memory_details([saved["id"]], root=self.root, scope="local", db_path=self.local_db)
+        self.assertEqual(details[0]["title"], "Exportable")
+
+        rc = memory_store.main(["--root", str(self.root), "search", "exportable",
+                                "--scope", "local", "--db-path", str(self.local_db)])
+        self.assertEqual(rc, 0)
+        rc = memory_store.main(["--root", str(self.root), "export-md",
+                                "--scope", "local", "--db-path", str(self.local_db)])
+        self.assertEqual(rc, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

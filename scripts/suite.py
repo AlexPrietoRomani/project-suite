@@ -35,6 +35,8 @@ SUBCOMMAND_SCRIPTS: dict[str, str] = {
     "mcp-audit": "mcp_audit.py",
     "map": "repo_map.py",
     "triage": "triage_repo.py",
+    "graph": "code_graph.py",
+    "memory": "memory_store.py",
 }
 
 
@@ -378,6 +380,8 @@ def build_parser() -> argparse.ArgumentParser:
   mcp-audit    Auditoría de servidores MCP y overhead por turno (mcp_audit.py)
   map          Mapa compacto de estructura, imports y símbolos (repo_map.py)
   triage       Plan de acción revisable de issues/PRs abiertos (triage_repo.py)
+  graph        Grafo de código incremental SQLite (code_graph.py)
+  memory       Memoria episódica SQLite+FTS5 con poda por grafo (memory_store.py)
   html         Compilación y verificación de visores HTML (render_arch/render_db)
   status       Resumen ejecutivo determinista de salud del repositorio
 """,
