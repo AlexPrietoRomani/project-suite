@@ -54,7 +54,7 @@ code_graph = _load_module("code_graph")
 
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_NAME = "project-suite-ctx"
-SERVER_VERSION = "1.14.1"
+SERVER_VERSION = "1.14.2"
 
 MEMORY_SCOPES = ("local", "global", "both")
 GRAPH_SCOPES = ("local", "global")
