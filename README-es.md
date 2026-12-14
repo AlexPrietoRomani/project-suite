@@ -5,11 +5,12 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.14.5-111111?style=flat-square" alt="Version">
-  <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837?style=flat-square" alt="paquete npm">
+  <img src="https://img.shields.io/badge/version-1.15.0-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837×style=flat-square" alt="paquete npm">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20opencode%20%7C%20Antigravity%20%7C%20Codex-111111?style=flat-square" alt="Works with Claude Code, opencode, Antigravity and Codex">
   <img src="https://img.shields.io/badge/skills-25-111111?style=flat-square" alt="25 skills">
   <img src="https://img.shields.io/badge/commands-8-111111?style=flat-square" alt="8 comandos">
+  <img src="https://img.shields.io/badge/scripts-25%20stdlib-111111?style=flat-square" alt="25 scripts Python stdlib">
   <img src="https://img.shields.io/badge/license-MIT-111111?style=flat-square" alt="MIT license">
 </p>
 
@@ -68,43 +69,36 @@ Los documentos viven en `docs/` dentro de tu repo (auditables), en el idioma que
 
 ### Hooks híbridos (tri-harness)
 
-Desde **1.12.0**, un único motor Node determinista (`hooks/project-suite-guardrails.js`) alimenta tres guardas compartidas por Claude Code (`hooks/hooks.json`), Antigravity (`hooks.json` en la raíz) y OpenCode v1/v2 (`.opencode/plugins/project-suite.mjs`):
+Desde **1.12.0**, un único motor Node determinista (`hooks/project-suite-guardrails.js`) alimenta los cuatro hooks compartidos por Claude Code (`hooks/hooks.json`), Antigravity (`hooks.json` en la raíz) y OpenCode v1/v2 (`.opencode/plugins/project-suite.mjs`):
 
+- **`SessionStart`:** inyecta el recordatorio ambiental de modo al iniciar la sesión (motor compartido, adaptado por harness).
 - **`PreToolUse` — `protectSpecs`:** bloquea escrituras a las specs aprobadas (`description_proyecto.md`, `architecture.md`, `diseno_db.md`) cuando ya existe plan; override con `PROJECT_SUITE_ALLOW_SPEC_EDIT=1`.
 - **`PostToolUse` — `postEditLint`:** corre `ruff check --no-fix` sobre `.py` y `cargo clippy` sobre `.rs`, omitiéndose en silencio si la herramienta no está instalada.
 - **`Stop` — `stopGate`:** avisa o bloquea ante tablero o `architecture.html` desactualizados; se configura como `off` / `warn` / `block` en `.project-suite/config.json`, con protección anti-bucle (`stop_hook_active` / `continuationActive`).
 
-### 1.14.5 — `ctx_graph` con depth=1 por defecto y verificación real 4-harness
+### 1.15.0 — motor unificado nativo (`code_graph.py` + `memory_store.py`), verificado en 4 harnesses
 
-Un parche: `ctx_graph` `callers`/`callees` ahora usa `depth=1` por defecto (solo vecinos directos, sin recorridos desbordados), y la superficie MCP se verifica con clientes reales en los cuatro harnesses (Claude Code `haiku` OAuth, Codex `luna`, Antigravity `hydrogen`, OpenCode `muse-ember-1.1-free`). Preparado en la rama PR, aún sin publicar.
+project-suite trae su propio motor en Python stdlib — sin dependencias externas de `codegraphcontext`/`engram`:
 
-### 1.14.4 — verificación con clientes reales Codex y Claude Code (vía Ollama)
+- **`scripts/code_graph.py` + `scripts/memory_store.py`:** grafo de código y memoria graph-aware con SQLite (WAL) + FTS5, CLI-first vía `python scripts/suite.py graph ...` y `python scripts/suite.py memory ...`. `python scripts/suite.py memory migrate` importa un `docs/logs/log.md` existente al almacén.
+- **MCP opcional `project-suite-ctx`** (`scripts/project_suite_mcp.py`): 4 tools de *progressive disclosure*, `depth=1` por defecto en `callers`/`callees`, y `"x-project-suite": {"startup": "off"}` para que arranque solo bajo demanda. La vía CLI cuesta 0 tokens fijos por turno.
+- **Verificado con clientes reales en los 4 harnesses:** Claude Code OAuth (Haiku + Opus), Codex (Luna `3/3`), Antigravity (Hydrogen + Neon, con tap MCP server-side que prueba el `tools/call`), y OpenCode v2 (Muse Ember 1.1 Free).
 
-Un parche de verificación (sin cambios de código de producto): invocación `mcp_tool_call` a `ctx_search` completada contra un cliente Codex real con el resultado del servidor (`error: null`). Con un cliente Claude Code real vía LiteLLM + Ollama local (`qwen2.5-coder:7b`, `MAX_THINKING_TOKENS=0`), un `tool_use` a `ctx_search` devolvió el `tool_result` del servidor — cierra el pendiente anotado en 1.14.3 («`tools/call` pendiente de re-login OAuth») sin usar OAuth.
+Medido en `bench-motor` (misma máquina, fixture determinista; cifras literales de su informe):
 
-### 1.14.3 — verificación de handshake con Claude Code
+| Métrica | project-suite | Rival | Ratio |
+|---|---|---|---|
+| Tokens-in, Codex — tarea de grafo (TG) | 37.864 | 119.170 (CodeGraphContext) | 3,1× menos |
+| Tokens-in, Codex — tarea de memoria (TM) | 43.153 | 78.941 (Engram) | 1,8× menos |
+| RAM residente MCP en reposo | 22,6 MB | 263,9 MB (CodeGraphContext) | 11,7× menos |
+| Indexación cold, corpus real (`project-suite`) | 0,42 s | 7,61 s (CodeGraphContext) | 18× más rápido |
+| Query de memoria in-process | 1,6–1,8 ms | 3,567 ms (Engram MCP) | ~2× más rápido |
 
-Un parche de verificación (sin cambios de código): el handshake `initialize` del servidor MCP se verificó contra una sesión real de Claude Code (conectado, `hasTools`, `serverVersion` reportado, `--strict-mcp-config` efímero, $0). `tools/call` queda pendiente de re-login OAuth (la sesión OAuth local estaba expirada).
+**Catálogo en 1.15.0:** 25 skills (incluyendo `frontend-design`, abajo), 8 comandos, 4 hooks tri-harness (`SessionStart`, `PreToolUse`, `PostToolUse`, `Stop`) y 25 scripts Python stdlib bajo `scripts/`.
 
-### 1.14.2 — BOM por mensaje, dry-run puro, anclas vivas y dedup por edición
+### 1.15.0 ? inspector CDP y gate visual diferencial
 
-Un parche: el servidor MCP limpia el BOM UTF-8 por mensaje (no solo al inicio del stream), el dry-run de migración es puro (no abre ni crea el grafo), las anclas de memoria solo nacen vivas (en el grafo o en disco) y la re-migración deduplica por edición (`source_key` actualiza la fila existente). Verificado en un repo real (`charlas`) con prune real (`stale=0`) y handshake OpenCode real.
-
-### 1.14.1 — framing MCP ante BOM, anclas combinadas y cabeceras de migración de dos partes
-
-Un parche: el servidor MCP ligero ahora descarta un BOM UTF-8 inicial una sola vez al arrancar el stream (tanto en NDJSON como en Content-Length), el anclaje de `ctx_graph` también casa la forma combinada `ruta::símbolo`, y `memory migrate` acepta cabeceras de log de dos partes (`## YYYY-MM-DD — título`) además de las de tres. Verificado con una migración real en un repo externo (scope local, idempotente al re-correr).
-
-### 1.14.0 — motor unificado nativo (CodeGraph + memoria graph-aware) y MCP ligero
-
-Desde **1.14.0**, la memoria estructural y episódica la resuelve nuestro propio motor nativo — sin dependencias externas de `codegraphcontext`/`engram`: `scripts/code_graph.py` construye el grafo de código, `scripts/memory_store.py` es el almacén de memoria graph-aware (con `memory migrate` para repos que ya llevan `docs/logs/log.md`), ambos invocados CLI primero vía `python scripts/suite.py graph ...` y `python scripts/suite.py memory ...` (0 MB de RAM residentes, 0 tokens fijos por turno). La superficie MCP opcional es nuestro propio `project_suite_mcp.py` ligero (server `project-suite-ctx`, 4 tools de *progressive disclosure*, `"x-project-suite": {"startup": "off"}`); `playwright` sigue opt-in para web/UI. El scope (`local`/`global`/`both` para memoria, `local`/`global` para el grafo) se configura en `/init` (`--memory-scope`/`--graph-scope`) y persiste en `.project-suite/config.json`.
-
-### 1.13.1 — skill `frontend-design` (25ª) con vocabulario Impeccable
-
-Desde **1.13.1** el catálogo crece a 25 skills con `frontend-design`: diseño frontend distintivo y de producción con el vocabulario compacto de `pbakaus/impeccable` (Apache-2.0) — `critique`, `polish`, `distill` — y referencias progresivas para crítica/pulido de UI, tipografía/color/layout y reportes HTML, enlazado desde `frontend-standards`.
-
-### 1.13.0 — unhobbling + soporte explícito Antigravity/Orca
-
-Desde **1.13.0** el texto always-on se poda (*unhobbling*): con los hooks deterministas de arriba reforzando los gates por código, se recortan los *boosters* verbales, se permite el despacho directo `N1 → N3` en tareas simples de 1-2 archivos y la Auditoría en Frío se acota al cierre de Sub fase/Fase en vez de cada micro-tarea. El despacho Antigravity queda explícito (`agy -p --model ...`, `EnableSubagentTools` para `invoke_subagent`, N3 `flash`), y los workers de Orca se lanzan con `--model` explícito, distinguiendo el worker N2 Especialista persistente del worker N3 Ejecutor efímero. Un ejecutor N3 externo opt-in (`executorExterno` en `.project-suite/config.json`, default `null`) cubre solo trabajo sin datos sensibles.
+`node scripts/browser_check.mjs` (también `python scripts/suite.py browser`) ofrece inspección CDP, flujos y capturas bajo demanda, sin dependencias. Es 4,7× más barato y usa 37× menos tokens que `@playwright/mcp`; `npx agent-browser diff screenshot` es opcional para diff por píxeles. `verificar_dod.py` solicita `--visual-evidence <archivo>` solo si el diff modifica archivos UI. `npx playwright test` queda para suites E2E propias del proyecto.
 
 ## Visores HTML Interactivos Offline (drawDB + Archify)
 
@@ -178,11 +172,14 @@ entregable global de la Fase.
 
 ## Motor CLI Determinista y Gobernanza
 
-`project-suite` no delega las invariantes mecánicas exclusivamente en el criterio del LLM. Incluye una suite de herramientas CLI deterministas y sin dependencias externas (100% Python stdlib) bajo `scripts/` para gobernar el repositorio, validar gates de calidad y operar desde la terminal o CI/CD:
+`project-suite` no delega las invariantes mecánicas exclusivamente en el criterio del LLM. Incluye 25 herramientas CLI deterministas y sin dependencias externas (100% Python stdlib) bajo `scripts/` para gobernar el repositorio, validar gates de calidad y operar desde la terminal o CI/CD — incluyendo el motor nativo de grafo/memoria:
 
 | Script | Responsabilidad | Comandos / Flags Clave |
 |---|---|---|
-| `scripts/suite.py` | CLI unificado de gobernanza del proyecto. Punto de entrada único para mantenimiento y verificación. | `status`, `verify`, `sync`, `audit`, `hooks`, `dod`, `mcp-audit` |
+| `scripts/suite.py` | CLI unificado de gobernanza del proyecto. Punto de entrada único para mantenimiento y verificación. | `status`, `verify`, `sync`, `audit`, `hooks`, `dod`, `mcp-audit`, `graph`, `memory` |
+| `scripts/code_graph.py` | Grafo de código nativo (SQLite WAL, solo stdlib). | `index`, `callers`, `callees`, `impact`, `path`, `dead-code` |
+| `scripts/memory_store.py` | Almacén de memoria graph-aware (SQLite + FTS5, solo stdlib); migra `docs/logs/log.md`. | `search`, `detail`, `migrate`, `prune` |
+| `scripts/project_suite_mcp.py` | Server MCP ligero opcional `project-suite-ctx` (4 tools, `startup: "off"`). | server stdio, `--root .` |
 | `scripts/scaffold_project.py` | Scaffolder determinista de proyectos spec-driven. Genera plantillas, reglas y configuración. | `--visibility`, `--agent`, `--orchestration`, `--stack`, `--rules` |
 | `scripts/nueva_fase.py` | Generador determinista de nuevas Fases. Crea `fases/FNN-slug.md`, actualiza `plan_maestro.md` y regenera el índice sin drift. | `--title`, `--objetivo`, `--subfases` |
 | `scripts/verificar_dod.py` | Gate determinista de Definition of Done. Evalúa tests, cobertura, drift de DB y emite recibos JSONL auditables. | `--fase`, `--subfase`, `--tarea`, `--json` (emite en `docs/logs/recibos/`) |
@@ -192,7 +189,7 @@ entregable global de la Fase.
 
 ## Orquestación Jerárquica en 3 Niveles
 
-Project-suite coordina la ejecución mediante una jerarquía estricta de 3 niveles (`Orquestador -> Especialista -> Ejecutor`), gobernada por `.project-suite/orchestration.json`:
+Project-suite coordina la ejecución mediante una jerarquía de 3 niveles (`Orquestador -> Especialista -> Ejecutor`), gobernada por `.project-suite/orchestration.json`. Desde 1.13.0 el flujo es deliberadamente *unhobbled*: los hooks deterministas refuerzan los gates por código, así que el texto always-on fija criterios, no rituales — se permite el despacho directo `N1 -> N3` (o un worker único) en tareas simples de 1–2 archivos, la Auditoría en Frío se acota al cierre de Sub fase/Fase, un ejecutor N3 externo es opt-in (`executorExterno`, default `null`, solo trabajo no sensible), el despacho Antigravity es nativo (`EnableSubagentTools`, `agy -p --model ...`), los workers de Orca se lanzan con `--model` explícito, y la superficie always-on se mantiene dentro de presupuesto (`always_on_chars = 14295 / 16000`):
 
 ```mermaid
 flowchart TD
@@ -211,7 +208,7 @@ flowchart TD
 
 - **Nivel 1 — Orquestador:** Sesión principal del usuario. Mantiene la visión estratégica del proyecto, digiere las Fases/Sub fases antes de delegar y valida los entregables. No escribe código de aplicación directamente. Despacha Ejecutores de Nivel 3 para reportes rápidos, validaciones de DoD o Auditorías en Frío sin ensuciar su contexto.
 - **Nivel 2 — Especialistas (`front`, `back`, `db`, `qa`, `docs`, `plugin`):** Sesiones persistentes por dominio que reciben Sub fases digeridas con contratos y Criterios de Aceptación (AC) acotados. Siempre reutiliza el mismo chat/sesión; solo instancia `{especialista}-2` al paralelizar tareas simultáneas del mismo dominio.
-- **Nivel 3 — Ejecutores:** Subagentes rápidos, ligeros y efímeros con contexto mínimo para una sola tarea o acción atómica. Lanzados por Especialistas (para tareas pequeñas) o por el Orquestador (para reportes, DoD y Auditorías en Frío).
+- **Nivel 3 — Ejecutores:** Subagentes rápidos, ligeros y efímeros con contexto mínimo para una sola tarea o acción atómica. Lanzados por Especialistas (para tareas pequeñas) o por el Orquestador (para reportes, DoD, Auditorías en Frío y —desde 1.13.0— despacho directo `N1 -> N3` en tareas simples de 1–2 archivos).
 
 ### Tabla de modelos por arnés
 
@@ -257,7 +254,7 @@ Los hallazgos se clasifican mediante la matriz de triage del Orquestador en `fix
 
 **El loop de calidad:** `testear` (crea y corre tests unitarios + simulación de usuario), `verificar-dod` (gate de Definition-of-Done con recibos auditables en `docs/logs/recibos/`), `auditar-coherencia` (drift docs↔código), `construir` (ejecuta el plan por subagentes, uno por Tarea).
 
-**Estándares de arquitectura y lenguaje:** `frontend-standards`, `frontend-design`, `backend-standards`, `python`, `r`, `rust`, `astro`, `sql`, `ts`, `webapp`.
+**Estándares de arquitectura y lenguaje:** `frontend-standards`, `frontend-design` (diseño distintivo de producción con el vocabulario compacto de `pbakaus/impeccable`, Apache-2.0 — `critique`, `polish`, `distill` — referencias progresivas para crítica/pulido de UI, tipografía/color/layout y reportes HTML offline), `backend-standards`, `python`, `r`, `rust`, `astro`, `sql`, `ts`, `webapp`.
 
 **Empaquetadas:** `orquestador` (modo de sesión Orquestador vs. Directo/Simple), `generar-diagramas` (Mermaid), `semantic-commit`, `pull-request`, `triage-repo`, `caveman`, `visualizar-datos`.
 
@@ -336,7 +333,7 @@ Estructura de `.codex-plugin/plugin.json`:
 ```json
 {
   "name": "project-suite",
-  "version": "1.14.5",
+  "version": "1.15.0",
   "description": "Spec-driven project scaffolder and governor",
   "skills": "./skills/",
   "commands": "./commands/",
@@ -358,21 +355,19 @@ Carga las reglas como contexto siempre activo cada sesión y registra los comand
 
 ## Servidores MCP
 
-**El plugin no empaqueta ningún server MCP.** Cada server MCP es un proceso que arranca al iniciar la sesión, se use o no: ni Claude Code, ni opencode, ni Antigravity tienen arranque perezoso para servers locales (stdio). Por eso `init` los escribe solo en el repo que los va a usar.
+**El plugin no empaqueta ningún server MCP por defecto** (`.mcp.json` viene vacío). Cada server MCP es un proceso que arranca al iniciar la sesión, se use o no: ni Claude Code, ni opencode, ni Antigravity tienen arranque perezoso para servers locales (stdio). Por eso `init` los escribe solo en el repo que los va a usar — y por eso el motor nativo es CLI-first, con MCP como superficie opt-in:
 
 | Server | Alcance | Por qué |
 |---|---|---|
-| `playwright` | Por proyecto (apps web/UI) | `init` lo agrega para los tests de simulación de usuario. |
-| `codegraphcontext` | Por proyecto, opt-in | `init` pregunta. Indexa el código en un grafo (`uvx --with kuzu codegraphcontext==0.6.13 mcp start`). Huella medida: **~250 MB RSS por sesión** (uvx + worker + kuzu), CPU ~0.4% en reposo. En Windows usa **KuzuDB**; FalkorDB Lite es solo-Unix. |
+| `project-suite-ctx` | Por proyecto, opt-in | Nuestro MCP ligero sobre `code_graph.py`/`memory_store.py` (`scripts/project_suite_mcp.py`, 4 tools de *progressive disclosure*, `depth=1` en `callers`/`callees`), declarado con `"x-project-suite": {"startup": "off"}` para que no arranque —ni infle el prompt— hasta que se le pide. Reemplaza el antiguo esquema externo de `codegraphcontext`/`engram` (comparación medida en la sección 1.15.0 de arriba). |
+| Inspecci?n de navegador | Bajo demanda | `browser_check.mjs` ofrece inspecci?n CDP; no se ofrece Playwright MCP. |
 | `context7` | *No se empaqueta* | Usa el server global que ya tengas; un segundo causa desconexiones. |
 
-`init` verifica el runner de cada server (`npx`, `uvx`) antes de escribirlo y pinea versiones para reproducibilidad.
-
-> Hasta la 1.3.x el plugin traía `codegraphcontext` global. Si lo quieres en un repo, corre `init` o copia el bloque del paso 7 de [`commands/init.md`](commands/init.md) a su `.mcp.json`.
+`init` verifica el runner de cada server (`python` para `project-suite-ctx`) antes de escribirlo y pinea versiones para reproducibilidad; si falta un runner, omite ese server sin abortar el scaffold.
 
 ### ¿Y las skills?
 
-Las skills **no** consumen RAM ni contexto completo: en los tres harnesses solo el nombre y la descripción entran al arranque, y el `SKILL.md` se lee al invocarla. Lo único que pesa siempre es ese listado.
+Las skills **no** consumen RAM ni contexto completo: en todos los harnesses solo el nombre y la descripción entran al arranque, y el `SKILL.md` se lee al invocarla. Lo único que pesa siempre es ese listado.
 
 ### Apagar un MCP que no usas
 

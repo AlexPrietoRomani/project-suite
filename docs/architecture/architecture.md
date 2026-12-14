@@ -1,8 +1,8 @@
-# Arquitectura — project-suite (v1.14.5)
+# Arquitectura — project-suite (v1.15.0)
 
 > Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).
 >
-> **PATCH v1.14.5:** `ctx_graph` con `depth=1` por defecto en `callers`/`callees` (vecinos directos, sin recorridos desbordados) y verificación real 4-harness (Claude Code `haiku` OAuth, Codex `luna`, Antigravity `hydrogen`, OpenCode `muse-ember-1.1-free`); cierre retroactivo de F17 (v1.11.0, `9c2e99f`) y de SF24.1 (verificación Claude OAuth registrada en Fase 26). Bump en rama PR, aún sin publicar.
+> **PATCH v1.15.0:** `ctx_graph` con `depth=1` por defecto en `callers`/`callees` (vecinos directos, sin recorridos desbordados) y verificación real 4-harness (Claude Code `haiku` OAuth, Codex `luna`, Antigravity `hydrogen`, OpenCode `muse-ember-1.1-free`); cierre retroactivo de F17 (v1.11.0, `9c2e99f`) y de SF24.1 (verificación Claude OAuth registrada en Fase 26). Bump en rama PR, aún sin publicar.
 >
 > **PATCH v1.14.4:** verificación con cliente real Codex (`mcp_tool_call` a `ctx_search` completada con resultado del servidor, `error:null`) y con cliente real Claude Code vía LiteLLM+Ollama local (`qwen2.5-coder:7b`, `MAX_THINKING_TOKENS=0`: `tool_use` a `ctx_search` y `tool_result` del servidor); cierra el pendiente de 1.14.3 («`tools/call` pendiente de re-login OAuth») sin usar OAuth. Sin cambios de código de producto en esta tanda (solo bump/docs de verificación).
 >
@@ -22,7 +22,7 @@ flowchart TB
         U1["👤 Desarrollador\n(Claude Code / opencode / Antigravity / Codex)"]
     end
 
-    subgraph Sistema["🖥️ project-suite v1.14.5"]
+    subgraph Sistema["🖥️ project-suite v1.15.0"]
         PLUGIN["Skills + Comandos + Hooks + Compiladores HTML"]
     end
 
@@ -200,6 +200,7 @@ Desde **1.12.0** un único motor Node stdlib (`hooks/project-suite-guardrails.js
 - **Skill `frontend-design` (25ª):** diseño frontend distintivo y de producción con referencias progresivas (`references/critique-y-polish.md`, `references/tipografia-color-layout.md`, `references/reportes-html.md`) para UI y reportes HTML.
 - **Vocabulario compacto:** adopta el vocabulario de `pbakaus/impeccable` (licencia Apache-2.0) — `critique`, `polish`, `distill` — enlazado desde `skills/frontend-standards/SKILL.md`, sin copiar su implementación.
 
+
 ### 2.8 Fase 21 (v1.14.0) — Motor Unificado CodeGraph + Memoria Graph-Aware y MCP Ligero
 
 Desde **1.14.0** la memoria estructural y episódica deja de depender de servidores externos (`codegraphcontext`/`engram`) y pasa a un motor propio, stdlib y CLI-primero:
@@ -210,6 +211,14 @@ Desde **1.14.0** la memoria estructural y episódica deja de depender de servido
 - **`scripts/project_suite_mcp.py`** — MCP ligero propio opt-in (server `project-suite-ctx` → `python scripts/project_suite_mcp.py --root .`, 4 tools con *progressive disclosure*, `"x-project-suite": {"startup": "off"}`); `playwright` queda como opt-in para web/UI.
 - **Configuración:** bloque `memory: { scope, graphScope }` en `.project-suite/config.json` (`scope` ∈ `local|global|both`, `graphScope` ∈ `local|global`), resuelto en `hooks/project-suite-config.js` (`VALID_MEMORY_SCOPES`/`VALID_GRAPH_SCOPES`) y generado por `scripts/scaffold_project.py` (`--memory-scope` default `global` en repos `public` / `local` en `private`; `--graph-scope` default `local`). Las bases locales (`.project-suite/*.db`) nunca se versionan y, en repos públicos con memoria global, `docs/logs/log.md` tampoco se fuga al `.gitignore` generado.
 
+
+---
+
+### 2.9 Inspector CDP 0-deps y Gate Visual Diferencial
+
+La Fase 27 sustituye `@playwright/mcp` como recomendación para inspección de UI por `scripts/browser_check.mjs`, un inspector CDP sin dependencias activado solo cuando se necesita. `node scripts/browser_check.mjs` y `python scripts/suite.py browser` cubren inspección estructural/consola, flujos y capturas bajo demanda; `npx agent-browser diff screenshot` queda como opción para comparación de píxeles. `npx playwright test` se reserva a suites E2E que el proyecto destino ya mantenga. El servidor MCP anterior añadía aproximadamente 5.082 tokens de schema por sesión; la vía CDP cuesta 0 tokens fijos.
+
+`verificar_dod.py` aplica evidencia visual diferencial (`--visual-evidence <archivo>`) únicamente cuando el diff toca UI (`*.html|*.css|*.tsx|*.jsx|*.astro|*.vue|*.svelte`), evitando capturas para cambios sin impacto visual.
 
 ---
 
@@ -421,3 +430,4 @@ flowchart LR
 | Fase 19 v1.13.0: aterrizaje v1.12.1 en Antigravity (CLI N3 `agy -p --model flash`, `EnableSubagentTools` para `invoke_subagent`) y Orca (`--model` explícito, worker N2 vs N3), más Unhobbling (poda de boosters verbales apoyada en los hooks deterministas de Fase 18) | Mantener el texto always-on como ritual verbal y despachos multi-harness sin modelo explícito | Los hooks refuerzan los gates por código, así que el texto fija criterios: flexibilidad `N1 → N3` en tareas simples, Auditoría en Frío acotada y presupuesto `always_on_chars <= 15500` verificable por censo |
 | Fase 20 v1.13.1: skill `frontend-design` (25ª skill) con vocabulario compacto `pbakaus/impeccable` (Apache-2.0) y referencias progresivas para UI y reportes HTML | Extender `frontend-standards` con el vocabulario completo o copiar la implementación de Impeccable | Un vocabulario corto y accionable (critique/polish/distill) con referencias bajo demanda mejora el diseño sin inflar la superficie always-on (`always_on_chars <= 15500`) ni arrastrar código ajeno más allá de la atribución Apache-2.0 |
 | Fase 21 v1.14.0: motor unificado nativo CodeGraph (`code_graph.py`) + memoria graph-aware (`memory_store.py`, `memory migrate` desde `docs/logs/log.md`) CLI-primero vía `suite.py graph/memory`, MCP ligero propio `project_suite_mcp.py` (`project-suite-ctx`, 4 tools *progressive disclosure*, `startup: off`) y scopes `memory.scope`/`graphScope` en `.project-suite/config.json` | Depender de `codegraphcontext` (uvx/kuzu, ~250 MB RSS) y de `engram` externos como MCP siempre residentes | Un solo motor stdlib propio elimina procesos residentes y tokens fijos por turno (0 MB RAM, 0 tokens), reutiliza la bitácora versionada como fuente de verdad migrable y deja `playwright` como único MCP externo opt-in para web/UI |
+| Fase 27 v1.15.0: inspector CDP 0-deps `browser_check.mjs` y gate visual diferencial en `verificar_dod.py` | `@playwright/mcp` como oferta de inspección por defecto y evidencia visual en toda tarea | CDP bajo demanda evita ~5.082 tokens de schema por sesión; la evidencia visual se exige solo si el diff modifica UI, manteniendo `npx playwright test` para suites E2E propias |

@@ -52,6 +52,8 @@ Ejecuta el Definition of Done (DoD) de una Tarea del Plan Maestro y reporta pass
 
 10. **Veredicto.** Consolida el resultado por item y decide si la Tarea puede cerrarse.
 
+Para validación de UI/frontend sin Playwright MCP, usa `node scripts/browser_check.mjs <url> inspect` o `flow`. El gate diferencial `--visual-evidence <archivo>` de `verificar_dod.py` se activa solo cuando `git diff` modifica archivos UI (`*.html|*.css|*.tsx|*.jsx|*.astro|*.vue|*.svelte`).
+
 ## Reglas / Salida
 
 - **Tablero limpio:** El tablero (`tareas.md`) y el archivo de la fase (`fases/FNN-*.md`) solo mantienen checkboxes limpios y concisos. Toda la evidencia detallada de auditoría se guarda en `docs/logs/recibos/dod-receipts.jsonl`.
