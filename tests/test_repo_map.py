@@ -169,6 +169,22 @@ class TestFilters(unittest.TestCase):
             data = repo_map.build_repo_map(repo, subdir=str(outside))
             self.assertEqual(data["files_total"], 0)
 
+    def test_gitaware_ignores_and_subdir_and_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+            _write(repo / ".gitignore", "ignored/\n")
+            for name in ("src/a.py", "ignored/b.py", ".claude/worktrees/c.py", ".worktrees/d.py", ".project-suite/e.py", ".codex/worktrees/f.py"):
+                _write(repo / name, "x = 1\n")
+            subprocess.run(["git", "-C", str(repo), "add", ".gitignore", "src/a.py"], check=True)
+            self.assertEqual([p.relative_to(repo).as_posix() for p in repo_map.collect_source_files(repo, None, {".py"})], ["src/a.py"])
+            self.assertEqual([p.relative_to(repo).as_posix() for p in repo_map.collect_source_files(repo, "src", {".py"})], ["src/a.py"])
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _write(repo / "ok.py", "x = 1\n")
+            _write(repo / ".worktrees" / "skip.py", "x = 1\n")
+            self.assertEqual([p.relative_to(repo).as_posix() for p in repo_map.collect_source_files(repo, None, {".py"})], ["ok.py"])
+
 
 class TestCli(unittest.TestCase):
     """Simula la ejecución de scripts/repo_map.py como subproceso."""

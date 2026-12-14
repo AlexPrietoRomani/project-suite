@@ -42,12 +42,13 @@ import ast
 import json
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
 IGNORED_DIRS = frozenset(
-    {".git", "node_modules", "__pycache__", ".venv", "dist", "build", ".opencode"}
+    {".git", "node_modules", "__pycache__", ".venv", "dist", "build", ".opencode", ".project-suite", ".worktrees"}
 )
 
 LANG_BY_EXT: dict[str, str] = {
@@ -161,9 +162,39 @@ def collect_source_files(
     if base.is_file():
         return [base] if base.suffix.lower() in extensions else []
 
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(resolved_root), "ls-files", "-z", "-co", "--exclude-standard"],
+            capture_output=True, check=False, timeout=60,
+        )
+    except (OSError, subprocess.SubprocessError):
+        proc = None
+    if proc is not None and proc.returncode == 0:
+        found = []
+        base_relative = base.relative_to(resolved_root)
+        for raw in proc.stdout.split(b"\0"):
+            if not raw:
+                continue
+            relative = Path(raw.decode("utf-8", errors="replace"))
+            parts = relative.parts
+            if relative.suffix.lower() not in extensions:
+                continue
+            if any(part in IGNORED_DIRS for part in parts[:-1]):
+                continue
+            if any(parts[index:index + 2] in ((".claude", "worktrees"), (".codex", "worktrees")) for index in range(len(parts) - 1)):
+                continue
+            if base_relative.parts and parts[:len(base_relative.parts)] != base_relative.parts:
+                continue
+            path = resolved_root / relative
+            if path.is_file():
+                found.append(path)
+        return sorted(found)
+
     found: list[Path] = []
     for dirpath, dirnames, filenames in os.walk(base):
-        dirnames[:] = sorted(name for name in dirnames if name not in IGNORED_DIRS)
+        current_parts = Path(dirpath).relative_to(base).parts
+        prune_worktrees = bool(current_parts and current_parts[-1] in {".claude", ".codex"})
+        dirnames[:] = sorted(name for name in dirnames if name not in IGNORED_DIRS and not (prune_worktrees and name == "worktrees"))
         for filename in sorted(filenames):
             if Path(filename).suffix.lower() in extensions:
                 found.append(Path(dirpath) / filename)

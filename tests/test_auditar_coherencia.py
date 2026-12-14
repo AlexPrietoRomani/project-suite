@@ -61,6 +61,7 @@ from scripts.auditar_coherencia import (
     parse_sql_ddl,
     run_coherence_audit,
 )
+from scripts import auditar_coherencia
 
 
 class TestSqliteAndSqlParsers(unittest.TestCase):
@@ -146,6 +147,22 @@ class TestTypeCompatibility(unittest.TestCase):
 
 
 class TestDatabaseCoherenceAudit(unittest.TestCase):
+
+    def test_auto_discovery_omits_gitignored_and_worktrees(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
+            (root / ".gitignore").write_text("ignored/\n", encoding="utf-8")
+            for name in ("ok.sql", "ok.db", "ignored/a.sql", ".claude/worktrees/b.db", ".worktrees/c.sql", ".codex/worktrees/d.sqlite"):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                if path.suffix == ".db":
+                    sqlite3.connect(path).close()
+                else:
+                    path.write_text("SELECT 1;", encoding="utf-8")
+            subprocess.run(["git", "-C", str(root), "add", ".gitignore", "ok.sql", "ok.db"], check=True)
+            self.assertEqual([p.relative_to(root).as_posix() for p in auditar_coherencia._find_default_sql_files(root)], ["ok.sql"])
+            self.assertEqual([p.relative_to(root).as_posix() for p in auditar_coherencia._find_default_sqlite_files(root)], ["ok.db"])
     """Pruebas sobre el motor audit_db_coherence contrastando diseno_db.md contra SQL/SQLite."""
 
     def setUp(self) -> None:
