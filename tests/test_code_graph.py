@@ -233,6 +233,69 @@ def _db_path(repo: Path) -> Path:
     return repo / ".project-suite" / "codegraph.db"
 
 
+class TestGitAwareWalk(unittest.TestCase):
+    """Dentro de un repo git solo se indexa lo que git conoce."""
+
+    def _git(self, repo: Path, *args: str) -> None:
+        """Ejecuta git en `repo` con identidad local fija."""
+        import subprocess
+
+        subprocess.run(
+            ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args],
+            check=True,
+            capture_output=True,
+        )
+
+    def _make_repo(self, repo: Path) -> None:
+        """Repo con un .py versionado, una carpeta ignorada y una worktree anidada."""
+        self._git(repo, "init", "-q")
+        _write(repo / ".gitignore", "datos/\n")
+        _write(repo / "ok.py", "def ok():\n    return 1\n")
+        _write(repo / "datos" / "pesado.py", "def pesado():\n    return 2\n")
+        _write(repo / ".claude" / "worktrees" / "x" / "copia.py", "def copia():\n    return 3\n")
+        self._git(repo, "add", ".gitignore", "ok.py")
+
+    def _indexed(self, repo: Path) -> set[str]:
+        """Rutas indexadas en la base del repo."""
+        return {row[0] for row in _db_rows(_db_path(repo), "SELECT path FROM files")}
+
+    def test_indexa_versionados_y_omite_ignorados_y_worktrees(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            self._make_repo(repo)
+            code_graph.sync_graph(repo)
+            self.assertEqual(self._indexed(repo), {"ok.py"})
+
+    def test_archivo_nuevo_sin_ignorar_se_indexa(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            self._make_repo(repo)
+            _write(repo / "nuevo.py", "def nuevo():\n    return 4\n")
+            code_graph.sync_graph(repo)
+            self.assertEqual(self._indexed(repo), {"ok.py", "nuevo.py"})
+
+    def test_archivo_que_deja_de_listarse_se_borra_del_indice(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            self._make_repo(repo)
+            _write(repo / "nuevo.py", "def nuevo():\n    return 4\n")
+            code_graph.sync_graph(repo)
+            self.assertIn("nuevo.py", self._indexed(repo))
+            _write(repo / ".gitignore", "datos/\nnuevo.py\n")
+            stats = code_graph.sync_graph(repo)
+            self.assertEqual(self._indexed(repo), {"ok.py"})
+            self.assertEqual(stats["deleted_files"], 1)
+
+    def test_fuera_de_git_cae_al_recorrido_de_disco(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _write(repo / "ok.py", "def ok():\n    return 1\n")
+            _write(repo / "datos" / "otro.py", "def otro():\n    return 2\n")
+            self.assertIsNone(code_graph._git_listed_files(repo.resolve()))
+            code_graph.sync_graph(repo)
+            self.assertEqual(self._indexed(repo), {"ok.py", "datos/otro.py"})
+
+
 class TestPythonExtraction(unittest.TestCase):
     """Valida la extraccion Python con `ast` (nodos, aristas, resolucion dst_id)."""
 

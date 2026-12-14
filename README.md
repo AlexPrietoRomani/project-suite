@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.15.0-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.15.1-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837×style=flat-square" alt="npm package">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20opencode%20%7C%20Antigravity%20%7C%20Codex-111111?style=flat-square" alt="Works with Claude Code, opencode, Antigravity and Codex">
   <img src="https://img.shields.io/badge/skills-25-111111?style=flat-square" alt="25 skills">
@@ -75,6 +75,8 @@ Since **1.12.0**, one deterministic Node engine (`hooks/project-suite-guardrails
 - **`PreToolUse` — `protectSpecs`:** blocks edits to approved specs (`description_proyecto.md`, `architecture.md`, `diseno_db.md`) once a plan exists; override with `PROJECT_SUITE_ALLOW_SPEC_EDIT=1`.
 - **`PostToolUse` — `postEditLint`:** runs `ruff check --no-fix` on `.py` and `cargo clippy` on `.rs`, skipping silently when the tool is not installed.
 - **`Stop` — `stopGate`:** warns or blocks on a stale board or `architecture.html`; configured as `off` / `warn` / `block` in `.project-suite/config.json`, with anti-loop protection (`stop_hook_active` / `continuationActive`).
+
+- **Indexer honours `.gitignore` (1.15.1):** inside a git repo `code_graph.py` indexes only files git knows (`git ls-files -co --exclude-standard`), skipping gitignored folders and `.claude/worktrees/`; outside git it falls back to a directory walk.
 
 ### 1.15.0 — unified native engine (`code_graph.py` + `memory_store.py`), verified on 4 harnesses
 

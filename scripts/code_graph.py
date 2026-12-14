@@ -42,6 +42,7 @@ import json
 import os
 import re
 import sqlite3
+import subprocess
 import sys
 from collections import deque
 from pathlib import Path
@@ -815,9 +816,53 @@ def _extract_file(text: str, lang: str) -> tuple[list[dict], list[dict]]:
 # ---------------------------------------------------------------------------
 
 
+def _git_listed_files(resolved: Path) -> list[Path] | None:
+    """Lista con git los archivos versionados o sin ignorar; None si no aplica.
+
+    Usa `git ls-files -co --exclude-standard` (rastreados + nuevos no ignorados),
+    de modo que `.gitignore` se respeta. Devuelve None si `git` no existe o la
+    ruta no es un repo, para que el llamador use el recorrido de disco.
+    """
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(resolved), "ls-files", "-z", "-co", "--exclude-standard"],
+            capture_output=True,
+            check=False,
+            timeout=60,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0:
+        return None
+    found: list[Path] = []
+    for raw in proc.stdout.split(b"\0"):
+        if not raw:
+            continue
+        rel = Path(raw.decode("utf-8", errors="replace"))
+        parts = rel.parts
+        if rel.suffix.lower() not in SUPPORTED_EXTENSIONS:
+            continue
+        if any(part in IGNORED_DIRS for part in parts[:-1]):
+            continue
+        if parts[:2] == (".claude", "worktrees"):
+            continue
+        path = resolved / rel
+        if path.is_file():
+            found.append(path)
+    return sorted(found)
+
+
 def _collect_files(root: Path) -> list[Path]:
-    """Recorre el arbol ignorando directorios pesados y devuelve rutas ordenadas."""
+    """Devuelve las rutas indexables, ordenadas.
+
+    En un repo git solo indexa lo que git conoce (rastreado o sin ignorar),
+    sin `.claude/worktrees/`. Fuera de git, o si `git` falla, recorre el disco
+    ignorando `IGNORED_DIRS`.
+    """
     resolved = root.resolve()
+    listed = _git_listed_files(resolved)
+    if listed is not None:
+        return listed
     found: list[Path] = []
     for dirpath, dirnames, filenames in os.walk(resolved):
         dirnames[:] = sorted(name for name in dirnames if name not in IGNORED_DIRS)
