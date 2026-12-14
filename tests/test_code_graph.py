@@ -132,6 +132,25 @@ class TestPathsAndSchema(unittest.TestCase):
             )
             self.assertTrue(fts_hits)
 
+    def test_migrates_legacy_edge_and_fts_schema(self) -> None:
+        """Migra la columna de arista y reconstruye FTS con docstrings."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            db = Path(tmp_dir) / "legacy.db"
+            conn = sqlite3.connect(db)
+            conn.executescript(
+                "CREATE TABLE files(path TEXT PRIMARY KEY, lang TEXT, mtime_ns INTEGER, size INTEGER, sha256 TEXT);"
+                "CREATE TABLE nodes(id INTEGER PRIMARY KEY, file_path TEXT, name TEXT, qualname TEXT, kind TEXT, line_start INTEGER, line_end INTEGER, signature TEXT);"
+                "CREATE TABLE edges(id INTEGER PRIMARY KEY, src_id INTEGER, src_file TEXT, dst_name TEXT, dst_id INTEGER, kind TEXT, line INTEGER);"
+                "CREATE VIRTUAL TABLE nodes_fts USING fts5(name, qualname, file_path, signature);"
+            )
+            conn.close()
+            migrated = code_graph._connect(db)
+            try:
+                self.assertIn("via", {row[1] for row in migrated.execute("PRAGMA table_info(edges)")})
+                self.assertIn("docstring", {row[1] for row in migrated.execute("PRAGMA table_info(nodes_fts)")})
+            finally:
+                migrated.close()
+
 
 class TestIncrementalSync(unittest.TestCase):
     """Valida la sincronizacion incremental (skip/touch/edit/delete)."""
@@ -591,6 +610,82 @@ class TestQueries(unittest.TestCase):
             missing = code_graph.query_callers(repo, "inexistente")
             self.assertEqual(missing, [])
 
+    def test_fixture_parity_callers_and_find(self) -> None:
+        """Compara los callers de AC1 y busca por nombre y docstring."""
+        fixture = ROOT / "tests" / "fixtures" / "paridad_codegraph"
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            db = Path(tmp_dir) / "fixture.db"
+            code_graph.sync_graph(fixture, db_path=db)
+            # Golden AC1 written by hand: target -> exact direct callers + edge metadata.
+            expected = {
+                "formatPrice": {
+                    ("renderOrder", "orders.ts", "CALLS", ""),
+                    ("OrdersPage", "OrderCard.astro", "CALLS", ""),
+                },
+                "normalizeItem": {
+                    ("formatPrice", "types.ts", "CALLS", ""),
+                    ("formatForReceipt", "types.ts", "CALLS", ""),
+                    ("formatForEmail", "types.ts", "CALLS", ""),
+                },
+                "OrderRecord": {
+                    ("formatPrice", "types.ts", "USES_TYPE", ""),
+                    ("formatForReceipt", "types.ts", "USES_TYPE", ""),
+                    ("formatForEmail", "types.ts", "USES_TYPE", ""),
+                    ("handleItem", "types.ts", "USES_TYPE", ""),
+                    ("processItems", "types.ts", "USES_TYPE", ""),
+                    ("renderOrder", "orders.ts", "USES_TYPE", ""),
+                },
+                "CurrencyCode": {
+                    ("OrderRecord", "types.ts", "USES_TYPE", ""),
+                    ("currencyLabel", "types.ts", "USES_TYPE", ""),
+                },
+                "handleItem": {("processItems", "types.ts", "CALLS", "callback")},
+                "OrderCard": {("OrdersPage", "OrderCard.astro", "RENDERS", "")},
+                "classify_order": {("test_classify_order", "test_pricing.py", "CALLS", "")},
+            }
+            actual = {}
+            for symbol in expected:
+                actual[symbol] = {
+                    (row["name"], row["file_path"], row["edge_kind"], row.get("via", ""))
+                    for row in code_graph.query_callers(fixture, symbol, depth=1, db_path=db)
+                }
+            self.assertEqual(actual, expected)
+
+            by_name = code_graph.query_find(fixture, "normalizeItem", db_path=db)
+            self.assertEqual(by_name["results"][0]["name"], "normalizeItem")
+            by_doc = code_graph.query_find(fixture, "tarifa de envío", db_path=db)
+            self.assertEqual(by_doc["results"][0]["name"], "classify_order")
+            self.assertIn("Clasifica un pedido", by_doc["results"][0]["code"])
+            by_identifiers = code_graph.query_find(
+                fixture, identifiers=["normalize", "formatPrice"], limit=3, db_path=db
+            )
+            self.assertEqual(
+                [row["name"] for row in by_identifiers["results"]],
+                ["formatPrice", "normalizeItem"],
+            )
+
+    def test_callback_mutation_breaks_ac1(self) -> None:
+        """Comprueba que quitar callbacks rompe la expectativa AC1."""
+        fixture = ROOT / "tests" / "fixtures" / "paridad_codegraph"
+        original = code_graph._extract_js_like
+
+        def without_callbacks(text: str, family: str = "js"):
+            nodes, edges = original(text, family)
+            return nodes, [edge for edge in edges if edge.get("via") != "callback"]
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            db = Path(tmp_dir) / "mutant.db"
+            with mock.patch.dict(
+                code_graph._EXTRACTORS,
+                {"js": without_callbacks, "ts": without_callbacks, "tsx": without_callbacks, "astro": without_callbacks},
+            ):
+                code_graph.sync_graph(fixture, db_path=db)
+                mutated = code_graph.query_callers(fixture, "handleItem", depth=1, db_path=db)
+            self.assertNotEqual(
+                {(row["name"], row.get("via", "")) for row in mutated},
+                {("processItems", "callback")},
+            )  # The AC1 assertion goes red under this mutation.
+
     def test_impact_por_simbolo_y_por_archivo(self) -> None:
         """Impacto acepta simbolo o ruta de archivo e incluye filas de archivo."""
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -873,6 +968,12 @@ class TestScopesAndCli(unittest.TestCase):
             self.assertEqual(rc, 0)
             payload = json.loads(out.getvalue())
             self.assertEqual([row["name"] for row in payload], ["run"])
+
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rc = code_graph.main(["find", "bar", "--root", str(repo), "--json"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(json.loads(out.getvalue())["results"][0]["name"], "bar")
 
             out = io.StringIO()
             with redirect_stdout(out):

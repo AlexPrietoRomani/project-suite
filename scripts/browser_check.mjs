@@ -128,7 +128,7 @@ async function withPage(options, callback) {
       await Promise.race([new Promise((resolvePromise) => child.once('exit', resolvePromise)), sleep(2000)]);
       if (child.exitCode === null) child.kill('SIGKILL');
     }
-    await rm(profile, { recursive: true, force: true });
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
   }
 }
 

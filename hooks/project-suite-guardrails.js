@@ -182,6 +182,132 @@ function evaluateStopGate(repoRoot, config, alreadyContinued = false) {
   return { action: 'warn', reason };
 }
 
+const PROMPT_STOPWORDS = new Set([
+  'el', 'la', 'los', 'las', 'un', 'una', 'unos', 'unas', 'uno', 'unos',
+  'de', 'del', 'en', 'con', 'por', 'para', 'que', 'como', 'cuando', 'donde',
+  'esto', 'esta', 'este', 'estos', 'estas', 'ese', 'esa', 'esos', 'esas',
+  'son', 'hay', 'estoy', 'quiero', 'necesito', 'revisa', 'revisar', 'sobre',
+  'entre', 'desde', 'hasta', 'tambien', 'también', 'muy', 'mas', 'más',
+  'sin', 'sobre', 'segun', 'hacer', 'hace', 'hacerlo',
+  'the', 'and', 'for', 'with', 'when', 'where', 'what', 'how', 'this', 'that',
+  'these', 'those', 'from', 'into', 'your', 'you', 'are', 'please', 'review',
+  'check', 'fix', 'make', 'need', 'want', 'file', 'files', 'code', 'should',
+  'would', 'could', 'about', 'there', 'here', 'them', 'then', 'than',
+]);
+
+const PROMPT_FILE_EXTS = ['.py', '.tsx', '.ts', '.astro', '.js'];
+
+function extractPromptIdentifiers(promptText) {
+  if (typeof promptText !== 'string' || !promptText) return [];
+  const found = [];
+  const seen = new Set();
+  const push = (id) => {
+    if (!id || id.length < 3 || seen.has(id) || found.length >= 12) return;
+    seen.add(id);
+    found.push(id);
+  };
+  const tokenRe = /[\w./-]+\.(?:py|tsx|ts|astro|js)\b|[A-Za-z_][A-Za-z0-9_]*/g;
+  let m;
+  while ((m = tokenRe.exec(promptText)) !== null && found.length < 12) {
+    const token = m[0];
+    const lower = token.toLowerCase();
+    if (PROMPT_FILE_EXTS.some((ext) => lower.endsWith(ext)) && token.length >= 3) {
+      const base = token.split(/[\\/]/).pop();
+      if (base && base.length >= 3 && !PROMPT_STOPWORDS.has(base.toLowerCase())) push(base);
+      continue;
+    }
+    if (token.length < 3) continue;
+    if (PROMPT_STOPWORDS.has(lower)) continue;
+
+    const isSnake = /^[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+$/.test(token);
+    const isCamel = /^[a-z][A-Za-z0-9]*$/.test(token) && /[a-z][A-Z]/.test(token);
+    const isPascal = /^[A-Z][a-z]/.test(token) && /[a-z][A-Z]|[A-Z][a-z]/.test(token.slice(1))
+      && !/^[A-Z]+$/.test(token);
+    const rest = promptText.slice(m.index + token.length);
+    const isCall = /^\s*\(/.test(rest);
+    if (isSnake || isCamel || isPascal || isCall) push(token);
+  }
+  return found.slice(0, 12);
+}
+
+function buildPromptGraphContext(repoRoot, promptText, config, runner) {
+  const skipped = { ok: true, skipped: true, context: '' };
+  if (!config || !config.hooks || config.hooks.promptGraphContext !== true) return skipped;
+  if (!repoRoot || !fs.existsSync(path.join(repoRoot, '.project-suite', 'codegraph.db'))) return skipped;
+
+  const ids = extractPromptIdentifiers(promptText);
+  if (ids.length === 0) return skipped;
+
+  const pluginScript = path.join(__dirname, '..', 'scripts', 'code_graph.py');
+  const repoScript = path.join(repoRoot, 'scripts', 'code_graph.py');
+  const script = fs.existsSync(pluginScript) ? pluginScript : repoScript;
+  if (!runner && !fs.existsSync(script)) {
+    const error = `code_graph.py no encontrado (ni en el plugin ni en ${repoRoot})`;
+    process.stderr.write(`project-suite: buildPromptGraphContext fallo: ${error}\n`);
+    return { ok: false, skipped: false, context: '' };
+  }
+
+  const pythonBin = config.pythonBin || process.env.PROJECT_SUITE_PYTHON || 'python';
+  const run = runner || spawnSync;
+  let result;
+  try {
+    result = run(pythonBin, [script, 'find', '--root', repoRoot, '--identifiers', ids.join(','), '--limit', '5', '--json'], {
+      cwd: repoRoot,
+      timeout: 280,
+      encoding: 'utf8',
+      env: { ...process.env, PYTHONUTF8: '1' },
+    });
+  } catch (e) {
+    const error = String((e && e.message) || e).slice(0, 1500);
+    process.stderr.write(`project-suite: buildPromptGraphContext fallo: ${error}\n`);
+    return { ok: false, skipped: false, context: '' };
+  }
+  if (!result || result.error || result.status !== 0) {
+    const detail = result && result.error
+      ? String(result.error.message || result.error)
+      : `exit ${result ? result.status : '?'}`;
+    const output = `${(result && result.stdout) || ''}${(result && result.stderr) || ''}`.trim();
+    const error = output ? `${detail}: ${output}`.slice(0, 1500) : detail.slice(0, 1500);
+    process.stderr.write(`project-suite: buildPromptGraphContext fallo: ${error}\n`);
+    return { ok: false, skipped: false, context: '' };
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(String(result.stdout || '').trim());
+  } catch (e) {
+    process.stderr.write(`project-suite: buildPromptGraphContext fallo: JSON invalido: ${String((e && e.message) || e)}\n`);
+    return { ok: false, skipped: false, context: '' };
+  }
+  const rows = Array.isArray(parsed)
+    ? parsed
+    : (parsed && (parsed.results || parsed.symbols || parsed.rows)) || null;
+  if (!Array.isArray(rows)) {
+    process.stderr.write('project-suite: buildPromptGraphContext fallo: JSON invalido: se esperaba una lista de simbolos\n');
+    return { ok: false, skipped: false, context: '' };
+  }
+  if (rows.length === 0) return { ok: true, skipped: false, context: '' };
+
+  const lines = ['[project-suite-ctx]'];
+  for (const row of rows.slice(0, 5)) {
+    const name = (row && (row.name || row.qualname)) || '?';
+    const kind = (row && row.kind) || 'symbol';
+    const file = (row && (row.file_path || row.file)) || '';
+    const lineStart = row && (row.line_start !== undefined && row.line_start !== null ? row.line_start : row.line);
+    const location = file ? `${file}${lineStart ? `:${lineStart}` : ''}` : String(lineStart || '');
+    const rawCallers = row ? (row.callers_count !== undefined ? row.callers_count : row.callers) : 0;
+    const callers = Array.isArray(rawCallers) ? rawCallers.length : (rawCallers || 0);
+    lines.push(`- ${name} (${kind}) @ ${location} — callers: ${callers}`);
+  }
+  let context = lines.join('\n');
+  if (context.length > 1500) {
+    const cut = context.slice(0, 1500);
+    const lastNl = cut.lastIndexOf('\n');
+    context = lastNl > '[project-suite-ctx]'.length ? cut.slice(0, lastNl) : cut;
+  }
+  return { ok: true, skipped: false, context };
+}
+
 module.exports = {
   PROTECTED_SPECS,
   readStdinJson,
@@ -189,4 +315,6 @@ module.exports = {
   runPostEditLint,
   runPostEditGraphSync,
   evaluateStopGate,
+  extractPromptIdentifiers,
+  buildPromptGraphContext,
 };

@@ -1,0 +1,7 @@
+---
+import { formatPrice } from "./types";
+const order = { total: 12, currency: "USD" };
+function OrdersPage() { return null; }
+---
+<script>const cardReady = true;</script>
+<OrderCard price={formatPrice(order)} />

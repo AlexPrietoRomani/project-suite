@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,6 +18,7 @@ MCP_SCRIPT = SCRIPTS_DIR / "project_suite_mcp.py"
 SUITE_SCRIPT = SCRIPTS_DIR / "suite.py"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
+import code_graph  # noqa: E402
 import project_suite_mcp  # noqa: E402
 
 SECRET_TOKEN = "secretoxyz"
@@ -167,7 +169,7 @@ class TestMcpContentLength(unittest.TestCase):
                 self.assertEqual(result["protocolVersion"], "2024-11-05")
                 self.assertEqual(result["capabilities"], {"tools": {}})
                 self.assertEqual(result["serverInfo"]["name"], "project-suite-ctx")
-                self.assertEqual(result["serverInfo"]["version"], "1.16.0")
+                self.assertEqual(result["serverInfo"]["version"], "1.17.0")
 
                 # La notificacion no debe producir respuesta: el siguiente
                 # mensaje legible debe ser la respuesta al ping.
@@ -585,6 +587,209 @@ class TestMcpNdjson(unittest.TestCase):
                 ping = client.read_ndjson()
                 self.assertEqual(ping["id"], 2)
                 self.assertEqual(ping["result"], {})
+            finally:
+                client.close()
+            self.assertEqual(client._proc.returncode, 0)
+
+
+class _StubGraph:
+    """Stub de code_graph: query_find aun puede no existir en el modulo real."""
+
+    def __init__(self, rows: list[dict]) -> None:
+        self.rows = rows
+        self.calls: list[dict] = []
+
+    def sync_if_head_changed(self, root, db_path=None, scope=None) -> None:  # type: ignore[no-untyped-def]
+        """No-op: la sincronizacion real es de code_graph."""
+
+    def query_find(self, root, query, limit=10, full=False, scope="local", db_path=None):  # type: ignore[no-untyped-def]
+        """Registra la llamada y devuelve las filas guionizadas."""
+        self.calls.append(
+            {"root": root, "query": query, "limit": limit, "full": full, "scope": scope, "db_path": db_path}
+        )
+        return list(self.rows)
+
+    @staticmethod
+    def format_compact(rows: list[dict]) -> str:
+        """Linea compacta `kind name [file:line]` por fila, como el real."""
+        return "\n".join(
+            f"{row.get('kind', '')} {row.get('name') or row.get('qualname', '')} "
+            f"[{row.get('file_path', '')}:{row.get('line_start')}]".strip()
+            for row in rows
+        )
+
+
+class _StubMemoryStore:
+    """Stub de memory_store sin memorias ancladas."""
+
+    @staticmethod
+    def search_memories(*args, **kwargs):  # type: ignore[no-untyped-def]
+        """Sin resultados: memories_line queda vacia."""
+        return []
+
+
+class TestCtxGraphFind(unittest.TestCase):
+    """`ctx_graph action=find`: schema, validacion, respuesta y truncado (stub)."""
+
+    def _config(self, repo: Path, base: Path) -> dict:
+        """Config minima de call_tool con DBs en el temporal."""
+        return {
+            "root": repo,
+            "memory_scope": "local",
+            "graph_scope": "local",
+            "memory_db": base / "memory.db",
+            "graph_db": base / "graph.db",
+        }
+
+    def _call_find(self, config: dict, stub: _StubGraph, arguments: dict) -> dict:
+        """Invoca ctx_graph/find con code_graph/memory_store sustituidos."""
+        with (
+            mock.patch.object(project_suite_mcp, "code_graph", stub),
+            mock.patch.object(project_suite_mcp, "memory_store", _StubMemoryStore()),
+        ):
+            return project_suite_mcp.call_tool("ctx_graph", arguments, config)
+
+    def test_schema_tools_list_find_query_limit(self) -> None:
+        """tools/list expone find en el enum/desc. y query+limit en ctx_graph."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            repo = base / "repo"
+            repo.mkdir()
+            _make_repo(repo)
+            response = project_suite_mcp.handle_request(
+                {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+                self._config(repo, base),
+            )
+            assert response is not None
+            graph_tool = next(
+                tool for tool in response["result"]["tools"] if tool["name"] == "ctx_graph"
+            )
+            props = graph_tool["inputSchema"]["properties"]
+            self.assertIn("find", props["action"]["enum"])
+            self.assertIn("find", graph_tool["description"])
+            self.assertEqual(props["query"]["type"], "string")
+            self.assertEqual(props["limit"]["type"], "integer")
+            self.assertEqual(props["limit"]["default"], 10)
+
+    def test_find_devuelve_simbolo_codigo_y_callers_count(self) -> None:
+        """find con query (y alias target) devuelve simbolo, tipo, file:line, codigo y conteo."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            repo = base / "repo"
+            repo.mkdir()
+            _make_repo(repo)
+            row = {
+                "name": "run",
+                "qualname": "run",
+                "kind": "function",
+                "file_path": "a.py",
+                "line_start": 4,
+                "line_end": 6,
+                "callers_count": 1,
+            }
+            stub = _StubGraph([row])
+            result = self._call_find(
+                self._config(repo, base), stub, {"action": "find", "query": "run", "limit": 5}
+            )
+            self.assertNotIn("isError", result)
+            text = _text_of(result)
+            self.assertIn("run", text)
+            self.assertIn("function", text)
+            self.assertIn("a.py:4", text)
+            self.assertIn("callers_count=1", text)
+            self.assertIn("code:", text)
+            self.assertIn('"symbol": "run"', text)
+            self.assertIn("4: def run():", text)
+            self.assertEqual(len(stub.calls), 1)
+            self.assertEqual(stub.calls[0]["query"], "run")
+            self.assertEqual(stub.calls[0]["limit"], 5)
+            self.assertEqual(stub.calls[0]["scope"], "local")
+            self.assertEqual(stub.calls[0]["db_path"], base / "graph.db")
+
+            # Alias: target como query comoda cuando no viene query.
+            alias = self._call_find(
+                self._config(repo, base), stub, {"action": "find", "target": "run"}
+            )
+            self.assertNotIn("isError", alias)
+            self.assertEqual(stub.calls[-1]["query"], "run")
+            self.assertEqual(stub.calls[-1]["limit"], 10)
+
+    def test_find_sin_query_es_error_y_no_llama_query_find(self) -> None:
+        """Sin query ni target devuelve isError mencionando query."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            repo = base / "repo"
+            repo.mkdir()
+            _make_repo(repo)
+            stub = _StubGraph([])
+            result = self._call_find(self._config(repo, base), stub, {"action": "find"})
+            self.assertTrue(result.get("isError"))
+            self.assertIn("query", _text_of(result))
+            self.assertEqual(stub.calls, [])
+
+    def test_find_full_trunca_por_presupuesto(self) -> None:
+        """find con full=True aplica el mismo tope max_chars y aviso de truncado."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            repo = base / "repo"
+            repo.mkdir()
+            _make_repo(repo)
+            long_body = "".join("    value = 1234567890\n" for _ in range(1800))
+            _write(
+                repo / "a.py",
+                "from b import bar\n\n\ndef run():\n"
+                + long_body
+                + "    return bar(1)\n\n\ndef main():\n    return run()\n",
+            )
+            row = {
+                "name": "run",
+                "qualname": "run",
+                "kind": "function",
+                "file_path": "a.py",
+                "line_start": 4,
+                "line_end": 4 + 1800,
+                "callers_count": 1,
+            }
+            stub = _StubGraph([row])
+            result = self._call_find(
+                self._config(repo, base), stub, {"action": "find", "query": "run", "full": True}
+            )
+            self.assertNotIn("isError", result)
+            text = _text_of(result)
+            self.assertIn("code:", text)
+            self.assertIn("truncated: true", text)
+            self.assertIn("truncation_note:", text)
+
+    def test_find_e2e_real_sin_stub(self) -> None:
+        """find real (sin stub) sobre fixture copiado: por nombre y por docstring."""
+        fixture = ROOT / "tests" / "fixtures" / "paridad_codegraph"
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            repo = base / "repo"
+            shutil.copytree(fixture, repo)
+            graph_db = base / "graph.db"
+            code_graph.sync_graph(repo, db_path=graph_db)
+            client = McpClient(repo, base / "memory.db", graph_db)
+            try:
+                by_name = client.call(
+                    1, "ctx_graph", {"action": "find", "query": "normalizeItem"}
+                )
+                self.assertNotIn("isError", by_name)
+                text = _text_of(by_name)
+                self.assertIn("normalizeItem", text)
+                self.assertIn("types.ts", text)
+                self.assertIn("code:", text)
+                self.assertIn("const normalizeItem", text)
+
+                by_doc = client.call(
+                    2, "ctx_graph", {"action": "find", "query": "tarifa"}
+                )
+                self.assertNotIn("isError", by_doc)
+                text = _text_of(by_doc)
+                self.assertIn("classify_order", text)
+                self.assertIn("pricing.py", text)
+                self.assertIn("code:", text)
+                self.assertIn("def classify_order", text)
             finally:
                 client.close()
             self.assertEqual(client._proc.returncode, 0)
