@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.15.1-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.16.0-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837×style=flat-square" alt="paquete npm">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20opencode%20%7C%20Antigravity%20%7C%20Codex-111111?style=flat-square" alt="Works with Claude Code, opencode, Antigravity and Codex">
   <img src="https://img.shields.io/badge/skills-25-111111?style=flat-square" alt="25 skills">
@@ -77,13 +77,22 @@ Desde **1.12.0**, un único motor Node determinista (`hooks/project-suite-guardr
 - **`Stop` — `stopGate`:** avisa o bloquea ante tablero o `architecture.html` desactualizados; se configura como `off` / `warn` / `block` en `.project-suite/config.json`, con protección anti-bucle (`stop_hook_active` / `continuationActive`).
 
 - **El indexador respeta `.gitignore` (1.15.1):** dentro de un repo git, `code_graph.py` indexa solo lo que git conoce (`git ls-files -co --exclude-standard`), omitiendo carpetas ignoradas y `.claude/worktrees/`; fuera de git recorre el disco como antes.
+- **Recorrido git-aware extendido (1.15.2):** el mismo recorrido git-aware que respeta `.gitignore` y excluye worktrees se extiende ahora a `repo_map.py`, `auditar_coherencia.py`, `memory_store.py` y `code_graph.py`; se resincroniza `architecture.html`.
+
+### 1.16.0 — grafo vivo, fragmentos de código fuente, migración segura y soporte de worktrees
+
+- **Recorrido git-aware (`git ls-files -z -co --exclude-standard`):** `code_graph.py`, `repo_map.py`, `auditar_coherencia.py` y `memory_store.py` recorren solo los archivos que git conoce (delimitados por NUL, así que rutas con espacios o saltos de línea sobreviven), omitiendo archivos ignorados por `.gitignore` y otras worktrees; fuera de un repo git, recurren al recorrido del disco.
+- **Grafo vivo, automático:** el hook post-edición (`postEditLint`, `< 1s` por archivo, opt-in cuando existe `.project-suite/codegraph.db`) mantiene el grafo fresco al editar, y `project_suite_mcp.py` sincroniza de forma incremental al detectar un cambio de `HEAD` (cambio de rama, pull, rebase).
+- **`ctx_graph` devuelve código fuente:** cada resultado trae ahora un fragmento acotado (firma + primeras 12 líneas con números de línea); el parámetro opcional `full` devuelve más, respetando un tope de tokens con aviso de truncado cuando se alcanza.
+- **Migración de memoria segura:** `memory_store.py migrate` nunca toca `log.md` sin `--archive`; `--dry-run` lista las entradas que importaría más las entradas de `.gitignore` y el `.project-suite/config.json` que escribiría, así que la migración se puede revisar antes de cambiar nada.
+- **Worktrees y versión dinámica:** soporte de worktrees con `--root .` (ver «Usar `project-suite-ctx` desde una worktree git» en Servidores MCP), y el servidor MCP reporta un `SERVER_VERSION` dinámico en lugar de uno fijo.
 
 ### 1.15.0 — motor unificado nativo (`code_graph.py` + `memory_store.py`), verificado en 4 harnesses
 
 project-suite trae su propio motor en Python stdlib — sin dependencias externas de `codegraphcontext`/`engram`:
 
 - **`scripts/code_graph.py` + `scripts/memory_store.py`:** grafo de código y memoria graph-aware con SQLite (WAL) + FTS5, CLI-first vía `python scripts/suite.py graph ...` y `python scripts/suite.py memory ...`. `python scripts/suite.py memory migrate` importa un `docs/logs/log.md` existente al almacén.
-- **MCP opcional `project-suite-ctx`** (`scripts/project_suite_mcp.py`): 4 tools de *progressive disclosure*, `depth=1` por defecto en `callers`/`callees`, y `"x-project-suite": {"startup": "off"}` para que arranque solo bajo demanda. La vía CLI cuesta 0 tokens fijos por turno.
+- **MCP opcional `project-suite-ctx`** (`scripts/project_suite_mcp.py`): 4 tools de *progressive disclosure*, `depth=1` por defecto en `callers`/`callees`, y `"x-project-suite": {"startup": "off"}` (una convención del plugin — opencode lo sincroniza a `enabled: false`, pero **Claude Code no la respeta**, así que el servidor MCP arranca igualmente con la sesión). La vía CLI cuesta 0 tokens fijos por turno.
 - **Verificado con clientes reales en los 4 harnesses:** Claude Code OAuth (Haiku + Opus), Codex (Luna `3/3`), Antigravity (Hydrogen + Neon, con tap MCP server-side que prueba el `tools/call`), y OpenCode v2 (Muse Ember 1.1 Free).
 
 Medido en `bench-motor` (misma máquina, fixture determinista; cifras literales de su informe):
@@ -335,7 +344,7 @@ Estructura de `.codex-plugin/plugin.json`:
 ```json
 {
   "name": "project-suite",
-  "version": "1.15.0",
+  "version": "1.16.0",
   "description": "Spec-driven project scaffolder and governor",
   "skills": "./skills/",
   "commands": "./commands/",
@@ -361,11 +370,29 @@ Carga las reglas como contexto siempre activo cada sesión y registra los comand
 
 | Server | Alcance | Por qué |
 |---|---|---|
-| `project-suite-ctx` | Por proyecto, opt-in | Nuestro MCP ligero sobre `code_graph.py`/`memory_store.py` (`scripts/project_suite_mcp.py`, 4 tools de *progressive disclosure*, `depth=1` en `callers`/`callees`), declarado con `"x-project-suite": {"startup": "off"}` para que no arranque —ni infle el prompt— hasta que se le pide. Reemplaza el antiguo esquema externo de `codegraphcontext`/`engram` (comparación medida en la sección 1.15.0 de arriba). |
+| `project-suite-ctx` | Por proyecto, opt-in | Nuestro MCP ligero sobre `code_graph.py`/`memory_store.py` (`scripts/project_suite_mcp.py`, 4 tools de *progressive disclosure*, `depth=1` en `callers`/`callees`), declarado con `"x-project-suite": {"startup": "off"}` — una convención del plugin que **Claude Code no respeta** (el servidor arranca igualmente con la sesión; opencode lo sincroniza a `enabled: false`, así que allí no arranca hasta que se le pide). Reemplaza el antiguo esquema externo de `codegraphcontext`/`engram` (comparación medida en la sección 1.15.0 de arriba). |
 | Inspecci?n de navegador | Bajo demanda | `browser_check.mjs` ofrece inspecci?n CDP; no se ofrece Playwright MCP. |
 | `context7` | *No se empaqueta* | Usa el server global que ya tengas; un segundo causa desconexiones. |
 
 `init` verifica el runner de cada server (`python` para `project-suite-ctx`) antes de escribirlo y pinea versiones para reproducibilidad; si falta un runner, omite ese server sin abortar el scaffold.
+
+#### Usar `project-suite-ctx` desde una worktree git
+
+Si trabajas con sesiones dentro de worktrees de Claude Code (`.claude/worktrees/<x>`), registra `project-suite-ctx` en scope **project** (`.mcp.json` en el repo, compartido por todas las worktrees de ese repo) o en scope **user** (disponible en todos tus repos) — y usa `--root .` en lugar de una ruta absoluta fija:
+
+```json
+{
+  "mcpServers": {
+    "project-suite-ctx": {
+      "type": "stdio",
+      "command": "python",
+      "args": ["scripts/project_suite_mcp.py", "--root", "."]
+    }
+  }
+}
+```
+
+`.` se resuelve relativo al directorio de trabajo de la sesión, así que el servidor sirve la worktree en la que la sesión realmente está — su propio checkout, grafo y memoria — en lugar de apuntar siempre a la worktree principal. Una ruta absoluta como `C:/.../project-suite/scripts/project_suite_mcp.py --root C:/.../checkout-principal` fijaría todas las sesiones de worktree al checkout principal; `--root .` es lo que hace que un único registro funcione sin cambios en el árbol principal y en cada `.claude/worktrees/<x>`.
 
 ### ¿Y las skills?
 
@@ -380,7 +407,7 @@ Las skills **no** consumen RAM ni contexto completo: en todos los harnesses solo
 | Antigravity CLI | `agy mcp disable <name>` — **aplica al reiniciar la sesión** | Plugin entero: `agy plugin disable project-suite` |
 | Gemini CLI (legacy) | `gemini mcp disable <name>` | `"mcp": {"excluded": ["<name>"]}` en `.gemini/settings.json` |
 
-**Para mantenedores:** un server en el `.mcp.json` del plugin con `"x-project-suite": {"startup": "off"}` se sincroniza a opencode con `enabled: false` (configurado pero apagado). Claude Code ignora la clave `x-`.
+**Para mantenedores:** un server en el `.mcp.json` del plugin con `"x-project-suite": {"startup": "off"}` se sincroniza a opencode con `enabled: false` (configurado pero apagado). Claude Code ignora por completo la clave `x-`: `"startup": "off"` es una convención del plugin que no respeta, así que el servidor MCP arranca igualmente con la sesión.
 
 ## Autoría
 

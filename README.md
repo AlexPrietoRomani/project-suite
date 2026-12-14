@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.15.1-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.16.0-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837×style=flat-square" alt="npm package">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20opencode%20%7C%20Antigravity%20%7C%20Codex-111111?style=flat-square" alt="Works with Claude Code, opencode, Antigravity and Codex">
   <img src="https://img.shields.io/badge/skills-25-111111?style=flat-square" alt="25 skills">
@@ -77,13 +77,22 @@ Since **1.12.0**, one deterministic Node engine (`hooks/project-suite-guardrails
 - **`Stop` — `stopGate`:** warns or blocks on a stale board or `architecture.html`; configured as `off` / `warn` / `block` in `.project-suite/config.json`, with anti-loop protection (`stop_hook_active` / `continuationActive`).
 
 - **Indexer honours `.gitignore` (1.15.1):** inside a git repo `code_graph.py` indexes only files git knows (`git ls-files -co --exclude-standard`), skipping gitignored folders and `.claude/worktrees/`; outside git it falls back to a directory walk.
+- **Git-aware walk extended (1.15.2):** the same git-aware traversal that respects `.gitignore` and excludes worktrees now extends to `repo_map.py`, `auditar_coherencia.py`, `memory_store.py` and `code_graph.py`; `architecture.html` is resynchronized.
+
+### 1.16.0 — live graph, source snippets, safe migration and worktree support
+
+- **Git-aware traversal (`git ls-files -z -co --exclude-standard`):** `code_graph.py`, `repo_map.py`, `auditar_coherencia.py` and `memory_store.py` walk only files git knows (NUL-delimited, so paths with spaces or newlines survive), skipping gitignored files and other worktrees; outside a git repo they fall back to a directory walk.
+- **Live graph, automatically:** the post-edit hook (`postEditLint`, `< 1s` per file, opt-in when `.project-suite/codegraph.db` exists) keeps the graph fresh as you edit, and `project_suite_mcp.py` incrementally syncs when it detects a `HEAD` change (branch switch, pull, rebase).
+- **`ctx_graph` returns source:** each result now carries a bounded source snippet (signature + first 12 lines with line numbers); the optional `full` parameter returns more, respecting a token cap with a truncation notice when it is hit.
+- **Safe memory migration:** `memory_store.py migrate` never touches `log.md` without `--archive`; `--dry-run` lists the entries it would import plus the `.gitignore` entries and `.project-suite/config.json` it would write, so a migration is reviewable before it changes anything.
+- **Worktrees and dynamic version:** worktree support via `--root .` (see "Using `project-suite-ctx` from a git worktree" under MCP servers), and the MCP server reports a dynamic `SERVER_VERSION` instead of a hardcoded one.
 
 ### 1.15.0 — unified native engine (`code_graph.py` + `memory_store.py`), verified on 4 harnesses
 
 project-suite ships its own engine in Python stdlib — no external `codegraphcontext`/`engram` dependencies:
 
 - **`scripts/code_graph.py` + `scripts/memory_store.py`:** SQLite (WAL) + FTS5 code graph and graph-aware memory, CLI-first via `python scripts/suite.py graph ...` and `python scripts/suite.py memory ...`. `python scripts/suite.py memory migrate` imports an existing `docs/logs/log.md` into the store.
-- **Optional MCP `project-suite-ctx`** (`scripts/project_suite_mcp.py`): 4 progressive-disclosure tools, `depth=1` by default in `callers`/`callees`, and `"x-project-suite": {"startup": "off"}` so it starts only on demand. The CLI path costs 0 fixed tokens per turn.
+- **Optional MCP `project-suite-ctx`** (`scripts/project_suite_mcp.py`): 4 progressive-disclosure tools, `depth=1` by default in `callers`/`callees`, and `"x-project-suite": {"startup": "off"}` (a plugin convention — opencode syncs it to `enabled: false`, but **Claude Code does not honour it**, so the MCP server still starts with the session there). The CLI path costs 0 fixed tokens per turn.
 - **Verified with real clients on all 4 harnesses:** Claude Code OAuth (Haiku + Opus), Codex (Luna `3/3`), Antigravity (Hydrogen + Neon, with a server-side MCP tap proving `tools/call`), and OpenCode v2 (Muse Ember 1.1 Free).
 
 Measured in `bench-motor` (same machine, deterministic fixture; figures verbatim from its report):
@@ -324,7 +333,7 @@ Example `.codex-plugin/plugin.json`:
 ```json
 {
   "name": "project-suite",
-  "version": "1.15.0",
+  "version": "1.16.0",
   "description": "Spec-driven project scaffolder and governor",
   "skills": "./skills/",
   "commands": "./commands/",
@@ -350,11 +359,29 @@ It loads the rules as always-on context each session and registers the commands 
 
 | Server | Scope | Why |
 |---|---|---|
-| `project-suite-ctx` | Per project, opt-in | Our own lightweight MCP over `code_graph.py`/`memory_store.py` (`scripts/project_suite_mcp.py`, 4 progressive-disclosure tools, `depth=1` in `callers`/`callees`), declared with `"x-project-suite": {"startup": "off"}` so it does not start — or inflate the prompt — until asked. Replaces the former external `codegraphcontext`/`engram` setup (measured comparison in the 1.15.0 section above). |
+| `project-suite-ctx` | Per project, opt-in | Our own lightweight MCP over `code_graph.py`/`memory_store.py` (`scripts/project_suite_mcp.py`, 4 progressive-disclosure tools, `depth=1` in `callers`/`callees`), declared with `"x-project-suite": {"startup": "off"}` — a plugin convention that **Claude Code does not honour** (the server still starts with the session there; opencode syncs it to `enabled: false`, so it stays off until asked). Replaces the former external `codegraphcontext`/`engram` setup (measured comparison in the 1.15.0 section above). |
 | Browser inspection | On demand | `browser_check.mjs` provides CDP inspection; no Playwright MCP offer. |
 | `context7` | *Not bundled* | Use the global server you already have; a second one causes disconnects. |
 
 `init` verifies each server's runner (`python` for `project-suite-ctx`) before writing it and pins versions for reproducibility; if a runner is missing it omits that server instead of aborting the scaffold.
+
+#### Using `project-suite-ctx` from a git worktree
+
+If you run sessions inside Claude Code worktrees (`.claude/worktrees/<x>`), register `project-suite-ctx` in **project** scope (`.mcp.json` in the repo, shared by every worktree of that repo) or in **user** scope (available in all your repos) — and use `--root .` instead of a fixed absolute path:
+
+```json
+{
+  "mcpServers": {
+    "project-suite-ctx": {
+      "type": "stdio",
+      "command": "python",
+      "args": ["scripts/project_suite_mcp.py", "--root", "."]
+    }
+  }
+}
+```
+
+`.` resolves relative to the session's working directory, so the server serves the worktree the session is actually in — its own checkout, graph and memory — instead of always pointing at the main worktree. An absolute path such as `C:/.../project-suite/scripts/project_suite_mcp.py --root C:/.../main-checkout` would pin every worktree session to the main checkout; `--root .` is what makes one registration work unchanged in the main tree and in every `.claude/worktrees/<x>`.
 
 ### What about the skills?
 
@@ -369,7 +396,7 @@ Skills **do not** consume RAM or full context: in every harness only the name an
 | Antigravity CLI | `agy mcp disable <name>` — **takes effect on session restart** | Whole plugin: `agy plugin disable project-suite` |
 | Gemini CLI (legacy) | `gemini mcp disable <name>` | `"mcp": {"excluded": ["<name>"]}` in `.gemini/settings.json` |
 
-**For maintainers:** a server in the plugin's `.mcp.json` with `"x-project-suite": {"startup": "off"}` is synced to opencode with `enabled: false` (configured but off). Claude Code ignores the `x-` key.
+**For maintainers:** a server in the plugin's `.mcp.json` with `"x-project-suite": {"startup": "off"}` is synced to opencode with `enabled: false` (configured but off). Claude Code ignores the `x-` key entirely — `"startup": "off"` is a plugin convention it does not honour, so the MCP server still starts with the session there.
 
 ## Authorship
 
