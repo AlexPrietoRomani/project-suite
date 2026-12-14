@@ -15,6 +15,7 @@ import json
 import math
 import re
 import sqlite3
+import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -86,11 +87,24 @@ def _fallback_existing_anchors(root: Path) -> tuple[set[str], set[str]]:
     """Reconstruye anclajes desde el filesystem cuando no hay grafo."""
     files: set[str] = set()
     root_resolved = root.resolve()
-    for path in root_resolved.rglob("*"):
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(root_resolved), "ls-files", "-z", "-co", "--exclude-standard"],
+            capture_output=True, check=False, timeout=60,
+        )
+    except (OSError, subprocess.SubprocessError):
+        proc = None
+    if proc is not None and proc.returncode == 0:
+        candidates = (root_resolved / Path(raw.decode("utf-8", errors="replace")) for raw in proc.stdout.split(b"\0") if raw)
+    else:
+        candidates = root_resolved.rglob("*")
+    for path in candidates:
         if path.is_file():
             rel = _norm_rel(str(path.relative_to(root_resolved)))
-            parts = set(rel.split("/"))
-            if parts & {".git", "__pycache__", ".project-suite", "node_modules"}:
+            parts = rel.split("/")
+            if set(parts[:-1]) & {".git", "__pycache__", ".project-suite", "node_modules", ".venv", "venv", ".worktrees"}:
+                continue
+            if any(tuple(parts[index:index + 2]) in ((".claude", "worktrees"), (".codex", "worktrees")) for index in range(len(parts) - 1)):
                 continue
             files.add(rel)
     return files, set()
@@ -667,33 +681,115 @@ def _parse_log_entries(md_text: str) -> list[dict]:
     return entries
 
 
-def _update_gitignore_and_config(root: Path, scope: str) -> None:
-    """Añade entradas a `.gitignore` y `memory.scope` a `config.json` preservando claves."""
-    gitignore_path = root.resolve() / ".gitignore"
+def _side_effect_plan(root: Path, scope: str, *, gitignore_flag: bool,
+                      archive_flag: bool = False, log_path: Path | None = None) -> dict:
+    """Calcula, sin escribir nada, qué tocaría migrate en .gitignore/config/archive."""
+    resolved = root.resolve()
+    gitignore_path = resolved / ".gitignore"
     wanted = ["docs/logs/log.md", ".project-suite/*.db"]
     existing_lines: list[str] = []
     if gitignore_path.exists():
         existing_lines = gitignore_path.read_text(encoding="utf-8", errors="replace").splitlines()
     missing = [line for line in wanted if line not in {ln.strip() for ln in existing_lines}]
-    if missing:
-        prefix = "\n".join(existing_lines)
-        content = (prefix + ("\n" if existing_lines and not prefix.endswith("\n") else "") + "\n".join(missing) + "\n") if existing_lines else "\n".join(missing) + "\n"
-        gitignore_path.write_text(content, encoding="utf-8")
 
-    config_path = root.resolve() / ".project-suite" / "config.json"
+    config_path = resolved / ".project-suite" / "config.json"
     config: dict = {}
+    config_invalid = False
     if config_path.exists():
         try:
             loaded = json.loads(config_path.read_text(encoding="utf-8"))
             if isinstance(loaded, dict):
                 config = loaded
+            else:
+                config_invalid = True
         except Exception:
-            config = {}
-    memory_cfg = config.get("memory") if isinstance(config.get("memory"), dict) else {}
-    memory_cfg["scope"] = scope
-    config["memory"] = memory_cfg
-    config_path.parent.mkdir(parents=True, exist_ok=True)
-    config_path.write_text(json.dumps(config, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            config_invalid = True
+    current_scope = None
+    if isinstance(config.get("memory"), dict):
+        current_scope = config["memory"].get("scope")
+    changed_fields: list[str] = []
+    if gitignore_flag and (not config_path.exists() or config_invalid or current_scope != scope):
+        changed_fields = ["memory.scope"]
+    archive_dest = resolved / ".project-suite" / "archive" / "log.md"
+    return {
+        "gitignore": {
+            "path": ".gitignore",
+            "exists": gitignore_path.exists(),
+            "would_create": bool(gitignore_flag and not gitignore_path.exists()),
+            "would_update": bool(gitignore_flag and missing),
+            "already_covered": bool(gitignore_flag and not missing),
+            "lines_to_add": missing if gitignore_flag else [],
+            "missing_lines": missing,
+            "action": ("skipped" if not gitignore_flag else
+                       "create" if not gitignore_path.exists() else
+                       "update" if missing else "already_covered"),
+        },
+        "config": {
+            "path": ".project-suite/config.json",
+            "exists": config_path.exists(),
+            "would_create": bool(gitignore_flag and not config_path.exists()),
+            "would_update": bool(changed_fields),
+            "changed_fields": changed_fields,
+            "would_set": {"memory.scope": scope} if gitignore_flag else {},
+            "current_memory_scope": current_scope,
+            "action": ("skipped" if not gitignore_flag else
+                       "create" if not config_path.exists() else
+                       "update" if changed_fields else "already_current"),
+        },
+        "archive": {
+            "would_archive": bool(archive_flag),
+            "source": str(log_path) if log_path else None,
+            "destination": str(archive_dest),
+            "action": "archive_and_unlink" if archive_flag else "keep_source",
+        },
+    }
+
+
+def _update_gitignore_and_config(root: Path, scope: str) -> dict:
+    """Añade entradas a `.gitignore` y `memory.scope` a `config.json` preservando claves.
+
+    Solo escribe lo que falta (config no se reescribe si ya está correcto) y
+    devuelve qué tocó realmente, para que migrate lo reporte sin silencios.
+    """
+    plan = _side_effect_plan(root, scope, gitignore_flag=True)
+    gitignore_path = root.resolve() / ".gitignore"
+    existing_lines: list[str] = []
+    if gitignore_path.exists():
+        existing_lines = gitignore_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    missing = plan["gitignore"]["missing_lines"]
+    gitignore_updated = False
+    if missing:
+        prefix = "\n".join(existing_lines)
+        content = (prefix + ("\n" if existing_lines and not prefix.endswith("\n") else "") + "\n".join(missing) + "\n") if existing_lines else "\n".join(missing) + "\n"
+        gitignore_path.write_text(content, encoding="utf-8")
+        gitignore_updated = True
+
+    config_path = root.resolve() / ".project-suite" / "config.json"
+    config_changed_fields = plan["config"]["changed_fields"]
+    config_updated = False
+    if config_changed_fields:
+        config: dict = {}
+        if config_path.exists():
+            try:
+                loaded = json.loads(config_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    config = loaded
+            except Exception:
+                config = {}
+        memory_cfg = config.get("memory") if isinstance(config.get("memory"), dict) else {}
+        memory_cfg["scope"] = scope
+        config["memory"] = memory_cfg
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+        config_path.write_text(json.dumps(config, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        config_updated = True
+    return {
+        "gitignore_updated": gitignore_updated,
+        "gitignore_added_lines": missing if gitignore_updated else [],
+        "gitignore_created": bool(gitignore_updated and plan["gitignore"]["would_create"]),
+        "config_updated": config_updated,
+        "config_changed_fields": config_changed_fields if config_updated else [],
+        "config_created": bool(config_updated and plan["config"]["would_create"]),
+    }
 
 
 def migrate_log_md(root: Path, *, log_path: Path | None = None, scope: str = "global", gitignore: bool = False,
@@ -706,9 +802,17 @@ def migrate_log_md(root: Path, *, log_path: Path | None = None, scope: str = "gl
     if not log_path.is_absolute():
         log_path = (root.resolve() / log_path).resolve()
     if not log_path.exists():
-        return {"imported": 0, "skipped_duplicates": 0, "total": 0, "parsed": 0, "dry_run": dry_run, "missing_log": True}
+        plan = _side_effect_plan(root, scope, gitignore_flag=gitignore,
+                                 archive_flag=archive, log_path=log_path)
+        return {"imported": 0, "skipped_duplicates": 0, "total": 0, "parsed": 0, "dry_run": dry_run,
+                "missing_log": True, "entries": [], "entry_titles": [],
+                "gitignore_updated": False, "config_updated": False, "touched_files": [],
+                "gitignore": plan["gitignore"], "config": plan["config"], "archive": plan["archive"]}
 
     entries = _parse_log_entries(log_path.read_text(encoding="utf-8", errors="replace"))
+    entry_details = [{"date": e["date"], "title": e["title"], "components": e["components"],
+                      "scope_class": e["scope_class"]} for e in entries]
+    entry_titles = [e["title"] for e in entries]
 
     repo_id_value = resolve_repo_id(root)
     imported = 0
@@ -727,8 +831,27 @@ def migrate_log_md(root: Path, *, log_path: Path | None = None, scope: str = "gl
             else:
                 imported += 1
                 known_hashes.add(digest)
+        plan = _side_effect_plan(root, scope, gitignore_flag=gitignore,
+                                 archive_flag=archive, log_path=log_path)
+        would_touch: list[str] = []
+        if plan["gitignore"]["would_update"]:
+            would_touch.append(".gitignore")
+        if plan["config"]["would_update"]:
+            would_touch.append(".project-suite/config.json")
+        if archive:
+            would_touch.append(".project-suite/archive/log.md")
         return {"imported": imported, "skipped_duplicates": skipped, "total": len(entries),
-                "parsed": len(entries), "anchors_created": 0, "dry_run": True}
+                "parsed": len(entries), "anchors_created": 0, "dry_run": True,
+                "entries": entry_details, "entry_titles": entry_titles,
+                "entries_count": len(entries),
+                "gitignore": plan["gitignore"], "config": plan["config"], "archive": plan["archive"],
+                "gitignore_would_update": plan["gitignore"]["would_update"],
+                "gitignore_added_lines": plan["gitignore"]["lines_to_add"],
+                "config_would_update": plan["config"]["would_update"],
+                "config_changed_fields": plan["config"]["changed_fields"],
+                "would_archive": bool(archive),
+                "gitignore_updated": False, "config_updated": False, "archived": False,
+                "touched_files": [], "would_touch_files": would_touch}
 
     try:
         existing = _code_graph_call("get_existing_anchors", root, scope="local",
@@ -762,15 +885,63 @@ def migrate_log_md(root: Path, *, log_path: Path | None = None, scope: str = "gl
         else:
             skipped += 1
 
+    touched_files: list[str] = []
+    gitignore_updated = False
+    config_updated = False
+    gitignore_added_lines: list[str] = []
+    config_changed_fields: list[str] = []
     if gitignore:
-        _update_gitignore_and_config(root, scope)
+        side = _update_gitignore_and_config(root, scope)
+        gitignore_updated = side["gitignore_updated"]
+        config_updated = side["config_updated"]
+        gitignore_added_lines = side["gitignore_added_lines"]
+        config_changed_fields = side["config_changed_fields"]
+        if gitignore_updated:
+            touched_files.append(".gitignore")
+        if config_updated:
+            touched_files.append(".project-suite/config.json")
+
+    archived = False
+    archive_error = None
+    archive_dest = root.resolve() / ".project-suite" / "archive" / "log.md"
     if archive:
-        archive_path = root.resolve() / ".project-suite" / "archive" / "log.md"
-        archive_path.parent.mkdir(parents=True, exist_ok=True)
-        archive_path.write_text(log_path.read_text(encoding="utf-8", errors="replace"), encoding="utf-8")
-        log_path.unlink()
+        if not log_path.exists():
+            archive_error = "source_missing"
+        else:
+            tmp_path = archive_dest.with_name(archive_dest.name + ".tmp")
+            try:
+                data = log_path.read_bytes()
+                archive_dest.parent.mkdir(parents=True, exist_ok=True)
+                tmp_path.write_bytes(data)
+                if tmp_path.read_bytes() != data:
+                    raise OSError("backup verification failed")
+                tmp_path.replace(archive_dest)
+                if archive_dest.read_bytes() != data:
+                    raise OSError("backup verification failed")
+                # Solo con el backup verificado se mueve el origen.
+                log_path.unlink()
+                archived = True
+            except OSError as exc:
+                # Falló el backup: el origen queda intacto (sin unlink).
+                archive_error = str(exc)
+                try:
+                    tmp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+        if archived:
+            touched_files.append(".project-suite/archive/log.md")
+    archive_info = {"would_archive": bool(archive), "archived": archived, "error": archive_error,
+                    "source": str(log_path), "destination": str(archive_dest),
+                    "action": "archived" if archived else ("keep_source" if not archive else "keep_source_on_error")}
     return {"imported": imported, "skipped_duplicates": skipped, "total": len(entries),
-            "parsed": len(entries), "anchors_created": anchors_created, "dry_run": False}
+            "parsed": len(entries), "anchors_created": anchors_created, "dry_run": False,
+            "entries": entry_details, "entry_titles": entry_titles,
+            "entries_count": len(entries),
+            "gitignore_updated": gitignore_updated, "config_updated": config_updated,
+            "gitignore_added_lines": gitignore_added_lines,
+            "config_changed_fields": config_changed_fields,
+            "touched_files": touched_files,
+            "archived": archived, "archive_error": archive_error, "archive": archive_info}
 
 
 def get_memory_details(ids: list[int], *, root: Path | None = None, scope: str = "both",

@@ -1,6 +1,9 @@
-# Arquitectura — project-suite (v1.15.1)
+# Arquitectura — project-suite (v1.16.0)
 
 > Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).
+>
+> **PATCH v1.15.2:** el recorrido git-aware que respeta `.gitignore` y excluye worktrees se extiende a `repo_map.py`, `auditar_coherencia.py`, `memory_store.py` y `code_graph.py`; se resincroniza `architecture.html`.
+> **MINOR v1.16.0:** grafo vivo — `postEditLint` refresca el grafo al editar (< 1 s por archivo, opt-in con `.project-suite/codegraph.db`) y `project_suite_mcp.py` sincroniza incremental al detectar cambio de `HEAD`; `ctx_graph` devuelve fragmentos acotados de código fuente (firma + 12 primeras líneas con números) y `full` opcional con tope de tokens y aviso de truncado. Recorrido git-aware (`git ls-files -z -co --exclude-standard`) en `code_graph.py`, `repo_map.py`, `auditar_coherencia.py` y `memory_store.py`; memoria segura: `memory migrate` nunca toca `log.md` sin `--archive` y `--dry-run` lista entradas, `.gitignore` y `.project-suite/config.json`. Soporte de worktrees con `--root .` y `SERVER_VERSION` dinámico.
 >
 > **PATCH v1.15.0:** `ctx_graph` con `depth=1` por defecto en `callers`/`callees` (vecinos directos, sin recorridos desbordados) y verificación real 4-harness (Claude Code `haiku` OAuth, Codex `luna`, Antigravity `hydrogen`, OpenCode `muse-ember-1.1-free`); cierre retroactivo de F17 (v1.11.0, `9c2e99f`) y de SF24.1 (verificación Claude OAuth registrada en Fase 26). Bump en rama PR, aún sin publicar.
 >
@@ -22,7 +25,7 @@ flowchart TB
         U1["👤 Desarrollador\n(Claude Code / opencode / Antigravity / Codex)"]
     end
 
-    subgraph Sistema["🖥️ project-suite v1.15.1"]
+    subgraph Sistema["🖥️ project-suite v1.16.0"]
         PLUGIN["Skills + Comandos + Hooks + Compiladores HTML"]
     end
 

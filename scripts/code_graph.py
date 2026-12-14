@@ -57,6 +57,7 @@ IGNORED_DIRS = frozenset(
         "build",
         ".opencode",
         ".project-suite",
+        ".worktrees",
     }
 )
 
@@ -104,6 +105,10 @@ CREATE TABLE IF NOT EXISTS edges(
     dst_id INTEGER,
     kind TEXT NOT NULL,
     line INTEGER
+);
+CREATE TABLE IF NOT EXISTS meta(
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_nodes_file_path ON nodes(file_path);
 CREATE INDEX IF NOT EXISTS idx_nodes_name ON nodes(name);
@@ -844,12 +849,237 @@ def _git_listed_files(resolved: Path) -> list[Path] | None:
             continue
         if any(part in IGNORED_DIRS for part in parts[:-1]):
             continue
-        if parts[:2] == (".claude", "worktrees"):
+        if any(parts[index:index + 2] in ((".claude", "worktrees"), (".codex", "worktrees")) for index in range(len(parts) - 1)):
             continue
         path = resolved / rel
         if path.is_file():
             found.append(path)
     return sorted(found)
+
+
+def _git_head(root: Path) -> str | None:
+    """Devuelve el HEAD actual o None si la ruta no pertenece a un repo Git."""
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(root.resolve()), "rev-parse", "HEAD"],
+            capture_output=True,
+            check=False,
+            timeout=60,
+            text=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return proc.stdout.strip() if proc.returncode == 0 else None
+
+
+def _is_excluded_path(relative_path: Path) -> bool:
+    """Indica si una ruta relativa cae en una carpeta no indexable."""
+    parts = relative_path.parts
+    if relative_path.suffix.lower() not in SUPPORTED_EXTENSIONS:
+        return True
+    if any(part in IGNORED_DIRS for part in parts[:-1]):
+        return True
+    return any(
+        parts[index:index + 2] in ((".claude", "worktrees"), (".codex", "worktrees"))
+        for index in range(len(parts) - 1)
+    )
+
+
+def _git_path_is_ignored(root: Path, relative_path: Path) -> bool:
+    """Comprueba una ruta con Git sin enumerar el repositorio."""
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(root), "check-ignore", "-q", "--", relative_path.as_posix()],
+            capture_output=True,
+            check=False,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return proc.returncode == 0
+
+
+def _store_last_head(conn: sqlite3.Connection, root: Path) -> None:
+    """Guarda el HEAD Git si root pertenece a un repositorio."""
+    head = _git_head(root)
+    if head:
+        conn.execute(
+            "INSERT INTO meta(key, value) VALUES('last_head', ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (head,),
+        )
+
+
+def sync_if_head_changed(
+    root: Path, db_path: Path | None = None, scope: str = "local"
+) -> dict | None:
+    """Sincroniza el grafo si su HEAD registrado quedó desactualizado."""
+    resolved_db = _resolve_db_path(root, scope, db_path)
+    if not resolved_db.is_file():
+        return None
+    current_head = _git_head(Path(root))
+    if current_head is None:
+        return None
+    conn = _connect(resolved_db)
+    try:
+        row = conn.execute("SELECT value FROM meta WHERE key = 'last_head'").fetchone()
+        last_head = row[0] if row else None
+    finally:
+        conn.close()
+    if last_head == current_head:
+        return None
+    return sync_graph(Path(root), db_path=resolved_db, scope=scope)
+
+
+def sync_file(
+    root: Path,
+    file_path: Path | str,
+    scope: str = "local",
+    db_path: Path | None = None,
+) -> dict:
+    """Reindexa un único archivo o lo quita si desapareció o se ignora.
+
+    Args:
+        root (Path): Raíz del repositorio.
+        file_path (Path | str): Ruta absoluta o relativa al repositorio.
+        scope (str): Alcance de la base cuando db_path es None.
+        db_path (Path | None): Ruta explícita de la base.
+
+    Returns:
+        dict: Estadísticas del archivo actualizado, eliminado o rechazado.
+    """
+    resolved_root = Path(root).resolve()
+    raw_path = Path(file_path)
+    resolved_path = (
+        (resolved_root / raw_path).resolve() if not raw_path.is_absolute() else raw_path.resolve()
+    )
+    resolved_db = _resolve_db_path(resolved_root, scope, db_path)
+    stats: dict = {
+        "indexed_files": 0, "skipped_files": 0, "updated_files": 0,
+        "deleted_files": 0, "error_files": 0, "errors": [],
+        "nodes": 0, "edges": 0, "db_path": str(resolved_db),
+    }
+    try:
+        relative_path = resolved_path.relative_to(resolved_root)
+    except ValueError:
+        stats["errors"].append("ruta_fuera_de_root")
+        stats["error_files"] = 1
+        return stats
+
+    excluded = _is_excluded_path(relative_path) or _git_path_is_ignored(
+        resolved_root, relative_path
+    )
+    if excluded or not resolved_path.is_file():
+        if resolved_db.is_file():
+            conn = _connect(resolved_db)
+            try:
+                stats["deleted_files"] = _delete_file_rows(
+                    conn, [relative_path.as_posix()]
+                )
+                _resolve_all_edges(conn)
+                conn.commit()
+                stats["nodes"] = conn.execute("SELECT COUNT(*) FROM nodes").fetchone()[0]
+                stats["edges"] = conn.execute("SELECT COUNT(*) FROM edges").fetchone()[0]
+            finally:
+                conn.close()
+        stats["deleted"] = stats["deleted_files"]
+        stats["indexed"] = 0
+        stats["skipped"] = 0
+        stats["unchanged_files"] = 0
+        return stats
+
+    try:
+        raw = resolved_path.read_bytes()
+        stat_result = resolved_path.stat()
+    except OSError as exc:
+        stats["errors"].append(f"{relative_path.as_posix()}: {exc}")
+        stats["error_files"] = 1
+        return stats
+
+    rel = relative_path.as_posix()
+    lang = LANG_BY_EXT.get(
+        resolved_path.suffix.lower(), resolved_path.suffix.lower().lstrip(".")
+    )
+    digest = hashlib.sha256(raw).hexdigest()
+    try:
+        text = raw.decode("utf-8")
+        nodes, edges = _extract_file(text, lang)
+    except (UnicodeDecodeError, SyntaxError, ValueError) as exc:
+        stats["errors"].append(f"{rel}: {exc}")
+        stats["error_files"] = 1
+        nodes, edges = [], []
+    nodes = [_node(MODULE_NAME, MODULE_NAME, "module", 1, 1), *nodes]
+
+    conn = _connect(resolved_db)
+    try:
+        old = conn.execute("SELECT sha256 FROM files WHERE path = ?", (rel,)).fetchone()
+        if old is not None and old[0] == digest:
+            conn.execute(
+                "UPDATE files SET mtime_ns = ?, size = ?, lang = ? WHERE path = ?",
+                (stat_result.st_mtime_ns, stat_result.st_size, lang, rel),
+            )
+            stats["skipped_files"] = 1
+            stats["updated_files"] = 1
+        else:
+            if old is not None:
+                node_ids = [
+                    row[0]
+                    for row in conn.execute(
+                        "SELECT id FROM nodes WHERE file_path = ?", (rel,)
+                    )
+                ]
+                for node_id in node_ids:
+                    conn.execute("DELETE FROM nodes_fts WHERE rowid = ?", (node_id,))
+                conn.execute("DELETE FROM files WHERE path = ?", (rel,))
+            conn.execute(
+                "INSERT INTO files(path, lang, mtime_ns, size, sha256) VALUES (?,?,?,?,?)",
+                (rel, lang, stat_result.st_mtime_ns, stat_result.st_size, digest),
+            )
+            qual_to_id: dict[str, int] = {}
+            name_to_id: dict[str, int] = {}
+            for node in nodes:
+                cursor = conn.execute(
+                    "INSERT INTO nodes(file_path, name, qualname, kind, line_start, line_end, signature) "
+                    "VALUES (?,?,?,?,?,?,?)",
+                    (
+                        rel, node["name"], node["qualname"], node["kind"],
+                        node["line_start"], node["line_end"], node["signature"],
+                    ),
+                )
+                node_id = int(cursor.lastrowid)
+                qual_to_id[node["qualname"]] = node_id
+                name_to_id.setdefault(node["name"], node_id)
+                conn.execute(
+                    "INSERT INTO nodes_fts(rowid, name, qualname, file_path, signature) "
+                    "VALUES (?,?,?,?,?)",
+                    (node_id, node["name"], node["qualname"], rel, node["signature"]),
+                )
+            for edge in edges:
+                source = edge["src_key"]
+                source_id = (
+                    qual_to_id.get(source, name_to_id.get(source))
+                    if source is not None else None
+                )
+                conn.execute(
+                    "INSERT INTO edges(src_id, src_file, dst_name, dst_id, kind, line) "
+                    "VALUES (?,?,?,?,?,?)",
+                    (
+                        source_id, rel, edge["dst_name"], None,
+                        edge["kind"], edge["line"],
+                    ),
+                )
+            stats["indexed_files"] = 1
+        _resolve_all_edges(conn)
+        conn.commit()
+        stats["nodes"] = conn.execute("SELECT COUNT(*) FROM nodes").fetchone()[0]
+        stats["edges"] = conn.execute("SELECT COUNT(*) FROM edges").fetchone()[0]
+    finally:
+        conn.close()
+    stats["indexed"] = stats["indexed_files"]
+    stats["skipped"] = stats["skipped_files"]
+    stats["deleted"] = stats["deleted_files"]
+    stats["unchanged_files"] = stats["skipped_files"]
+    return stats
 
 
 def _collect_files(root: Path) -> list[Path]:
@@ -865,7 +1095,12 @@ def _collect_files(root: Path) -> list[Path]:
         return listed
     found: list[Path] = []
     for dirpath, dirnames, filenames in os.walk(resolved):
-        dirnames[:] = sorted(name for name in dirnames if name not in IGNORED_DIRS)
+        current_parts = Path(dirpath).relative_to(resolved).parts
+        prune_worktrees = bool(current_parts and current_parts[-1] in {".claude", ".codex"})
+        dirnames[:] = sorted(
+            name for name in dirnames
+            if name not in IGNORED_DIRS and not (prune_worktrees and name == "worktrees")
+        )
         for filename in sorted(filenames):
             if Path(filename).suffix.lower() in SUPPORTED_EXTENSIONS:
                 found.append(Path(dirpath) / filename)
@@ -1103,6 +1338,7 @@ def sync_graph(
             stats["indexed_files"] += 1
 
         _resolve_all_edges(conn)
+        _store_last_head(conn, root.resolve())
         conn.commit()
         stats["nodes"] = conn.execute("SELECT COUNT(*) FROM nodes").fetchone()[0]
         stats["edges"] = conn.execute("SELECT COUNT(*) FROM edges").fetchone()[0]
@@ -1641,6 +1877,7 @@ def build_argument_parser() -> argparse.ArgumentParser:
 
     index_parser = subparsers.add_parser("index", help="Sincroniza el indice.")
     add_common(index_parser)
+    index_parser.add_argument("--file", type=Path, default=None, help="Reindexa un archivo sin recorrer el repo.")
 
     for command in ("callers", "callees", "impact"):
         sub = subparsers.add_parser(command, help=f"Consulta {command}.")
@@ -1682,7 +1919,11 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     if args.command == "index":
-        stats = sync_graph(root, scope=args.scope)
+        stats = (
+            sync_file(root, args.file, scope=args.scope)
+            if args.file is not None
+            else sync_graph(root, scope=args.scope)
+        )
         if args.json:
             print(json.dumps(stats, ensure_ascii=False, separators=(",", ":"), default=str))
         else:

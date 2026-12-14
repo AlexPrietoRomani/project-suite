@@ -54,7 +54,22 @@ code_graph = _load_module("code_graph")
 
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_NAME = "project-suite-ctx"
-SERVER_VERSION = "1.14.5"
+
+
+def _load_server_version() -> str:
+    """Lee la versión del plugin desde sus manifiestos con fallback estable."""
+    for manifest_name in ("plugin.json", "package.json"):
+        manifest_path = _SCRIPTS_DIR.parent / manifest_name
+        try:
+            version = json.loads(manifest_path.read_text(encoding="utf-8")).get("version")
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(version, str) and version:
+            return version
+    return "1.16.0"
+
+
+SERVER_VERSION = _load_server_version()
 
 MEMORY_SCOPES = ("local", "global", "both")
 GRAPH_SCOPES = ("local", "global")
@@ -130,6 +145,11 @@ def _tool_definitions() -> list[dict]:
                         "description": "default 1 for callers/callees, 2 for impact, 5 for path",
                     },
                     "scope": {"type": "string", "enum": list(GRAPH_SCOPES), "default": "local"},
+                    "full": {
+                        "type": "boolean",
+                        "default": False,
+                        "description": "Incluye el cuerpo completo del símbolo en vez de sus primeras 12 líneas.",
+                    },
                 },
                 "required": ["action"],
             },
@@ -228,6 +248,83 @@ def _anchored_memory_ids(config: dict, root: Path, target: str | None) -> list[i
     return found
 
 
+def _format_graph_with_code(
+    root: Path, rows: list[dict], full: bool = False, max_chars: int = 12000
+) -> tuple[str, bool]:
+    """Añade fragmentos de fuente numerados dentro de un presupuesto común."""
+    graph = _require_code_graph()
+    sections = [graph.format_compact(rows)] if rows else []
+    used_chars = 0
+    truncated = False
+    for row in rows:
+        file_path = row.get("file_path")
+        line_start = row.get("line_start")
+        line_end = row.get("line_end")
+        if row.get("kind") == "file" or not file_path or not line_start:
+            continue
+        source_path = (root / Path(str(file_path))).resolve()
+        try:
+            source_path.relative_to(root.resolve())
+            lines = source_path.read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeDecodeError, ValueError):
+            continue
+        start = max(1, int(line_start))
+        stop = min(len(lines), int(line_end or start))
+        if not full:
+            stop = min(stop, start + 11)
+        snippet = "\n".join(
+            f"{number}: {lines[number - 1]}"
+            for number in range(start, stop + 1)
+        )
+        remaining = max_chars - used_chars
+        if remaining <= 0:
+            truncated = True
+            break
+        symbol = row.get("qualname") or row.get("name")
+
+        def encode_section(code: str) -> str:
+            """Codifica el fragmento como un campo de código visible en MCP."""
+            return "code: " + json.dumps(
+                {"symbol": symbol, "code": code}, ensure_ascii=False
+            )
+
+        section = encode_section(snippet)
+        if len(section) > remaining:
+            low, high = 0, len(snippet)
+            while low < high:
+                middle = (low + high + 1) // 2
+                if len(encode_section(snippet[:middle])) <= remaining:
+                    low = middle
+                else:
+                    high = middle - 1
+            if low == 0:
+                truncated = True
+                break
+            section = encode_section(snippet[:low])
+            truncated = True
+        sections.append(section)
+        used_chars += len(section)
+        if truncated:
+            break
+    if truncated:
+        sections.append("truncated: true")
+        sections.append(
+            "truncation_note: los fragmentos de código superaron el presupuesto "
+            f"de {max_chars} caracteres; los fragmentos restantes se omitieron."
+        )
+    return "\n".join(section for section in sections if section), truncated
+
+
+def _sync_graph_if_head_changed(config: dict) -> None:
+    """Compara HEAD antes de consultar; evita instalar hooks post-merge por harness."""
+    graph = _require_code_graph()
+    graph.sync_if_head_changed(
+        config["root"],
+        db_path=config["graph_db"],
+        scope=config["graph_scope"],
+    )
+
+
 def call_tool(name: str, arguments: dict, config: dict) -> dict:
     """Ejecuta una tool y devuelve su resultado MCP (`content`/`isError`)."""
     root: Path = config["root"]
@@ -275,6 +372,7 @@ def call_tool(name: str, arguments: dict, config: dict) -> dict:
 
         if name == "ctx_graph":
             graph = _require_code_graph()
+            _sync_graph_if_head_changed(config)
             action = arguments.get("action")
             if not isinstance(action, str):
                 raise ToolError("ctx_graph requiere action")
@@ -309,7 +407,9 @@ def call_tool(name: str, arguments: dict, config: dict) -> dict:
                 }[action]
                 rows = query_fn(root, target, depth=depth, scope=scope, db_path=db_path)
                 anchor_target = target
-            text = graph.format_compact(rows)
+            text, _ = _format_graph_with_code(
+                root, rows, full=bool(arguments.get("full", False))
+            )
             memory_ids = _anchored_memory_ids(config, root, anchor_target)
             memories_line = "memories: " + ",".join(str(mid) for mid in memory_ids)
             text = f"{text}\n{memories_line}" if text else memories_line
@@ -539,11 +639,18 @@ def build_argument_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _resolve_root(root: Path) -> Path:
+    """Resuelve un root relativo al cwd real de la worktree del proceso."""
+    if root == Path("."):
+        return Path.cwd().resolve()
+    return root.resolve()
+
+
 def main(argv: list[str] | None = None) -> int:
     """Punto de entrada del servidor MCP stdio."""
     args = build_argument_parser().parse_args(argv)
     config = {
-        "root": Path(args.root).resolve(),
+        "root": _resolve_root(args.root),
         "memory_scope": args.memory_scope,
         "graph_scope": args.graph_scope,
         "memory_db": Path(args.memory_db) if args.memory_db else None,

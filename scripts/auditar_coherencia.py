@@ -59,9 +59,10 @@ import argparse
 import json
 from pathlib import Path
 import re
+import subprocess
 import sqlite3
 import sys
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 # Garantiza la importación de módulos hermanos en el directorio scripts
 SCRIPTS_DIR = Path(__file__).resolve().parent
@@ -124,6 +125,7 @@ EXCLUDED_DIR_NAMES: Set[str] = {
     "__pycache__",
     ".pytest_cache",
     ".mypy_cache",
+    ".worktrees",
 }
 
 # Jerarquía de severidades para ordenación determinista
@@ -424,9 +426,13 @@ def are_types_compatible(type_doc: str, type_code: str) -> bool:
 
 def _find_default_sql_files(root: Path) -> List[Path]:
     """Localiza archivos .sql en el repositorio excluyendo carpetas de dependencias."""
+    git_files = _git_listed_files(root)
+    if git_files is not None:
+        return [path for path in git_files if path.suffix.lower() == ".sql"]
     found: List[Path] = []
     for file_path in root.rglob("*.sql"):
-        if any(part in EXCLUDED_DIR_NAMES for part in file_path.parts):
+        relative = file_path.relative_to(root)
+        if any(part in EXCLUDED_DIR_NAMES for part in relative.parts[:-1]) or _is_worktree_path(relative.parts):
             continue
         found.append(file_path)
     return found
@@ -434,13 +440,49 @@ def _find_default_sql_files(root: Path) -> List[Path]:
 
 def _find_default_sqlite_files(root: Path) -> List[Path]:
     """Localiza archivos SQLite (.db, .sqlite, .sqlite3) excluyendo carpetas no deseadas."""
+    git_files = _git_listed_files(root)
+    if git_files is not None:
+        return [path for path in git_files if path.suffix.lower() in {".db", ".sqlite", ".sqlite3"}]
     found: List[Path] = []
     for pattern in ("*.db", "*.sqlite", "*.sqlite3"):
         for file_path in root.rglob(pattern):
-            if any(part in EXCLUDED_DIR_NAMES for part in file_path.parts):
+            relative = file_path.relative_to(root)
+            if any(part in EXCLUDED_DIR_NAMES for part in relative.parts[:-1]) or _is_worktree_path(relative.parts):
                 continue
             found.append(file_path)
     return found
+
+
+def _git_listed_files(root: Path) -> Optional[List[Path]]:
+    """Lista archivos permitidos por Git o devuelve None para usar el fallback."""
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(root.resolve()), "ls-files", "-z", "-co", "--exclude-standard"],
+            capture_output=True, check=False, timeout=60,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0:
+        return None
+    found = []
+    for raw in proc.stdout.split(b"\0"):
+        if not raw:
+            continue
+        relative = Path(raw.decode("utf-8", errors="replace"))
+        parts = relative.parts
+        if any(part in EXCLUDED_DIR_NAMES for part in parts[:-1]):
+            continue
+        if _is_worktree_path(parts):
+            continue
+        path = root.resolve() / relative
+        if path.is_file():
+            found.append(path)
+    return sorted(found)
+
+
+def _is_worktree_path(parts: Sequence[str]) -> bool:
+    """Indica si una ruta pertenece a un worktree administrado."""
+    return any(tuple(parts[index:index + 2]) in ((".claude", "worktrees"), (".codex", "worktrees")) for index in range(len(parts) - 1))
 
 
 def audit_db_coherence(

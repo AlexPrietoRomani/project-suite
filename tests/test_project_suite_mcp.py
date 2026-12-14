@@ -9,11 +9,15 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = ROOT / "scripts"
 MCP_SCRIPT = SCRIPTS_DIR / "project_suite_mcp.py"
 SUITE_SCRIPT = SCRIPTS_DIR / "suite.py"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+import project_suite_mcp  # noqa: E402
 
 SECRET_TOKEN = "secretoxyz"
 
@@ -163,7 +167,7 @@ class TestMcpContentLength(unittest.TestCase):
                 self.assertEqual(result["protocolVersion"], "2024-11-05")
                 self.assertEqual(result["capabilities"], {"tools": {}})
                 self.assertEqual(result["serverInfo"]["name"], "project-suite-ctx")
-                self.assertEqual(result["serverInfo"]["version"], "1.14.5")
+                self.assertEqual(result["serverInfo"]["version"], "1.16.0")
 
                 # La notificacion no debe producir respuesta: el siguiente
                 # mensaje legible debe ser la respuesta al ping.
@@ -321,6 +325,56 @@ class TestMcpContentLength(unittest.TestCase):
             finally:
                 client.close()
             self.assertEqual(client._proc.returncode, 0)
+
+    def test_ctx_graph_incluye_codigo_full_y_truncado(self) -> None:
+        """Los resultados callers llevan código numerado, full y aviso de presupuesto."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            repo = base / "repo"
+            repo.mkdir()
+            _make_repo(repo)
+            long_body = "".join("    value = 1234567890\n" for _ in range(1800))
+            _write(
+                repo / "a.py",
+                "from b import bar\n\n\ndef run():\n"
+                + long_body
+                + "    return bar(1)\n\n\ndef main():\n    return run()\n",
+            )
+            client = McpClient(repo, base / "memory.db", base / "graph.db")
+            try:
+                default_text = _text_of(
+                    client.call(1, "ctx_graph", {"action": "callers", "target": "bar"})
+                )
+                self.assertIn("code:", default_text)
+                self.assertIn("4: def run():", default_text)
+                self.assertNotIn("16:     value =", default_text)
+                self.assertNotIn("truncated: true", default_text)
+
+                full_text = _text_of(
+                    client.call(
+                        2,
+                        "ctx_graph",
+                        {"action": "callers", "target": "bar", "full": True},
+                    )
+                )
+                self.assertIn("truncated: true", full_text)
+                self.assertIn("truncation_note:", full_text)
+                self.assertIn('"code": "4: def run():', full_text)
+                self.assertIn("16:     value =", full_text)
+            finally:
+                client.close()
+            self.assertEqual(client._proc.returncode, 0)
+
+    def test_root_relativo_resuelve_cwd_de_worktree(self) -> None:
+        """El root por defecto refleja el cwd real de la worktree actual."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            worktree = Path(tmp_dir) / "simulated-worktree"
+            worktree.mkdir()
+            with mock.patch.object(Path, "cwd", return_value=worktree):
+                self.assertEqual(
+                    project_suite_mcp._resolve_root(Path(".")),
+                    worktree.resolve(),
+                )
 
     def test_cl_con_bom_inicial(self) -> None:
         """BOM delante de la primera cabecera CL: respuesta en framing CL."""

@@ -66,7 +66,63 @@ function runLinter(command, args, cwd, timeout) {
   return { ok: true };
 }
 
-function runPostEditLint(repoRoot, filePath, config) {
+const GRAPH_SYNC_EXTS = new Set([
+  '.py', '.js', '.mjs', '.ts', '.tsx', '.rs', '.r', '.sql', '.astro',
+]);
+
+function runPostEditGraphSync(repoRoot, filePath, config, runner) {
+  const skipped = { ok: true, skipped: true };
+  if (!repoRoot || !filePath) return skipped;
+
+  const absolute = path.isAbsolute(filePath) ? filePath : path.resolve(repoRoot, filePath);
+  if (!fs.existsSync(absolute)) return skipped;
+  if (!GRAPH_SYNC_EXTS.has(path.extname(absolute).toLowerCase())) return skipped;
+  // Opt-in estricto: sin db de grafo en el repo objetivo no se spawnea nada.
+  if (!fs.existsSync(path.join(repoRoot, '.project-suite', 'codegraph.db'))) return skipped;
+
+  const run = runner || (config && config.graphSyncRunner) || spawnSync;
+  const pluginScript = path.join(__dirname, '..', 'scripts', 'code_graph.py');
+  const repoScript = path.join(repoRoot, 'scripts', 'code_graph.py');
+  const script = fs.existsSync(pluginScript) ? pluginScript : repoScript;
+  if (!runner && !(config && config.graphSyncRunner) && !fs.existsSync(script)) {
+    const error = `code_graph.py no encontrado (ni en el plugin ni en ${repoRoot})`;
+    process.stderr.write(`project-suite: runPostEditGraphSync fallo: ${error}\n`);
+    return { ok: false, skipped: false, error };
+  }
+
+  const pythonBin = (config && config.pythonBin) || process.env.PROJECT_SUITE_PYTHON || 'python';
+  let result;
+  try {
+    result = run(pythonBin, [script, 'index', '--root', repoRoot, '--file', absolute], {
+      cwd: repoRoot,
+      timeout: 5000,
+      encoding: 'utf8',
+      env: { ...process.env, PYTHONUTF8: '1' },
+    });
+  } catch (e) {
+    const error = String((e && e.message) || e).slice(0, 1500);
+    process.stderr.write(`project-suite: runPostEditGraphSync fallo: ${error}\n`);
+    return { ok: false, skipped: false, error };
+  }
+  if (!result || result.error || result.status !== 0) {
+    const detail = result && result.error
+      ? String(result.error.message || result.error)
+      : `exit ${result ? result.status : '?'}`;
+    const output = `${(result && result.stdout) || ''}${(result && result.stderr) || ''}`.trim();
+    const error = output ? `${detail}: ${output}`.slice(0, 1500) : detail.slice(0, 1500);
+    process.stderr.write(`project-suite: runPostEditGraphSync fallo: ${error}\n`);
+    return { ok: false, skipped: false, error };
+  }
+  return { ok: true, skipped: false };
+}
+
+function runPostEditLint(repoRoot, filePath, config, runner) {
+  // Grafo vivo: independiente del lint (su opt-in es la db); nunca rompe el hook.
+  try {
+    runPostEditGraphSync(repoRoot, filePath, config, runner);
+  } catch (e) {
+    process.stderr.write(`project-suite: runPostEditGraphSync fallo: ${String((e && e.message) || e)}\n`);
+  }
   if (!config || !config.hooks || config.hooks.postEditLint === false) {
     return { ok: true, skipped: true };
   }
@@ -131,5 +187,6 @@ module.exports = {
   readStdinJson,
   checkSpecWriteGuard,
   runPostEditLint,
+  runPostEditGraphSync,
   evaluateStopGate,
 };
