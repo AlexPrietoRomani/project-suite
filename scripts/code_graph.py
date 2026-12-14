@@ -65,6 +65,8 @@ SUPPORTED_EXTENSIONS = frozenset(
     {".py", ".js", ".mjs", ".ts", ".tsx", ".rs", ".r", ".sql", ".astro"}
 )
 
+EXTRACTOR_VERSION = "1.17.1"
+
 LANG_BY_EXT: dict[str, str] = {
     ".py": "py",
     ".js": "js",
@@ -188,7 +190,11 @@ def _connect(db_path: Path) -> sqlite3.Connection:
             if fts_columns:
                 conn.execute("DROP TABLE nodes_fts")
             conn.execute("CREATE VIRTUAL TABLE nodes_fts USING fts5(name, qualname, file_path, signature, docstring)")
-            conn.execute("INSERT INTO nodes_fts(rowid,name,qualname,file_path,signature,docstring) SELECT id,name,qualname,file_path,signature,docstring FROM nodes")
+            for row in conn.execute("SELECT id,name,qualname,file_path,signature,docstring FROM nodes").fetchall():
+                conn.execute(
+                    "INSERT INTO nodes_fts(rowid,name,qualname,file_path,signature,docstring) VALUES (?,?,?,?,?,?)",
+                    (row[0], _split_identifier_tokens(row[1]), row[2], _split_identifier_tokens(row[3]), row[4], row[5]),
+                )
     except sqlite3.OperationalError:
         # SQLite builds without FTS5 retain the indexed nodes table for LIKE fallback.
         pass
@@ -258,6 +264,94 @@ def _clean_text(text: str, family: str, strip_strings: bool) -> str:
             if out[pos] != "\n":
                 out[pos] = " "
 
+    def scan_string(start: int) -> int:
+        """Devuelve el fin (exclusivo) del literal `'...'`/`"..."` en `start`."""
+        quote = text[start]
+        j = start + 1
+        while j < length:
+            if text[j] == "\\" and family != "sql":
+                j += 2
+                continue
+            if text[j] == quote:
+                if family == "sql" and j + 1 < length and text[j + 1] == quote:
+                    j += 2
+                    continue
+                return j + 1
+            if text[j] == "\n":
+                return j
+            j += 1
+        return length
+
+    def process_template_expr(start: int) -> int:
+        """Procesa el interior de un `${...}`; devuelve tras la `}` de cierre.
+
+        Preserva el codigo (llaves anidadas incluidas); solo blanquea
+        comentarios y, si `strip_strings`, los literales internos.
+        """
+        depth = 1
+        pos = start
+        while pos < length:
+            if allow_block and text.startswith("/*", pos):
+                end = text.find("*/", pos + 2)
+                end = length if end < 0 else end + 2
+                blank(pos, end)
+                pos = end
+                continue
+            if text.startswith(line_comment, pos):
+                end = text.find("\n", pos)
+                end = length if end < 0 else end
+                blank(pos, end)
+                pos = end
+                continue
+            char = text[pos]
+            if char in ("'", '"'):
+                end = scan_string(pos)
+                if strip_strings:
+                    blank(pos, end)
+                pos = end
+                continue
+            if char == "`":
+                pos = process_template(pos)
+                continue
+            if char == "{":
+                depth += 1
+            elif char == "}":
+                depth -= 1
+                if depth == 0:
+                    if strip_strings:
+                        blank(pos, pos + 1)
+                    return pos + 1
+            pos += 1
+        return pos
+
+    def process_template(start: int) -> int:
+        """Procesa un template literal; preserva el codigo de cada `${...}`.
+
+        shortcut: sin expresiones `${}` anidadas via llaves en strings del
+        literal externo; se resuelve por escape y por el escaneo de expr.
+        """
+        pos = start + 1
+        segment_start = start
+        while pos < length:
+            char = text[pos]
+            if char == "\\" and family != "sql":
+                pos += 2
+                continue
+            if char == "`":
+                if strip_strings:
+                    blank(segment_start, pos + 1)
+                return pos + 1
+            if char == "$" and pos + 1 < length and text[pos + 1] == "{":
+                if strip_strings:
+                    blank(segment_start, pos + 2)
+                pos = process_template_expr(pos + 2)
+                segment_start = pos
+                continue
+            pos += 1
+        if strip_strings:
+            blank(segment_start, length)
+        return length
+
     while i < length:
         char = text[i]
         if allow_block and text.startswith("/*", i):
@@ -272,21 +366,11 @@ def _clean_text(text: str, family: str, strip_strings: bool) -> str:
             blank(i, end)
             i = end
             continue
+        if char == "`" and "`" in quotes:
+            i = process_template(i)
+            continue
         if char in quotes:
-            j = i + 1
-            while j < length:
-                if text[j] == "\\" and family != "sql":
-                    j += 2
-                    continue
-                if text[j] == char:
-                    if family == "sql" and j + 1 < length and text[j + 1] == char:
-                        j += 2
-                        continue
-                    break
-                if text[j] == "\n" and char != "`":
-                    break
-                j += 1
-            end = min(j + 1, length)
+            end = scan_string(i)
             if strip_strings:
                 blank(i, end)
             i = end
@@ -306,6 +390,27 @@ def _line_text(text: str, pos: int) -> str:
     end = text.find("\n", pos)
     line = text[start : end if end >= 0 else len(text)]
     return line.strip()[:MAX_SIGNATURE_CHARS]
+
+
+def _split_identifier_tokens(text: str) -> str:
+    """Separa identificadores en sub-tokens conservando el token original.
+
+    Ej.: `verificar_cobertura` -> `"verificar_cobertura verificar cobertura"`;
+    `rotuloDeMetodos` -> `"rotuloDeMetodos rotulo de metodos"`.
+    """
+    if not text:
+        return ""
+    originals: list[str] = []
+    sub_tokens: list[str] = []
+    for chunk in re.findall(r"[\w$]+", text, flags=re.UNICODE):
+        originals.append(chunk)
+        spaced = re.sub(
+            r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", chunk
+        )
+        for piece in re.split(r"[_$]+", spaced):
+            if piece:
+                sub_tokens.append(piece.lower())
+    return " ".join([*originals, *sub_tokens])
 
 
 def _truncate(text: str) -> str:
@@ -473,7 +578,7 @@ _JS_CLASS_RE = re.compile(
 )
 _JS_FUNCTION_RE = re.compile(
     r"(?m)^[ \t]*(?:export\s+(?:default\s+)?)?(?:async\s+)?function\s*\*?\s*"
-    r"([A-Za-z_$][\w$]*)\s*(\([^)]*\))"
+    r"([A-Za-z_$][\w$]*)\s*(?:<[^()<>][^()]*>)?\s*(\([^)]*\))"
 )
 _JS_VARIABLE_RE = re.compile(
     r"(?m)^[ \t]*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)"
@@ -494,7 +599,7 @@ _JS_ARROW_RE = re.compile(r"(?m)^[ \t]*(?:export\s+)?(?:default\s+)?(?:const|let
 _JS_FUNCTION_VALUE_RE = re.compile(r"(?m)^[ \t]*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?function\s*\(([^)]*)\)")
 _JS_TYPE_DECL_RE = re.compile(r"(?m)^[ \t]*(?:export\s+)?(?:declare\s+)?(interface|type|enum)\s+([A-Za-z_$][\w$]*)")
 _JS_TYPED_RE = re.compile(r"\b[A-Za-z_$][\w$]*\s*:\s*([A-Z][A-Za-z_$][\w$]*)|\)\s*:\s*([A-Z][A-Za-z_$][\w$]*)|\b(?:extends|implements)\s+([A-Z][A-Za-z_$][\w$]*)|<[A-Z][\w$]*(?:\s*,\s*[^>]*)?>")
-_CALL_RE = re.compile(r"([A-Za-z_$][\w$]*)\s*\(")
+_CALL_RE = re.compile(r"([A-Za-z_$][\w$]*)\s*(?:<[^()<>][^()]*>)?\s*\(")
 _JS_KEYWORDS = frozenset(
     {
         "if",
@@ -603,6 +708,36 @@ def _calls_from_cleaned(
             src_key = MODULE_NAME
         edges.append(_edge(src_key, name, call_kind, call_line))
     return edges
+
+
+def _template_excluded_spans(text: str) -> list[tuple[int, int]]:
+    """Intervalos fuera de la plantilla Astro: frontmatter y `<script>`."""
+    spans: list[tuple[int, int]] = []
+    frontmatter = re.match(r"\A---[^\S\r\n]*\r?\n", text)
+    if frontmatter:
+        closing = re.search(r"(?m)^---[^\S\r\n]*\r?$", text[frontmatter.end():])
+        end = frontmatter.end() + closing.end() if closing else len(text)
+        spans.append((0, end))
+    for match in re.finditer(r"(?is)<script\b[^>]*>.*?(?:</script\s*>|\Z)", text):
+        spans.append(match.span())
+    return spans
+
+
+def _is_generic_call(text: str, start: int) -> bool:
+    """True si el `<...>` en `start` es argumento de tipo seguido de `(`.
+
+    shortcut: un `>` dentro de una funcion-tipo (`() => void`) cierra el
+    escaneo; el lookbehind por identificador cubre el caso habitual.
+    """
+    depth = 0
+    for pos in range(start, min(len(text), start + 500)):
+        if text[pos] == "<":
+            depth += 1
+        elif text[pos] == ">":
+            depth -= 1
+            if depth == 0:
+                return text[pos + 1:].lstrip().startswith("(")
+    return False
 
 
 def _extract_js_like(text: str, family: str = "js") -> tuple[list[dict], list[dict]]:
@@ -743,7 +878,12 @@ def _extract_js_like(text: str, family: str = "js") -> tuple[list[dict], list[di
             edge = _edge(next((s["qualname"] for s in reversed(symbols) if s.get("_pos", -1) <= match.start()), MODULE_NAME), name, "CALLS", _line_at(cleaned, match.start()))
             edge["via"] = "callback"
             edges.append(edge)
-    for match in re.finditer(r"<([A-Z][A-Za-z0-9_$]*)\b", no_comments):
+    excluded_spans = _template_excluded_spans(no_comments)
+    for match in re.finditer(r"(?<![\w$\])])<([A-Z][A-Za-z0-9_$]*)\b", no_comments):
+        if any(start <= match.start() < end for start, end in excluded_spans):
+            continue
+        if _is_generic_call(no_comments, match.start()):
+            continue
         owner = next((s["qualname"] for s in reversed(symbols) if s.get("_pos", -1) <= match.start()), MODULE_NAME)
         edges.append(_edge(owner, match.group(1), "RENDERS", _line_at(no_comments, match.start())))
     for symbol in symbols:
@@ -1021,6 +1161,7 @@ def sync_file(
     file_path: Path | str,
     scope: str = "local",
     db_path: Path | None = None,
+    force: bool = False,
 ) -> dict:
     """Reindexa un único archivo o lo quita si desapareció o se ignora.
 
@@ -1043,6 +1184,7 @@ def sync_file(
         "indexed_files": 0, "skipped_files": 0, "updated_files": 0,
         "deleted_files": 0, "error_files": 0, "errors": [],
         "nodes": 0, "edges": 0, "db_path": str(resolved_db),
+        "forced": bool(force),
     }
     try:
         relative_path = resolved_path.relative_to(resolved_root)
@@ -1098,7 +1240,7 @@ def sync_file(
     conn = _connect(resolved_db)
     try:
         old = conn.execute("SELECT sha256 FROM files WHERE path = ?", (rel,)).fetchone()
-        if old is not None and old[0] == digest:
+        if old is not None and old[0] == digest and not force:
             conn.execute(
                 "UPDATE files SET mtime_ns = ?, size = ?, lang = ? WHERE path = ?",
                 (stat_result.st_mtime_ns, stat_result.st_size, lang, rel),
@@ -1140,7 +1282,7 @@ def sync_file(
                 try:
                     conn.execute(
                         "INSERT INTO nodes_fts(rowid, name, qualname, file_path, signature, docstring) VALUES (?,?,?,?,?,?)",
-                        (node_id, node["name"], node["qualname"], rel, node["signature"], node.get("docstring", "")),
+                        (node_id, _split_identifier_tokens(node["name"]), node["qualname"], _split_identifier_tokens(rel), node["signature"], node.get("docstring", "")),
                     )
                 except sqlite3.OperationalError:
                     pass
@@ -1261,7 +1403,7 @@ def _resolve_all_edges(conn: sqlite3.Connection) -> None:
 
 
 def sync_graph(
-    root: Path, db_path: Path | None = None, scope: str = "local"
+    root: Path, db_path: Path | None = None, scope: str = "local", force: bool = False
 ) -> dict:
     """Sincroniza el grafo con el disco de forma incremental y tolerante a errores.
 
@@ -1274,11 +1416,12 @@ def sync_graph(
         root (Path): Raiz del repositorio a indexar.
         db_path (Path | None): Ruta explicita de la base; None la deriva de `scope`.
         scope (str): `"local"` o `"global"` cuando `db_path` es None.
+        force (bool): Fuerza reindexado completo ignorando `mtime`/`sha256`.
 
     Returns:
         dict: Estadisticas de la corrida (`indexed_files`, `skipped_files`,
         `updated_files`, `deleted_files`, `error_files`, `errors`, `nodes`,
-        `edges`, `db_path`).
+        `edges`, `db_path`, `forced`).
     """
     root = Path(root)
     resolved_db = _resolve_db_path(root, scope, db_path)
@@ -1292,6 +1435,7 @@ def sync_graph(
         "nodes": 0,
         "edges": 0,
         "db_path": str(resolved_db),
+        "forced": False,
     }
     if not root.is_dir():
         stats["errors"].append(f"root_no_existe:{root}")
@@ -1305,6 +1449,20 @@ def sync_graph(
 
     conn = _connect(resolved_db)
     try:
+        version_row = conn.execute(
+            "SELECT value FROM meta WHERE key = 'extractor_version'"
+        ).fetchone()
+        stored_version = version_row[0] if version_row else None
+        should_force = bool(force or stored_version != EXTRACTOR_VERSION)
+        stats["forced"] = should_force
+        if should_force:
+            try:
+                conn.execute("DELETE FROM nodes_fts")
+            except sqlite3.OperationalError:
+                pass
+            conn.execute("DELETE FROM edges")
+            conn.execute("DELETE FROM nodes")
+            conn.execute("DELETE FROM files")
         existing = {
             row["path"]: row
             for row in conn.execute(
@@ -1414,7 +1572,7 @@ def sync_graph(
                 try:
                     conn.execute(
                         "INSERT INTO nodes_fts(rowid,name,qualname,file_path,signature,docstring) VALUES (?,?,?,?,?,?)",
-                        (node_id, node["name"], node["qualname"], rel_path, node["signature"], node.get("docstring", "")),
+                        (node_id, _split_identifier_tokens(node["name"]), node["qualname"], _split_identifier_tokens(rel_path), node["signature"], node.get("docstring", "")),
                     )
                 except sqlite3.OperationalError:
                     pass
@@ -1432,6 +1590,10 @@ def sync_graph(
 
         _resolve_all_edges(conn)
         _store_last_head(conn, root.resolve())
+        conn.execute(
+            "INSERT OR REPLACE INTO meta(key, value) VALUES ('extractor_version', ?)",
+            (EXTRACTOR_VERSION,),
+        )
         conn.commit()
         stats["nodes"] = conn.execute("SELECT COUNT(*) FROM nodes").fetchone()[0]
         stats["edges"] = conn.execute("SELECT COUNT(*) FROM edges").fetchone()[0]
@@ -1565,21 +1727,96 @@ def query_find(
             q = query.strip()
             if not q:
                 return {"results": []}
-            like = "%" + q + "%"
-            params = [q, q + "%", like, q, like, max(1, limit)]
-            sql = "SELECT n.*, (SELECT COUNT(*) FROM edges e WHERE e.dst_id=n.id) callers_count, CASE WHEN n.name=? THEN 0 WHEN n.name LIKE ? THEN 1 WHEN n.name LIKE ? THEN 2 ELSE 3 END rank FROM nodes n WHERE n.name LIKE ? OR EXISTS(SELECT 1 FROM nodes_fts f WHERE f.rowid=n.id AND nodes_fts MATCH ?) ORDER BY rank, n.file_path, n.line_start LIMIT ?"
-            # FTS5 parser operators are user input; quote each token for a literal search.
-            params[4] = " OR ".join('"' + token.replace('"', '""') + '"' for token in q.split())
+            q_lower = q.lower()
+            stopwords = {
+                "de", "la", "el", "en", "para", "por", "con", "the", "of", "to",
+                "and", "in", "los", "las", "un", "una", "del", "al",
+            }
+            terms: set[str] = set()
+            for raw in re.findall(r"[\w$]+", q, flags=re.UNICODE):
+                for token in _split_identifier_tokens(raw).lower().split():
+                    if len(token) > 1 and token not in stopwords:
+                        terms.add(token)
+            if not terms:
+                terms = {q_lower}
+            # FTS5: OR de terminos con prefijo si >= 3 chars (operadores citados).
+            fts_expr = " OR ".join(
+                ('"' + token.replace('"', '""') + '"*') if len(token) >= 3
+                else ('"' + token.replace('"', '""') + '"')
+                for token in sorted(terms)
+            )
+            candidates: dict[int, dict] = {}
+            bm25_by_id: dict[int, float] = {}
             try:
-                rows = conn.execute(sql, params).fetchall()
+                for row in conn.execute(
+                    "SELECT n.*, (SELECT COUNT(*) FROM edges e WHERE e.dst_id=n.id) callers_count,"
+                    " bm25(nodes_fts) AS bm25_score FROM nodes n"
+                    " JOIN nodes_fts ON nodes_fts.rowid = n.id"
+                    " WHERE nodes_fts MATCH ? ORDER BY bm25(nodes_fts)",
+                    (fts_expr,),
+                ).fetchall():
+                    item = dict(row)
+                    candidates[item["id"]] = item
+                    bm25_by_id[item["id"]] = float(item.get("bm25_score") or 0.0)
             except sqlite3.OperationalError:
-                rows = conn.execute("SELECT n.*, (SELECT COUNT(*) FROM edges e WHERE e.dst_id=n.id) callers_count, CASE WHEN n.name=? THEN 0 WHEN n.name LIKE ? THEN 1 WHEN n.name LIKE ? THEN 2 ELSE 3 END rank FROM nodes n WHERE n.name LIKE ? OR n.signature LIKE ? OR n.docstring LIKE ? ORDER BY rank,n.file_path,n.line_start LIMIT ?", [q, q+"%", like, like, like, like, max(1,limit)]).fetchall()
+                pass
+            like_clauses = []
+            like_params: list[str] = []
+            for token in sorted(terms):
+                like_clauses.append(
+                    "(n.name LIKE ? OR n.qualname LIKE ? OR n.file_path LIKE ?"
+                    " OR n.signature LIKE ? OR n.docstring LIKE ?)"
+                )
+                like_params.extend([f"%{token}%"] * 5)
+            like_clauses.append("(n.name LIKE ? OR lower(n.name)=lower(?) OR lower(n.name) LIKE lower(?))")
+            like_params.extend(("%" + q + "%", q, q + "%"))
+            for row in conn.execute(
+                "SELECT n.*, (SELECT COUNT(*) FROM edges e WHERE e.dst_id=n.id) callers_count"
+                f" FROM nodes n WHERE {' OR '.join(like_clauses)}",
+                like_params,
+            ).fetchall():
+                item = dict(row)
+                candidates.setdefault(item["id"], item)
+
+            def _tokens(value: object) -> set[str]:
+                return set(_split_identifier_tokens(str(value or "")).lower().split())
+
+            ranked = []
+            for item in candidates.values():
+                name_tokens = _tokens(item.get("name"))
+                file_tokens = _tokens(item.get("file_path"))
+                sig_tokens = _tokens(item.get("signature"))
+                doc_tokens = _tokens(item.get("docstring"))
+                all_tokens = name_tokens | file_tokens | sig_tokens | doc_tokens
+                name_lower = str(item.get("name") or "").lower()
+                exact_or_prefix = (
+                    2 if name_lower == q_lower
+                    else 1 if q_lower and name_lower.startswith(q_lower)
+                    else 0
+                )
+                matched = len(terms & all_tokens)
+                weighted = sum(
+                    (10 if token in name_tokens else 0)
+                    + (4 if token in file_tokens else 0)
+                    + (3 if token in sig_tokens else 0)
+                    + (1 if token in doc_tokens else 0)
+                    for token in terms
+                )
+                ranked.append((
+                    -exact_or_prefix, -matched, -weighted,
+                    bm25_by_id.get(item["id"], 0.0),
+                    str(item.get("file_path") or ""), item.get("line_start") or 0,
+                    str(item.get("name") or ""), item,
+                ))
+            ranked.sort(key=lambda entry: entry[:7])
+            rows = [entry[7] for entry in ranked[: max(1, limit)]]
         if identifiers:
             rows = conn.execute(sql, params).fetchall()
         results = []
         for row in rows:
             item = dict(row)
             item.pop("rank", None)
+            item.pop("bm25_score", None)
             path = Path(root) / item["file_path"]
             try:
                 lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
@@ -2042,6 +2279,7 @@ def build_argument_parser() -> argparse.ArgumentParser:
     index_parser = subparsers.add_parser("index", help="Sincroniza el indice.")
     add_common(index_parser)
     index_parser.add_argument("--file", type=Path, default=None, help="Reindexa un archivo sin recorrer el repo.")
+    index_parser.add_argument("--force", "--rebuild", action="store_true", help="Fuerza reindexado completo ignorando mtime/sha256.")
 
     for command in ("callers", "callees", "impact"):
         sub = subparsers.add_parser(command, help=f"Consulta {command}.")
@@ -2091,14 +2329,14 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "index":
         stats = (
-            sync_file(root, args.file, scope=args.scope)
+            sync_file(root, args.file, scope=args.scope, force=args.force)
             if args.file is not None
-            else sync_graph(root, scope=args.scope)
+            else sync_graph(root, scope=args.scope, force=args.force)
         )
         if args.json:
             print(json.dumps(stats, ensure_ascii=False, separators=(",", ":"), default=str))
         else:
-            for key in ("indexed_files", "skipped_files", "updated_files", "deleted_files", "error_files", "nodes", "edges"):
+            for key in ("indexed_files", "skipped_files", "updated_files", "deleted_files", "error_files", "nodes", "edges", "forced"):
                 print(f"{key}={stats[key]}")
             print(f"db_path={stats['db_path']}")
         return 0
