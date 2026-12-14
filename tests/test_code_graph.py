@@ -1225,5 +1225,85 @@ class TestReindexFixes(unittest.TestCase):
             self.assertGreaterEqual(camel["results"][0]["callers_count"], 1)
 
 
+class TestPromptIndex(unittest.TestCase):
+    """Valida el indice compacto `codegraph-prompt-index.json` precomputado."""
+
+    def _load_prompt_index(self, repo: Path) -> dict:
+        """Lee el JSON del indice junto a `codegraph.db`."""
+        path = repo / ".project-suite" / code_graph.PROMPT_INDEX_FILENAME
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def _make_repo(self, repo: Path) -> None:
+        """Repo minimo: `target` recibe dos llamadas desde `caller.py`."""
+        _write(repo / "target.py", "def target():\n    return 1\n")
+        _write(
+            repo / "caller.py",
+            "def caller():\n"
+            "    return target()\n\n\n"
+            "def other():\n"
+            "    return target()\n",
+        )
+
+    def test_sync_graph_genera_prompt_index_exacto(self) -> None:
+        """sync_graph crea el indice con version 1 y entradas exactas."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            self._make_repo(repo)
+            code_graph.sync_graph(repo)
+            prompt_path = repo / ".project-suite" / "codegraph-prompt-index.json"
+            self.assertTrue(prompt_path.is_file())
+            self.assertEqual(code_graph.EXTRACTOR_VERSION, "1.17.2")
+            payload = self._load_prompt_index(repo)
+            self.assertEqual(payload["version"], 1)
+            self.assertEqual(
+                payload["byName"],
+                {
+                    "caller": [["caller", "function", "caller.py", 1, 0]],
+                    "other": [["other", "function", "caller.py", 5, 0]],
+                    "target": [["target", "function", "target.py", 1, 2]],
+                },
+            )
+            self.assertNotIn("<module>", payload["byName"])
+            raw = prompt_path.read_text(encoding="utf-8")
+            self.assertNotIn("\n", raw)
+            self.assertNotIn(": ", raw)
+
+    def test_sync_file_actualiza_prompt_index(self) -> None:
+        """sync_file refleja al instante un simbolo recien agregado."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            self._make_repo(repo)
+            code_graph.sync_graph(repo)
+            self.assertNotIn("fresh_symbol", self._load_prompt_index(repo)["byName"])
+            _write(
+                repo / "fresh.py",
+                "def fresh_symbol():\n    return target()\n",
+            )
+            stats = code_graph.sync_file(repo, "fresh.py")
+            self.assertEqual(stats["indexed_files"], 1)
+            payload = self._load_prompt_index(repo)
+            self.assertEqual(
+                payload["byName"]["fresh_symbol"],
+                [["fresh_symbol", "function", "fresh.py", 1, 0]],
+            )
+            # La nueva llamada tambien sube el conteo de invocantes de target.
+            self.assertEqual(payload["byName"]["target"][0][4], 3)
+
+    def test_sync_graph_regenera_prompt_index_borrado(self) -> None:
+        """Sin cambios de fuente, sync_graph regenera el indice si falta."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            self._make_repo(repo)
+            code_graph.sync_graph(repo)
+            before = self._load_prompt_index(repo)
+            prompt_path = repo / ".project-suite" / code_graph.PROMPT_INDEX_FILENAME
+            prompt_path.unlink()
+            self.assertFalse(prompt_path.exists())
+            stats = code_graph.sync_graph(repo)
+            self.assertEqual(stats["indexed_files"], 0)
+            self.assertTrue(prompt_path.is_file())
+            self.assertEqual(self._load_prompt_index(repo), before)
+
+
 if __name__ == "__main__":
     unittest.main()

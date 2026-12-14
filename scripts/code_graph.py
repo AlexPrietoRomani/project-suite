@@ -65,7 +65,8 @@ SUPPORTED_EXTENSIONS = frozenset(
     {".py", ".js", ".mjs", ".ts", ".tsx", ".rs", ".r", ".sql", ".astro"}
 )
 
-EXTRACTOR_VERSION = "1.17.1"
+EXTRACTOR_VERSION = "1.17.2"
+PROMPT_INDEX_FILENAME = "codegraph-prompt-index.json"
 
 LANG_BY_EXT: dict[str, str] = {
     ".py": "py",
@@ -1205,6 +1206,7 @@ def sync_file(
                 )
                 _resolve_all_edges(conn)
                 conn.commit()
+                _write_prompt_index(conn, resolved_db)
                 stats["nodes"] = conn.execute("SELECT COUNT(*) FROM nodes").fetchone()[0]
                 stats["edges"] = conn.execute("SELECT COUNT(*) FROM edges").fetchone()[0]
             finally:
@@ -1303,6 +1305,7 @@ def sync_file(
             stats["indexed_files"] = 1
         _resolve_all_edges(conn)
         conn.commit()
+        _write_prompt_index(conn, resolved_db)
         stats["nodes"] = conn.execute("SELECT COUNT(*) FROM nodes").fetchone()[0]
         stats["edges"] = conn.execute("SELECT COUNT(*) FROM edges").fetchone()[0]
     finally:
@@ -1400,6 +1403,60 @@ def _resolve_all_edges(conn: sqlite3.Connection) -> None:
         dst_id = lookup(row["dst_name"], row["src_file"])
         if dst_id is not None and dst_id != row["dst_id"]:
             conn.execute("UPDATE edges SET dst_id = ? WHERE id = ?", (dst_id, row["id"]))
+
+
+def _write_prompt_index(con: sqlite3.Connection, db_path: Path) -> Path:
+    """Escribe el indice compacto para el gancho de prompt.
+
+    Agrupa los nodos (sin `<module>`) por `name.lower()` con su conteo de
+    aristas entrantes, ordenados por `callers_count DESC, file_path ASC,
+    line_start ASC` y limitado a 5 homologos por nombre. La escritura es
+    atomica (`.tmp` + `os.replace`) y el JSON va minificado en UTF-8.
+
+    Args:
+        con (sqlite3.Connection): Conexion abierta a la base del grafo.
+        db_path (Path): Ruta de `codegraph.db`; el indice va en su carpeta.
+
+    Returns:
+        Path: Ruta del `codegraph-prompt-index.json` escrito.
+    """
+    rows = con.execute(
+        """
+        SELECT n.name, n.kind, n.file_path, n.line_start,
+               COUNT(e.id) AS callers_count
+        FROM nodes n LEFT JOIN edges e ON e.dst_id = n.id
+        WHERE n.name <> ?
+        GROUP BY n.id
+        ORDER BY callers_count DESC, n.file_path ASC, n.line_start ASC
+        """,
+        (MODULE_NAME,),
+    ).fetchall()
+    by_name: dict[str, list[list]] = {}
+    for row in rows:
+        entries = by_name.setdefault(row["name"].lower(), [])
+        if len(entries) < 5:
+            entries.append(
+                [
+                    row["name"],
+                    row["kind"],
+                    row["file_path"],
+                    row["line_start"] or 0,
+                    int(row["callers_count"]),
+                ]
+            )
+    payload = {
+        "version": 1,
+        "byName": {key: by_name[key] for key in sorted(by_name)},
+    }
+    target = Path(db_path).parent / PROMPT_INDEX_FILENAME
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = target.with_name(target.name + ".tmp")
+    tmp_path.write_text(
+        json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+        encoding="utf-8",
+    )
+    os.replace(tmp_path, target)
+    return target
 
 
 def sync_graph(
@@ -1597,6 +1654,13 @@ def sync_graph(
         conn.commit()
         stats["nodes"] = conn.execute("SELECT COUNT(*) FROM nodes").fetchone()[0]
         stats["edges"] = conn.execute("SELECT COUNT(*) FROM edges").fetchone()[0]
+        changed = (
+            stats["indexed_files"] or stats["updated_files"]
+            or stats["deleted_files"] or stats["error_files"]
+        )
+        prompt_index = Path(resolved_db).parent / PROMPT_INDEX_FILENAME
+        if changed or not prompt_index.is_file():
+            _write_prompt_index(conn, resolved_db)
     finally:
         conn.close()
     # Alias comodos para consumidores que esperan nombres cortos.
