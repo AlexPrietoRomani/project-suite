@@ -13,6 +13,7 @@ const path = require('path');
 const {
   checkSpecWriteGuard,
   runPostEditLint,
+  runPostEditGraphSync,
   evaluateStopGate,
 } = require('../../hooks/project-suite-guardrails');
 
@@ -129,6 +130,103 @@ test('runPostEditLint only runs clippy for .rs files when Cargo.toml exists', ()
   fs.writeFileSync(path.join(repo, 'Cargo.toml'), '[package]\nname = "x"\n');
   const withCargo = withEmptyPath(() => runPostEditLint(repo, file, { hooks: {} }));
   assert.deepEqual(withCargo, { ok: true, skipped: true });
+});
+
+// ---------------------------------------------------------------------------
+// runPostEditGraphSync
+// ---------------------------------------------------------------------------
+
+function mkRepoWithDb() {
+  const repo = mkRepo();
+  fs.mkdirSync(path.join(repo, '.project-suite'), { recursive: true });
+  fs.writeFileSync(path.join(repo, '.project-suite', 'codegraph.db'), '');
+  return repo;
+}
+
+function captureStderr(fn) {
+  const original = process.stderr.write;
+  let text = '';
+  process.stderr.write = (chunk) => { text += chunk; return true; };
+  try {
+    return [fn(), text];
+  } finally {
+    process.stderr.write = original;
+  }
+}
+
+test('runPostEditGraphSync skips without .project-suite/codegraph.db and spawns nothing', () => {
+  const repo = mkRepo();
+  const file = path.join(repo, 'app.py');
+  fs.writeFileSync(file, 'print(1)\n');
+  let called = false;
+  const result = runPostEditGraphSync(repo, file, {}, () => { called = true; });
+  assert.deepEqual(result, { ok: true, skipped: true });
+  assert.equal(called, false);
+});
+
+test('runPostEditGraphSync warns on stderr and never throws when the command fails', () => {
+  const repo = mkRepoWithDb();
+  const file = path.join(repo, 'app.py');
+  fs.writeFileSync(file, 'print(1)\n');
+  const failing = () => ({ status: 1, stdout: '', stderr: 'boom' });
+
+  const [result, errText] = captureStderr(() => runPostEditGraphSync(repo, file, {}, failing));
+  assert.equal(result.ok, false);
+  assert.equal(result.skipped, false);
+  assert.match(result.error, /boom/);
+  assert.match(errText, /runPostEditGraphSync fallo/);
+
+  const [thrownResult] = captureStderr(() =>
+    runPostEditGraphSync(repo, file, {}, () => { throw new Error('spawn exploded'); }));
+  assert.equal(thrownResult.ok, false);
+  assert.match(thrownResult.error, /spawn exploded/);
+});
+
+test('runPostEditGraphSync skips unsupported extensions even with the db present', () => {
+  const repo = mkRepoWithDb();
+  const file = path.join(repo, 'README.md');
+  fs.writeFileSync(file, '# x\n');
+  let called = false;
+  const result = runPostEditGraphSync(repo, file, {}, () => { called = true; });
+  assert.deepEqual(result, { ok: true, skipped: true });
+  assert.equal(called, false);
+});
+
+test('runPostEditGraphSync invokes code_graph.py index --root/--file for a .py file', () => {
+  const repo = mkRepoWithDb();
+  const file = path.join(repo, 'app.py');
+  fs.writeFileSync(file, 'print(1)\n');
+  const calls = [];
+  const runner = (bin, args, opts) => { calls.push([bin, args, opts]); return { status: 0, stdout: '', stderr: '' }; };
+
+  const result = runPostEditGraphSync(repo, file, { pythonBin: 'py-stub' }, runner);
+  assert.deepEqual(result, { ok: true, skipped: false });
+  assert.equal(calls.length, 1);
+  const [bin, args, opts] = calls[0];
+  assert.equal(bin, 'py-stub');
+  assert.match(args[0].replace(/\\/g, '/'), /scripts\/code_graph\.py$/);
+  assert.deepEqual(args.slice(1), ['index', '--root', repo, '--file', file]);
+  assert.equal(opts.cwd, repo);
+  assert.equal(opts.timeout, 5000);
+  assert.equal(opts.env.PYTHONUTF8, '1');
+});
+
+test('runPostEditLint triggers graph sync and a graph failure never breaks the lint result', () => {
+  const repo = mkRepoWithDb();
+  const file = path.join(repo, 'app.js'); // sin linter propio: el lint hace skip
+  fs.writeFileSync(file, 'console.log(1);\n');
+  const calls = [];
+  const okRunner = (...a) => { calls.push(a); return { status: 0, stdout: '', stderr: '' }; };
+
+  assert.deepEqual(runPostEditLint(repo, file, { hooks: {} }, okRunner), { ok: true, skipped: true });
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0][1].slice(1), ['index', '--root', repo, '--file', file]);
+
+  const failRunner = () => ({ status: 2, stdout: '', stderr: 'nope' });
+  const [result, errText] = captureStderr(() =>
+    runPostEditLint(repo, file, { hooks: {} }, failRunner));
+  assert.deepEqual(result, { ok: true, skipped: true });
+  assert.match(errText, /runPostEditGraphSync fallo/);
 });
 
 // ---------------------------------------------------------------------------
