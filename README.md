@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.14.4-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.14.5-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837?style=flat-square" alt="npm package">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20opencode%20%7C%20Antigravity%20%7C%20Codex-111111?style=flat-square" alt="Works with Claude Code, opencode, Antigravity and Codex">
   <img src="https://img.shields.io/badge/skills-25-111111?style=flat-square" alt="25 skills">
@@ -73,6 +73,10 @@ Since **1.12.0**, one deterministic Node engine (`hooks/project-suite-guardrails
 - **`PreToolUse` — `protectSpecs`:** blocks edits to approved specs (`description_proyecto.md`, `architecture.md`, `diseno_db.md`) once a plan exists; override with `PROJECT_SUITE_ALLOW_SPEC_EDIT=1`.
 - **`PostToolUse` — `postEditLint`:** runs `ruff check --no-fix` on `.py` and `cargo clippy` on `.rs`, skipping silently when the tool is not installed.
 - **`Stop` — `stopGate`:** warns or blocks on a stale board or `architecture.html`; configured as `off` / `warn` / `block` in `.project-suite/config.json`, with anti-loop protection (`stop_hook_active` / `continuationActive`).
+
+### 1.14.5 — `ctx_graph` depth=1 default and real 4-harness verification
+
+A patch release: `ctx_graph` `callers`/`callees` now default to `depth=1` (direct neighbours only, no oversized traversals), and the MCP surface is verified with real clients on all four harnesses (Claude Code `haiku` OAuth, Codex `luna`, Antigravity `hydrogen`, OpenCode `muse-ember-1.1-free`). Prepared in the PR branch, not yet published.
 
 ### 1.14.4 — real-client verification with Codex and Claude Code (via Ollama)
 
@@ -321,7 +325,7 @@ Example `.codex-plugin/plugin.json`:
 ```json
 {
   "name": "project-suite",
-  "version": "1.14.4",
+  "version": "1.14.5",
   "description": "Spec-driven project scaffolder and governor",
   "skills": "./skills/",
   "commands": "./commands/",
