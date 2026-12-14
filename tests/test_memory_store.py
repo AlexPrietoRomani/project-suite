@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import sys
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -34,6 +36,19 @@ class MemoryStoreTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         pass
+
+    def test_fallback_anchors_respect_gitignore_and_exclusions(self) -> None:
+        subprocess.run(["git", "-C", str(self.root), "init", "-q"], check=True)
+        (self.root / ".gitignore").write_text("ignored/\n", encoding="utf-8")
+        for name in ("scripts/a.py", "ignored/x.py", ".claude/worktrees/x.py", ".worktrees/x.py", ".venv/x.py"):
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("x = 1\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(self.root), "add", ".gitignore", "scripts/a.py"], check=True)
+        self.assertEqual(
+            memory_store._fallback_existing_anchors(self.root)[0],
+            {".gitignore", "scripts/a.py", "scripts/b.py"},
+        )
 
     def test_save_and_dedup(self) -> None:
         first = memory_store.save_memory(self.root, title="Lección WAL", body="Usar WAL en Windows",
@@ -274,6 +289,73 @@ class MemoryStoreTests(unittest.TestCase):
         self.assertEqual(result["imported"], 1)
         self.assertFalse(log_path.exists())
         self.assertTrue((self.root / ".project-suite" / "archive" / "log.md").exists())
+
+    def test_migrate_without_archive_log_byte_identical(self) -> None:
+        """Sin --archive, log.md queda byte a byte igual (incluso con --gitignore)."""
+        log_path = self._write_log()
+        before_bytes = log_path.read_bytes()
+        result = memory_store.migrate_log_md(self.root, log_path=log_path, scope="local",
+                                             db_path=self.local_db, gitignore=True)
+        self.assertEqual(result["imported"], 1)
+        self.assertTrue(log_path.exists())
+        self.assertEqual(before_bytes, log_path.read_bytes())
+
+    def test_migrate_dry_run_lists_everything_and_writes_nothing(self) -> None:
+        """--dry-run lista entradas/.gitignore/config/archive sin escribir nada."""
+        log_path = self._write_log()
+        before_bytes = log_path.read_bytes()
+        dry = memory_store.migrate_log_md(self.root, log_path=log_path, scope="local",
+                                          dry_run=True, db_path=self.local_db,
+                                          gitignore=True, archive=True)
+        self.assertEqual(dry["total"], 1)
+        self.assertEqual(dry["entries_count"], 1)
+        self.assertEqual(dry["entry_titles"], ["Error cp1252 en tablero"])
+        self.assertEqual(dry["entries"][0]["title"], "Error cp1252 en tablero")
+        self.assertEqual(dry["gitignore"]["lines_to_add"],
+                         ["docs/logs/log.md", ".project-suite/*.db"])
+        self.assertTrue(dry["gitignore"]["would_create"])
+        self.assertTrue(dry["gitignore_would_update"])
+        self.assertEqual(dry["config"]["would_set"], {"memory.scope": "local"})
+        self.assertIn("memory.scope", dry["config"]["changed_fields"])
+        self.assertTrue(dry["config"]["would_create"])
+        self.assertTrue(dry["config_would_update"])
+        self.assertTrue(dry["archive"]["would_archive"])
+        self.assertTrue(dry["would_archive"])
+        self.assertTrue(dry["archive"]["destination"].endswith(
+            ".project-suite/archive/log.md") or dry["archive"]["destination"].endswith(
+            ".project-suite\\archive\\log.md"))
+        self.assertIn(".gitignore", dry["would_touch_files"])
+        self.assertIn(".project-suite/config.json", dry["would_touch_files"])
+        self.assertEqual(dry["touched_files"], [])
+        self.assertFalse(dry["gitignore_updated"])
+        self.assertFalse(dry["config_updated"])
+        # Nada en disco: ni DB, ni .gitignore, ni config.json, ni archive; log intacto.
+        self.assertFalse(self.local_db.exists())
+        self.assertFalse((self.root / ".gitignore").exists())
+        self.assertFalse((self.root / ".project-suite" / "config.json").exists())
+        self.assertFalse((self.root / ".project-suite" / "archive" / "log.md").exists())
+        self.assertEqual(before_bytes, log_path.read_bytes())
+
+    def test_migrate_reports_gitignore_and_config_changes(self) -> None:
+        """migrate real sin --archive reporta en el dict qué tocó en .gitignore/config."""
+        log_path = self._write_log()
+        (self.root / ".project-suite").mkdir(exist_ok=True)
+        (self.root / ".project-suite" / "config.json").write_text('{"otra": 1}\n', encoding="utf-8")
+        result = memory_store.migrate_log_md(self.root, log_path=log_path, scope="local",
+                                             db_path=self.local_db, gitignore=True)
+        self.assertTrue(result["gitignore_updated"])
+        self.assertTrue(result["config_updated"])
+        self.assertIn("docs/logs/log.md", result["gitignore_added_lines"])
+        self.assertIn("memory.scope", result["config_changed_fields"])
+        self.assertIn(".gitignore", result["touched_files"])
+        self.assertIn(".project-suite/config.json", result["touched_files"])
+        self.assertIn('"gitignore_updated": true', json.dumps(result))
+        # Segunda pasada: ya cubierto y correcto -> no reporta cambios nuevos.
+        again = memory_store.migrate_log_md(self.root, log_path=log_path, scope="local",
+                                            db_path=self.local_db, gitignore=True)
+        self.assertFalse(again["gitignore_updated"])
+        self.assertFalse(again["config_updated"])
+        self.assertEqual(again["touched_files"], [])
 
     def test_export_and_detail_and_cli(self) -> None:
         saved = memory_store.save_memory(self.root, title="Exportable", body="cuerpo exportable único",
