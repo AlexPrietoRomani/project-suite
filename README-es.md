@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.16.0-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.17.0-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837×style=flat-square" alt="paquete npm">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20opencode%20%7C%20Antigravity%20%7C%20Codex-111111?style=flat-square" alt="Works with Claude Code, opencode, Antigravity and Codex">
   <img src="https://img.shields.io/badge/skills-25-111111?style=flat-square" alt="25 skills">
@@ -78,6 +78,13 @@ Desde **1.12.0**, un único motor Node determinista (`hooks/project-suite-guardr
 
 - **El indexador respeta `.gitignore` (1.15.1):** dentro de un repo git, `code_graph.py` indexa solo lo que git conoce (`git ls-files -co --exclude-standard`), omitiendo carpetas ignoradas y `.claude/worktrees/`; fuera de git recorre el disco como antes.
 - **Recorrido git-aware extendido (1.15.2):** el mismo recorrido git-aware que respeta `.gitignore` y excluye worktrees se extiende ahora a `repo_map.py`, `auditar_coherencia.py`, `memory_store.py` y `code_graph.py`; se resincroniza `architecture.html`.
+
+### 1.17.0 — paridad CodeGraph: cobertura completa de TypeScript/Astro, búsqueda de código y contexto opt-in por prompt
+
+- **Cobertura completa de TypeScript y Astro en `code_graph.py`:** `const` arrow/function, métodos, tipos/interfaces/genéricos/`import type`, frontmatter y `<script>` de `.astro`, y render `<Componente>` como arista `RENDERS`.
+- **Callbacks dinámicos básicos pasados por nombre** (`arr.map(f)`, `addEventListener`, `setTimeout`) registrados como aristas `CALLS` con `via=callback`.
+- **Nueva acción `ctx_graph action=find`** (FTS5 + nombre exacto/prefijo/subcadena) que devuelve símbolo, tipo, `archivo:línea`, `callers_count` y código acotado.
+- **Hook opt-in `UserPromptSubmit`** (`hooks.promptGraphContext: true` en `.project-suite/config.json`, apagado por defecto) que inyecta hasta 5 símbolos relevantes (`<= 1500` chars, `< 300 ms`).
 
 ### 1.16.0 — grafo vivo, fragmentos de código fuente, migración segura y soporte de worktrees
 
@@ -344,7 +351,7 @@ Estructura de `.codex-plugin/plugin.json`:
 ```json
 {
   "name": "project-suite",
-  "version": "1.16.0",
+  "version": "1.17.0",
   "description": "Spec-driven project scaffolder and governor",
   "skills": "./skills/",
   "commands": "./commands/",

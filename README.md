@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.16.0-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.17.0-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837×style=flat-square" alt="npm package">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20opencode%20%7C%20Antigravity%20%7C%20Codex-111111?style=flat-square" alt="Works with Claude Code, opencode, Antigravity and Codex">
   <img src="https://img.shields.io/badge/skills-25-111111?style=flat-square" alt="25 skills">
@@ -78,6 +78,13 @@ Since **1.12.0**, one deterministic Node engine (`hooks/project-suite-guardrails
 
 - **Indexer honours `.gitignore` (1.15.1):** inside a git repo `code_graph.py` indexes only files git knows (`git ls-files -co --exclude-standard`), skipping gitignored folders and `.claude/worktrees/`; outside git it falls back to a directory walk.
 - **Git-aware walk extended (1.15.2):** the same git-aware traversal that respects `.gitignore` and excludes worktrees now extends to `repo_map.py`, `auditar_coherencia.py`, `memory_store.py` and `code_graph.py`; `architecture.html` is resynchronized.
+
+### 1.17.0 — CodeGraph parity: full TypeScript/Astro coverage, code search and opt-in prompt context
+
+- **Full TypeScript and Astro coverage in `code_graph.py`:** `const` arrow/function declarations, methods, types/interfaces/generics/`import type`, `.astro` frontmatter and `<script>`, and a rendered `<Component>` recorded as a `RENDERS` edge.
+- **Basic dynamic callbacks passed by name** (`arr.map(f)`, `addEventListener`, `setTimeout`) are registered as `CALLS` edges with `via=callback`.
+- **New `ctx_graph action=find`** (FTS5 + exact/prefix/substring name) returns symbol, type, `file:line`, `callers_count` and bounded code.
+- **Opt-in `UserPromptSubmit` hook** (`hooks.promptGraphContext: true` in `.project-suite/config.json`, off by default) injects up to 5 relevant symbols (`<= 1500` chars, `< 300 ms`).
 
 ### 1.16.0 — live graph, source snippets, safe migration and worktree support
 
@@ -333,7 +340,7 @@ Example `.codex-plugin/plugin.json`:
 ```json
 {
   "name": "project-suite",
-  "version": "1.16.0",
+  "version": "1.17.0",
   "description": "Spec-driven project scaffolder and governor",
   "skills": "./skills/",
   "commands": "./commands/",

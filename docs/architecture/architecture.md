@@ -1,8 +1,12 @@
-# Arquitectura — project-suite (v1.16.0)
+# Arquitectura — project-suite (v1.17.0)
 
 > Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).
 >
 > **PATCH v1.15.2:** el recorrido git-aware que respeta `.gitignore` y excluye worktrees se extiende a `repo_map.py`, `auditar_coherencia.py`, `memory_store.py` y `code_graph.py`; se resincroniza `architecture.html`.
+> **MINOR v1.17.0 (1/3):** paridad con `@colbymchenry/codegraph`: `code_graph.py` cubre TypeScript/Astro completo (`const` arrow/function, métodos, tipos/interfaces/genéricos/`import type`, frontmatter y `<script>` de `.astro`, `<Componente>` como arista `RENDERS`) y callbacks dinámicos por nombre (`arr.map(f)`, `addEventListener`, `setTimeout`) como aristas `CALLS` con `via=callback`.
+> **MINOR v1.17.0 (2/3):** nueva acción `ctx_graph action=find` (FTS5 + nombre exacto/prefijo/subcadena) que devuelve símbolo, tipo, `archivo:línea`, `callers_count` y código acotado.
+> **MINOR v1.17.0 (3/3):** hook opt-in `UserPromptSubmit` (`hooks.promptGraphContext: true` en `.project-suite/config.json`, apagado por defecto) que inyecta hasta 5 símbolos relevantes (`<= 1500` chars, `< 300 ms`).
+>
 > **MINOR v1.16.0:** grafo vivo — `postEditLint` refresca el grafo al editar (< 1 s por archivo, opt-in con `.project-suite/codegraph.db`) y `project_suite_mcp.py` sincroniza incremental al detectar cambio de `HEAD`; `ctx_graph` devuelve fragmentos acotados de código fuente (firma + 12 primeras líneas con números) y `full` opcional con tope de tokens y aviso de truncado. Recorrido git-aware (`git ls-files -z -co --exclude-standard`) en `code_graph.py`, `repo_map.py`, `auditar_coherencia.py` y `memory_store.py`; memoria segura: `memory migrate` nunca toca `log.md` sin `--archive` y `--dry-run` lista entradas, `.gitignore` y `.project-suite/config.json`. Soporte de worktrees con `--root .` y `SERVER_VERSION` dinámico.
 >
 > **PATCH v1.15.0:** `ctx_graph` con `depth=1` por defecto en `callers`/`callees` (vecinos directos, sin recorridos desbordados) y verificación real 4-harness (Claude Code `haiku` OAuth, Codex `luna`, Antigravity `hydrogen`, OpenCode `muse-ember-1.1-free`); cierre retroactivo de F17 (v1.11.0, `9c2e99f`) y de SF24.1 (verificación Claude OAuth registrada en Fase 26). Bump en rama PR, aún sin publicar.
@@ -25,7 +29,7 @@ flowchart TB
         U1["👤 Desarrollador\n(Claude Code / opencode / Antigravity / Codex)"]
     end
 
-    subgraph Sistema["🖥️ project-suite v1.16.0"]
+    subgraph Sistema["🖥️ project-suite v1.17.0"]
         PLUGIN["Skills + Comandos + Hooks + Compiladores HTML"]
     end
 
