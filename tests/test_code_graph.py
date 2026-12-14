@@ -227,6 +227,79 @@ class TestIncrementalSync(unittest.TestCase):
             stats = code_graph.sync_graph(repo)
             self.assertEqual(stats["indexed_files"], 1)
 
+    def test_sync_file_reindexa_un_archivo_y_refresca_callers(self) -> None:
+        """El grafo vivo expone enseguida al caller agregado por sync_file."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _write(repo / "target.py", "def target():\n    return 1\n")
+            _write(repo / "caller.py", "from target import target\n\ndef caller():\n    return target()\n")
+            code_graph.sync_graph(repo)
+            _write(
+                repo / "caller.py",
+                "from target import target\n\n"
+                "def caller():\n    return target()\n\n"
+                "def fresh_caller():\n    return target()\n",
+            )
+            stats = code_graph.sync_file(repo, "caller.py")
+            self.assertEqual(stats["indexed_files"], 1)
+            names = {
+                row["name"]
+                for row in code_graph.query_callers(
+                    repo, "target", depth=1, db_path=_db_path(repo)
+                )
+            }
+            self.assertIn("fresh_caller", names)
+
+    def test_sync_file_elimina_archivo_borrado_o_ignorado(self) -> None:
+        """La actualización puntual limpia filas cuando el archivo desaparece o se ignora."""
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+            target = repo / "target.py"
+            _write(target, "def target():\n    return 1\n")
+            code_graph.sync_graph(repo)
+            target.unlink()
+            self.assertEqual(code_graph.sync_file(repo, target)["deleted_files"], 1)
+            _write(repo / "ignored.py", "def ignored():\n    return 1\n")
+            code_graph.sync_file(repo, "ignored.py")
+            _write(repo / ".gitignore", "ignored.py\n")
+            self.assertEqual(code_graph.sync_file(repo, "ignored.py")["deleted_files"], 1)
+
+    def test_sync_graph_guarda_head_y_sync_if_head_changed(self) -> None:
+        """El metadato last_head detecta un commit nuevo y sincroniza el grafo."""
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            source = repo / "source.py"
+            _write(source, "def old_symbol():\n    return 1\n")
+            subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+            subprocess.run(["git", "-C", str(repo), "add", "source.py"], check=True)
+            subprocess.run(
+                ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "initial"],
+                check=True,
+            )
+            db_path = _db_path(repo)
+            code_graph.sync_graph(repo)
+            head = subprocess.run(
+                ["git", "-C", str(repo), "rev-parse", "HEAD"],
+                check=True, capture_output=True, text=True,
+            ).stdout.strip()
+            self.assertEqual(_db_rows(db_path, "SELECT value FROM meta WHERE key='last_head'"), [(head,)])
+            _write(source, "def new_symbol():\n    return 2\n")
+            subprocess.run(["git", "-C", str(repo), "add", "source.py"], check=True)
+            subprocess.run(
+                ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "update"],
+                check=True,
+            )
+            changed = code_graph.sync_if_head_changed(repo, db_path=db_path)
+            self.assertIsNotNone(changed)
+            names = {row[0] for row in _db_rows(db_path, "SELECT name FROM nodes")}
+            self.assertIn("new_symbol", names)
+            self.assertNotIn("old_symbol", names)
+
 
 def _db_path(repo: Path) -> Path:
     """Ruta de la base local de un repo de prueba."""
@@ -294,6 +367,20 @@ class TestGitAwareWalk(unittest.TestCase):
             self.assertIsNone(code_graph._git_listed_files(repo.resolve()))
             code_graph.sync_graph(repo)
             self.assertEqual(self._indexed(repo), {"ok.py", "datos/otro.py"})
+
+    def test_omite_worktrees_git_y_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            self._make_repo(repo)
+            _write(repo / ".worktrees" / "x.py", "def x(): pass\n")
+            _write(repo / ".codex" / "worktrees" / "x.py", "def x(): pass\n")
+            self.assertEqual({p.relative_to(repo).as_posix() for p in code_graph._collect_files(repo)}, {"ok.py"})
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _write(repo / "ok.py", "x = 1\n")
+            _write(repo / ".worktrees" / "x.py", "x = 1\n")
+            _write(repo / ".codex" / "worktrees" / "x.py", "x = 1\n")
+            self.assertEqual({p.relative_to(repo).as_posix() for p in code_graph._collect_files(repo)}, {"ok.py"})
 
 
 class TestPythonExtraction(unittest.TestCase):
@@ -801,6 +888,23 @@ class TestScopesAndCli(unittest.TestCase):
                 rc = code_graph.main(["dead-code", "--root", str(repo), "--json"])
             self.assertEqual(rc, 0)
             self.assertIsInstance(json.loads(out.getvalue()), list)
+
+    def test_cli_index_file_reindexa_sin_index_completo(self) -> None:
+        """index --file modifica el símbolo sin solicitar un index general."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _make_python_repo(repo)
+            code_graph.sync_graph(repo)
+            _write(repo / "a.py", "def fresh():\n    return 42\n")
+            output = io.StringIO()
+            with redirect_stdout(output):
+                result = code_graph.main(
+                    ["index", "--root", str(repo), "--file", "a.py", "--json"]
+                )
+            self.assertEqual(result, 0)
+            self.assertEqual(json.loads(output.getvalue())["indexed_files"], 1)
+            names = {row[0] for row in _db_rows(_db_path(repo), "SELECT name FROM nodes")}
+            self.assertIn("fresh", names)
 
     def test_cli_errores(self) -> None:
         """El CLI devuelve 1 sin root valido o sin target en subcomandos de consulta."""
