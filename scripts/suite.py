@@ -37,6 +37,7 @@ SUBCOMMAND_SCRIPTS: dict[str, str] = {
     "triage": "triage_repo.py",
     "graph": "code_graph.py",
     "memory": "memory_store.py",
+    "browser": "browser_check.mjs",
 }
 
 
@@ -348,7 +349,8 @@ def dispatch_subcommand(subcommand: str, extra_args: list[str], root: Path = ROO
         if not script_path.is_file():
             print(f"Error: Script no encontrado en el repositorio: {script_path}", file=sys.stderr)
             return 1
-        cmd = [sys.executable, str(script_path), *extra_args]
+        cmd = (["node", str(script_path), *extra_args]
+               if subcommand == "browser" else [sys.executable, str(script_path), *extra_args])
         proc = subprocess.run(cmd, cwd=str(root))
         return proc.returncode
 
@@ -382,6 +384,7 @@ def build_parser() -> argparse.ArgumentParser:
   triage       Plan de acción revisable de issues/PRs abiertos (triage_repo.py)
   graph        Grafo de código incremental SQLite (code_graph.py)
   memory       Memoria episódica SQLite+FTS5 con poda por grafo (memory_store.py)
+  browser      Inspección CDP headless sin dependencias externas (browser_check.mjs)
   html         Compilación y verificación de visores HTML (render_arch/render_db)
   status       Resumen ejecutivo determinista de salud del repositorio
 """,

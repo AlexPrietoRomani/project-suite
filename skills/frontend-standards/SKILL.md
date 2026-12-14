@@ -91,11 +91,10 @@ Ningún componente o pantalla que consuma datos asíncronos puede pasar a produc
 - **@ui-sdk (`ui-sdk.dev`, `0.1.0-beta`) — Opt-In (Headless Complejo + Agent Bridge):**
   - Alternativa **opcional (opt-in)** a `shadcn/ui`/Radix para primitivas *headless* complejas o aplicaciones que requieran *Agent Bridge* (`createAgent` + WebMCP `document.modelContext`) en islas interactivas de Astro o componentes `'use client'` de Next.js.
   - Se pregunta en `/init` (default **no**, flag `--ui-sdk`); nunca se instala por defecto.
-  - **No reemplaza a Playwright:** los tests E2E de navegador real siguen siendo `npx playwright test` (ver `mcp-playwright` abajo).
+  - `npx playwright test` se reserva para suites E2E que el propio proyecto ya mantiene.
 - **awesome-cursorrules (Reglas de Diseño y Frameworks Modernos):**
   - Aplica convenciones probadas de la comunidad para React/Vue/Svelte/Astro y Tailwind CSS: props inmutables, componentes puros y minimización de re-renders.
-- **mcp-playwright (Testing, Rendering e Inspección Visual):**
-  - Para pruebas de simulación de usuario y validación visual, apóyate en el servidor MCP de Playwright o el runner local para verificar navegación, formularios, estados de carga y capturas visuales en tiempo real.
+- **Inspección de navegador (CDP, 0-deps):** usa `node scripts/browser_check.mjs <url> inspect|flow|screenshot` para validar navegación, formularios, estados y consola sin servidor MCP. `npx agent-browser diff screenshot` es opcional para comparar píxeles; `npx playwright test` queda para suites E2E propias del proyecto.
 
 ---
 

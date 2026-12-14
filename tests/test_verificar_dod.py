@@ -45,6 +45,7 @@ import io
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -52,9 +53,11 @@ from unittest.mock import patch
 
 from scripts.verificar_dod import (
     DEFAULT_AGENT_NAME,
+    UI_VISUAL_EXTENSIONS,
     check_board_sync,
     check_docs_sync,
     check_python_syntax_clean,
+    check_visual_gate,
     main,
     run_dod_verification,
     run_project_tests,
@@ -371,6 +374,124 @@ class TestRunDodVerification(unittest.TestCase):
             )
             self.assertEqual(report["items"]["tests"]["status"], "SKIP")
             self.assertIsNone(report["receipt_path"])
+
+
+class TestCheckVisualGate(unittest.TestCase):
+    """Pruebas del gate visual diferencial (SF27.2)."""
+
+    def _make_git_repo(self, root: Path) -> None:
+        def _git(*args: str) -> None:
+            subprocess.run(
+                ["git", *args], cwd=str(root), capture_output=True, text=True, check=True
+            )
+
+        _git("init", "-q")
+        _git("config", "user.email", "test@example.com")
+        _git("config", "user.name", "Test")
+        (root / "README.md").write_text("base\n", encoding="utf-8")
+        _git("add", ".")
+        _git("commit", "-q", "-m", "init")
+
+    def test_extensions_constant(self) -> None:
+        self.assertEqual(
+            UI_VISUAL_EXTENSIONS,
+            (".html", ".css", ".tsx", ".jsx", ".astro", ".vue", ".svelte"),
+        )
+
+    def test_no_git_repo_skips_clean(self) -> None:
+        """Sin git (temp dir) el gate es SKIP y no rompe el DoD global (compat)."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            (root / "style.css").write_text("body {}\n", encoding="utf-8")
+            result = check_visual_gate(root)
+            self.assertEqual(result["status"], "SKIP")
+            self.assertEqual(result["ui_files"], [])
+
+    def test_no_ui_files_skips_and_global_passes(self) -> None:
+        """(a) Repo git sin archivos UI en el diff -> SKIP y DoD global PASS."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            self._make_git_repo(root)
+
+            result = check_visual_gate(root)
+            self.assertEqual(result["status"], "SKIP")
+            self.assertEqual(result["ui_files"], [])
+            self.assertEqual(
+                result["message"],
+                "El diff no toca archivos UI; sin evidencia visual (0 tokens).",
+            )
+
+            report = run_dod_verification(
+                root=root, tarea_id="T27.2", skip_tests=True, write_receipt=False
+            )
+            self.assertEqual(report["items"]["visual_gate"]["status"], "SKIP")
+            self.assertEqual(report["overall_status"], "PASS")
+
+    def test_ui_file_without_evidence_fails(self) -> None:
+        """(b) Repo con .css untracked sin --visual-evidence -> FAIL (y DoD global FAIL)."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            self._make_git_repo(root)
+            (root / "style.css").write_text("body { color: red; }\n", encoding="utf-8")
+            (root / "index.html").write_text("<html></html>\n", encoding="utf-8")
+
+            result = check_visual_gate(root)
+            self.assertEqual(result["status"], "FAIL")
+            self.assertIn("style.css", result["ui_files"])
+            self.assertIn("index.html", result["ui_files"])
+            self.assertIn("falta evidencia visual/DOM", result["message"])
+            self.assertIn("browser_check.mjs", result["message"])
+            self.assertIn("--visual-evidence", result["message"])
+
+            report = run_dod_verification(
+                root=root, tarea_id="T27.2", skip_tests=True, write_receipt=False
+            )
+            self.assertEqual(report["items"]["visual_gate"]["status"], "FAIL")
+            self.assertEqual(report["overall_status"], "FAIL")
+
+    def test_ui_file_with_evidence_passes(self) -> None:
+        """(c) Con --visual-evidence apuntando a un JSON existente -> PASS."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            self._make_git_repo(root)
+            (root / "style.css").write_text("body { color: red; }\n", encoding="utf-8")
+            (root / "evidence.json").write_text("{}\n", encoding="utf-8")
+
+            # Ruta relativa a root y ruta absoluta: ambas deben pasar.
+            for evidence in ("evidence.json", str(root / "evidence.json")):
+                result = check_visual_gate(root, visual_evidence=evidence)
+                self.assertEqual(result["status"], "PASS", evidence)
+                self.assertIn("style.css", result["ui_files"])
+
+            report = run_dod_verification(
+                root=root,
+                tarea_id="T27.2",
+                skip_tests=True,
+                write_receipt=False,
+                visual_evidence="evidence.json",
+            )
+            self.assertEqual(report["items"]["visual_gate"]["status"], "PASS")
+            self.assertEqual(report["overall_status"], "PASS")
+
+    def test_cli_visual_evidence_flag(self) -> None:
+        """El flag CLI --visual-evidence llega a run_dod_verification."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            self._make_git_repo(root)
+            (root / "app.css").write_text("body {}\n", encoding="utf-8")
+            (root / "evidence.json").write_text("{}\n", encoding="utf-8")
+
+            captured_stdout = io.StringIO()
+            with patch("sys.stdout", captured_stdout):
+                exit_code = main([
+                    "--root", str(root),
+                    "--skip-tests", "--no-receipt", "--json",
+                    "--visual-evidence", "evidence.json",
+                ])
+            self.assertEqual(exit_code, 0)
+            payload = json.loads(captured_stdout.getvalue())
+            self.assertEqual(payload["items"]["visual_gate"]["status"], "PASS")
+            self.assertEqual(payload["overall_status"], "PASS")
 
 
 class TestCliMain(unittest.TestCase):

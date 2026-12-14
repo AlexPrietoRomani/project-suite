@@ -82,6 +82,61 @@ DEFAULT_AGENT_NAME: str = "deterministic-cli"
 # Ruta relativa del estado TDD RED persistido por tarea
 TDD_STATE_REL_PATH: Path = Path(".project-suite") / "tdd-state.json"
 
+# Extensiones consideradas UI a efectos del gate visual diferencial
+UI_VISUAL_EXTENSIONS: tuple[str, ...] = (".html", ".css", ".tsx", ".jsx", ".astro", ".vue", ".svelte")
+
+
+def check_visual_gate(root: Path, visual_evidence: str | None = None) -> dict[str, Any]:
+    """Gate visual diferencial: si el diff toca UI, exige evidencia DOM/browser_check.
+
+    Sin repo git (o si git falla) retorna SKIP limpio para no romper entornos
+    temporales sin git; SKIP nunca falla el veredicto global.
+    """
+    skip = {
+        "status": "SKIP",
+        "message": "El diff no toca archivos UI; sin evidencia visual (0 tokens).",
+        "ui_files": [],
+    }
+    changed: list[str] = []
+    for cmd in (
+        ["git", "diff", "--name-only", "HEAD"],
+        ["git", "ls-files", "--others", "--exclude-standard"],
+    ):
+        try:
+            res = subprocess.run(cmd, cwd=str(root), capture_output=True, text=True)
+        except (OSError, ValueError):
+            return skip
+        if res.returncode != 0:
+            return skip
+        changed.extend(line.strip() for line in res.stdout.splitlines() if line.strip())
+
+    ui_files = sorted(
+        {name for name in changed if name.lower().endswith(UI_VISUAL_EXTENSIONS)}
+    )
+    if not ui_files:
+        return skip
+
+    if visual_evidence:
+        evidence_path = Path(visual_evidence)
+        if not evidence_path.is_absolute():
+            evidence_path = root / evidence_path
+        if evidence_path.is_file():
+            return {
+                "status": "PASS",
+                "message": f"Evidencia visual presente ({visual_evidence}) para el diff UI.",
+                "ui_files": ui_files,
+            }
+
+    return {
+        "status": "FAIL",
+        "message": (
+            f"El diff toca UI ({', '.join(ui_files)}) pero falta evidencia visual/DOM: "
+            "corre `node scripts/browser_check.mjs <url> inspect --out-json <archivo>` "
+            "y pásalo con --visual-evidence <archivo>."
+        ),
+        "ui_files": ui_files,
+    }
+
 
 def check_python_syntax_clean(root: Path) -> dict[str, Any]:
     """
@@ -640,6 +695,7 @@ def write_dod_receipt(
             "docs_sync": extract_status(items_dict.get("docs_sync"), "PASS"),
             "tablero": extract_status(items_dict.get("tablero"), "SKIP"),
             "tdd": extract_status(items_dict.get("tdd_red_evidence"), "SKIP"),
+            "visual_gate": extract_status(items_dict.get("visual_gate"), "SKIP"),
         },
         "agente": agent_name,
     }
@@ -660,6 +716,7 @@ def run_dod_verification(
     tdd: bool = False,
     lock_timeout: float = 120.0,
     no_wait: bool = False,
+    visual_evidence: str | None = None,
 ) -> dict[str, Any]:
     """
     Orquesta todos los chequeos de calidad DoD y emite el dict consolidado de veredicto.
@@ -699,14 +756,16 @@ def run_dod_verification(
     lint_res = check_python_syntax_clean(root)
     docs_res = check_docs_sync(root)
     board_res = check_board_sync(root)
+    visual_res = check_visual_gate(root, visual_evidence=visual_evidence)
 
     items: dict[str, Any] = {
         "tests": tests_res,
         "lint": lint_res,
         "docs_sync": docs_res,
         "tablero": board_res,
+        "visual_gate": visual_res,
     }
-    checks_to_eval = [tests_res, lint_res, docs_res, board_res]
+    checks_to_eval = [tests_res, lint_res, docs_res, board_res, visual_res]
 
     if tdd:
         tdd_res = check_tdd_red_evidence(root, tarea_id)
@@ -806,6 +865,11 @@ def build_cli_parser() -> argparse.ArgumentParser:
         default="HEAD~1",
         help="Referencia base de git para --atribuir-rojos (default: HEAD~1).",
     )
+    parser.add_argument(
+        "--visual-evidence",
+        default=None,
+        help="Archivo de evidencia visual/DOM (salida de browser_check.mjs --out-json) exigido cuando el diff toca archivos UI.",
+    )
     return parser
 
 
@@ -885,6 +949,7 @@ def main(argv: list[str] | None = None) -> int:
         tdd=args.tdd,
         lock_timeout=args.lock_timeout,
         no_wait=args.no_wait,
+        visual_evidence=args.visual_evidence,
     )
 
     if args.json:
@@ -917,6 +982,9 @@ def main(argv: list[str] | None = None) -> int:
         if "tdd_red_evidence" in items:
             tdd_info = items["tdd_red_evidence"]
             print(f"  [{tdd_info['status']}] Evidencia TDD RED ({tdd_info.get('message', '')})")
+        if "visual_gate" in items:
+            visual_info = items["visual_gate"]
+            print(f"  [{visual_info['status']}] Gate visual ({visual_info.get('message', '')})")
 
         print("-" * 70)
         print(f"VEREDICTO FINAL: {report['overall_status']}")
