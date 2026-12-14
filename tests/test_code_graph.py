@@ -1021,5 +1021,209 @@ class TestScopesAndCli(unittest.TestCase):
                 self.assertEqual(code_graph.main(["callers", "--root", str(repo)]), 1)
 
 
+class TestForceReindex(unittest.TestCase):
+    """Valida `--force`/`--rebuild` y auto-reindex por `extractor_version`."""
+
+    def test_force_and_rebuild_reindex_all_files(self) -> None:
+        """`force=True` y CLI `--force`/`--rebuild` reindexan todo; lo normal salta."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _make_python_repo(repo)
+            code_graph.sync_graph(repo)
+
+            second = code_graph.sync_graph(repo)
+            self.assertGreater(second["skipped_files"], 0)
+            self.assertEqual(second["indexed_files"], 0)
+            self.assertFalse(second["forced"])
+
+            forced = code_graph.sync_graph(repo, force=True)
+            self.assertGreater(forced["indexed_files"], 0)
+            self.assertEqual(forced["skipped_files"], 0)
+            self.assertTrue(forced["forced"])
+
+            for flag in ("--force", "--rebuild"):
+                out = io.StringIO()
+                with redirect_stdout(out):
+                    rc = code_graph.main(
+                        ["index", "--root", str(repo), flag, "--json"]
+                    )
+                self.assertEqual(rc, 0)
+                payload = json.loads(out.getvalue())
+                self.assertGreater(payload["indexed_files"], 0)
+                self.assertEqual(payload["skipped_files"], 0)
+                self.assertTrue(payload["forced"])
+
+    def test_extractor_version_mismatch_triggers_auto_reindex(self) -> None:
+        """Version vieja o ausente fuerza reindexado y se actualiza en `meta`."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _make_python_repo(repo)
+            code_graph.sync_graph(repo)
+            db_path = _db_path(repo)
+
+            def _set_version(value: str | None) -> None:
+                conn = sqlite3.connect(str(db_path))
+                try:
+                    if value is None:
+                        conn.execute(
+                            "DELETE FROM meta WHERE key = 'extractor_version'"
+                        )
+                    else:
+                        conn.execute(
+                            "INSERT OR REPLACE INTO meta(key, value)"
+                            " VALUES ('extractor_version', ?)",
+                            (value,),
+                        )
+                    conn.commit()
+                finally:
+                    conn.close()
+
+            for stale in ("1.16.0", None):
+                _set_version(stale)
+                reindexed = code_graph.sync_graph(repo)
+                self.assertTrue(reindexed["forced"])
+                self.assertGreater(reindexed["indexed_files"], 0)
+                self.assertEqual(reindexed["skipped_files"], 0)
+                self.assertEqual(
+                    _db_rows(
+                        db_path,
+                        "SELECT value FROM meta WHERE key = 'extractor_version'",
+                    ),
+                    [(code_graph.EXTRACTOR_VERSION,)],
+                )
+                following = code_graph.sync_graph(repo)
+                self.assertFalse(following["forced"])
+                self.assertEqual(following["indexed_files"], 0)
+                self.assertGreater(following["skipped_files"], 0)
+
+
+class TestReindexFixes(unittest.TestCase):
+    """Regresiones: template strings, genericos vs RENDERS y ranking de find."""
+
+    def test_split_identifier_tokens(self) -> None:
+        """`snake_case` y `camelCase` conservan el original mas sub-tokens."""
+        self.assertEqual(
+            code_graph._split_identifier_tokens("verificar_cobertura"),
+            "verificar_cobertura verificar cobertura",
+        )
+        self.assertEqual(
+            code_graph._split_identifier_tokens("rotuloDeMetodos"),
+            "rotuloDeMetodos rotulo de metodos",
+        )
+
+    def test_template_literal_preserva_llamadas(self) -> None:
+        """Llamadas solo dentro de `${...}` generan CALLS; el literal no."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _write(
+                repo / "tpl.ts",
+                "export function f(x: number): string { return String(x); }\n"
+                "export function g(): string { return `texto ${f(1)} util(99)`; }\n"
+                "export function h(): string { return `${f({ v: 1 })}`; }\n"
+                'export function i(): string { return `a ${f("x")} b`; }\n',
+            )
+            code_graph.sync_graph(repo)
+            db_path = _db_path(repo)
+            callers = {
+                row["name"]
+                for row in code_graph.query_callers(repo, "f", depth=1, db_path=db_path)
+            }
+            self.assertTrue({"g", "h", "i"} <= callers)
+            falsos = _db_rows(
+                db_path,
+                "SELECT COUNT(*) FROM edges WHERE dst_name = 'util' AND kind = 'CALLS'",
+            )
+            self.assertEqual(falsos, [(0,)])
+
+    def test_genericos_no_generan_renders(self) -> None:
+        """`pedirJson<T>(...)` es USES_TYPE/CALLS, nunca RENDERS; JSX si."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _write(
+                repo / "api.ts",
+                "export interface ClimaDeLaSemana { dia: string }\n"
+                "export function pedirJson<T>(url: string): Promise<T> { return fetch(url); }\n"
+                "export function cargar(url: string) { return pedirJson<ClimaDeLaSemana>(url); }\n"
+                "export function cargarEstado() { return useState<ClimaDeLaSemana>(); }\n",
+            )
+            _write(
+                repo / "view.tsx",
+                "export function Vista() { return <ClimaCard />; }\n"
+                "export function otra() { return pedirJson<ClimaDeLaSemana>('/x'); }\n",
+            )
+            _write(
+                repo / "page.astro",
+                "---\n"
+                "function Pagina() { return <FantasmaCard />; }\n"
+                "---\n"
+                "<script>const x = <ScriptCard />;</script>\n"
+                "<ClimaCard />\n",
+            )
+            code_graph.sync_graph(repo)
+            db_path = _db_path(repo)
+
+            def count(kind: str, dst: str) -> int:
+                return _db_rows(
+                    db_path,
+                    "SELECT COUNT(*) FROM edges WHERE kind = ? AND dst_name = ?",
+                    (kind, dst),
+                )[0][0]
+
+            self.assertGreaterEqual(count("USES_TYPE", "ClimaDeLaSemana"), 1)
+            self.assertEqual(count("RENDERS", "ClimaDeLaSemana"), 0)
+            self.assertEqual(count("RENDERS", "ClimaCard"), 2)
+            self.assertEqual(count("RENDERS", "FantasmaCard"), 0)
+            self.assertEqual(count("RENDERS", "ScriptCard"), 0)
+            callers = {
+                row["name"]
+                for row in code_graph.query_callers(repo, "pedirJson", depth=1, db_path=db_path)
+            }
+            self.assertTrue({"cargar", "otra"} <= callers)
+
+    def test_query_find_ranking_multiword_y_camel(self) -> None:
+        """`cobertura plantas aborto` y `rotuloDeMetodos` rankean primeros."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _write(
+                repo / "cobertura.py",
+                "def verificar_cobertura():\n"
+                '    """Cobertura de plantas y aborto en el listado."""\n'
+                "    return True\n",
+            )
+            _write(
+                repo / "backend" / "distractores.py",
+                "def helper_uno():\n"
+                '    """cobertura"""\n'
+                "    return 1\n\n\n"
+                "def helper_dos():\n"
+                '    """plantas"""\n'
+                "    return 2\n\n\n"
+                "def helper_tres():\n"
+                '    """aborto"""\n'
+                "    return 3\n\n\n"
+                "def helper_cuatro():\n"
+                '    """cobertura"""\n'
+                "    return 4\n\n\n"
+                "def helper_cinco():\n"
+                '    """plantas"""\n'
+                "    return 5\n",
+            )
+            _write(
+                repo / "rotulos.py",
+                "def rotuloDeMetodos():\n"
+                '    """Rotulos de metodos."""\n'
+                "    return []\n\n\n"
+                "def usar_rotulo():\n"
+                "    return rotuloDeMetodos()\n",
+            )
+            multi = code_graph.query_find(repo, "cobertura plantas aborto")
+            self.assertEqual(multi["results"][0]["name"], "verificar_cobertura")
+
+            camel = code_graph.query_find(repo, "rotuloDeMetodos")
+            self.assertEqual(camel["results"][0]["name"], "rotuloDeMetodos")
+            self.assertIn("def rotuloDeMetodos", camel["results"][0]["code"])
+            self.assertGreaterEqual(camel["results"][0]["callers_count"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
