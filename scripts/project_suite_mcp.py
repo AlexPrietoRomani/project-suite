@@ -75,7 +75,7 @@ MEMORY_SCOPES = ("local", "global", "both")
 GRAPH_SCOPES = ("local", "global")
 MEMORY_KINDS = ("incident", "decision", "pattern", "preference")
 SCOPE_CLASSES = ("INV", "DOM")
-GRAPH_ACTIONS = ("callers", "callees", "impact", "dead_code", "path")
+GRAPH_ACTIONS = ("callers", "callees", "impact", "dead_code", "path", "find")
 
 
 class ToolError(ValueError):
@@ -125,9 +125,9 @@ def _tool_definitions() -> list[dict]:
         {
             "name": "ctx_graph",
             "description": (
-                "Consulta el grafo de codigo (callers/callees/impact/dead_code/path) "
+                "Consulta el grafo de codigo (callers/callees/impact/dead_code/path/find) "
                 "y devuelve el subgrafo compacto mas los IDs de memorias activas "
-                "ancladas al objetivo."
+                "ancladas al objetivo. `find` busca simbolos por texto o nombre."
             ),
             "inputSchema": {
                 "type": "object",
@@ -138,6 +138,15 @@ def _tool_definitions() -> list[dict]:
                         "description": "Tipo de consulta de grafo.",
                     },
                     "target": {"type": "string", "description": "Simbolo o archivo objetivo."},
+                    "query": {
+                        "type": "string",
+                        "description": "Texto o nombre de simbolo a buscar cuando action=find.",
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "default": 10,
+                        "description": "Maximo de resultados cuando action=find.",
+                    },
                     "src": {"type": "string", "description": "Origen (solo action=path)."},
                     "dst": {"type": "string", "description": "Destino (solo action=path)."},
                     "depth": {
@@ -397,6 +406,35 @@ def call_tool(name: str, arguments: dict, config: dict) -> dict:
             elif action == "dead_code":
                 rows = graph.query_dead_code(root, scope=scope, db_path=db_path)
                 anchor_target = target
+            elif action == "find":
+                find_query = arguments.get("query") or target
+                if not isinstance(find_query, str) or not find_query:
+                    raise ToolError("ctx_graph find requiere query")
+                limit = _as_int(arguments.get("limit", 10), "limit")
+                rows = graph.query_find(
+                    root,
+                    find_query,
+                    limit=max(0, limit),
+                    full=bool(arguments.get("full", False)),
+                    scope=scope,
+                    db_path=db_path,
+                )
+                # query_find devuelve {'results': [...]} (dict), no una lista.
+                if isinstance(rows, dict):
+                    rows = rows.get("results") or rows.get("symbols") or rows.get("rows") or []
+                # Normaliza alias (symbol/type/file/line) a las claves de format_compact/_format_graph_with_code.
+                rows = [
+                    {
+                        **row,
+                        "name": row.get("name") or row.get("symbol") or "",
+                        "kind": row.get("kind") or row.get("type") or "",
+                        "file_path": row.get("file_path") or row.get("file") or row.get("path") or "",
+                        "line_start": row.get("line_start") or row.get("line"),
+                        "line_end": row.get("line_end") or row.get("line_start") or row.get("line"),
+                    }
+                    for row in rows
+                ]
+                anchor_target = find_query
             else:
                 if not target:
                     raise ToolError(f"ctx_graph {action} requiere target")
@@ -410,6 +448,14 @@ def call_tool(name: str, arguments: dict, config: dict) -> dict:
             text, _ = _format_graph_with_code(
                 root, rows, full=bool(arguments.get("full", False))
             )
+            if action == "find" and "callers_count" not in text:
+                counts = [
+                    f"{row.get('name') or row.get('qualname') or ''} callers_count={row['callers_count']}"
+                    for row in rows
+                    if row.get("callers_count") is not None
+                ]
+                if counts:
+                    text = f"{text}\n" + "\n".join(counts) if text else "\n".join(counts)
             memory_ids = _anchored_memory_ids(config, root, anchor_target)
             memories_line = "memories: " + ",".join(str(mid) for mid in memory_ids)
             text = f"{text}\n{memories_line}" if text else memories_line
