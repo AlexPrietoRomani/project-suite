@@ -18,9 +18,21 @@ from typing import Any
 
 TOKENS_PER_ACTIVE_SERVER = 600
 
+# Coste real (tokens/turno) de servers perfilados; el resto usa el fallback genérico.
+SERVER_TOKEN_ESTIMATES: dict[str, int] = {
+    "playwright": 5082,
+    "codegraphcontext": 3200,
+    "engram": 2800,
+}
+
+PLAYWRIGHT_CLI_EQUIVALENT = (
+    "node scripts/browser_check.mjs (inspección/flujo CDP 0-deps) / "
+    "npx playwright test (solo suites E2E del proyecto)"
+)
+
 CLI_EQUIVALENTS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("github",), "gh"),
-    (("playwright",), "npx playwright test"),
+    (("playwright",), PLAYWRIGHT_CLI_EQUIVALENT),
     (("postgres", "postgresql", "sqlite"), "CLI sql"),
     (("codegraph", "codegraphcontext"), "python scripts/suite.py map / rg"),
 )
@@ -45,6 +57,17 @@ def detect_cli_equivalent(server_name: str) -> str | None:
         if any(pat in lowered for pat in patterns):
             return cli_cmd
     return None
+
+
+def server_token_estimate(server_name: str) -> int:
+    """Coste real si el server está perfilado (case-insensitive), fallback genérico si no."""
+    lowered = server_name.strip().lower()
+    if lowered in SERVER_TOKEN_ESTIMATES:
+        return SERVER_TOKEN_ESTIMATES[lowered]
+    for key, cost in SERVER_TOKEN_ESTIMATES.items():
+        if key in lowered:
+            return cost
+    return TOKENS_PER_ACTIVE_SERVER
 
 
 def _safe_read_json(path: Path) -> tuple[dict[str, Any] | None, str]:
@@ -173,14 +196,16 @@ def audit_mcp_configs(
                     )
                 else:
                     recommendations.append(
-                        f"Servidor '{name}' ({scope}) carga al arranque (~{TOKENS_PER_ACTIVE_SERVER} tokens/turno): "
+                        f"Servidor '{name}' ({scope}) carga al arranque (~{server_token_estimate(name)} tokens/turno): "
                         f"si no se usa siempre, aplica `agy mcp disable {name}` o `x-project-suite: {{startup: off}}`."
                     )
             else:
                 entry["reason"] = reason
                 lazy_or_disabled.append(entry)
 
-    estimated_tokens_per_turn = len(active_at_startup) * TOKENS_PER_ACTIVE_SERVER
+    estimated_tokens_per_turn = sum(
+        server_token_estimate(item["name"]) for item in active_at_startup
+    )
 
     return {
         "root": str(resolved_root),

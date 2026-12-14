@@ -70,7 +70,8 @@ class TestMcpAudit(unittest.TestCase):
 
             self.assertEqual(sorted(active_names), ["github", "playwright"])
             self.assertEqual(sorted(lazy_names), ["context7", "sqlite-local"])
-            self.assertEqual(report["estimated_tokens_per_turn"], 2 * 600)
+            # github genérico (600) + playwright perfilado (5082)
+            self.assertEqual(report["estimated_tokens_per_turn"], 600 + 5082)
 
     def test_missing_and_invalid_global_mcp_no_crash(self) -> None:
         """--global-mcp inexistente o con JSON inválido no debe lanzar excepciones."""
@@ -114,13 +115,19 @@ class TestMcpAudit(unittest.TestCase):
             report = mcp_audit.audit_mcp_configs(repo)
             eq_map = {item["server"]: item["cli"] for item in report["cli_equivalents"]}
             self.assertEqual(eq_map["github"], "gh")
-            self.assertEqual(eq_map["playwright"], "npx playwright test")
+            self.assertIn("node scripts/browser_check.mjs", eq_map["playwright"])
+            self.assertIn("inspección/flujo CDP 0-deps", eq_map["playwright"])
+            self.assertIn("npx playwright test", eq_map["playwright"])
+            self.assertIn("solo suites E2E del proyecto", eq_map["playwright"])
             self.assertEqual(eq_map["postgres-db"], "CLI sql")
             self.assertEqual(eq_map["sqlite-app"], "CLI sql")
             self.assertEqual(
                 eq_map["codegraphcontext"], "python scripts/suite.py map / rg"
             )
-            self.assertEqual(report["estimated_tokens_per_turn"], 5 * 600)
+            # playwright 5082 + codegraphcontext 3200 + 3 genéricos a 600
+            self.assertEqual(
+                report["estimated_tokens_per_turn"], 5082 + 3200 + 3 * 600
+            )
 
             recs_text = "\n".join(report["recommendations"])
             self.assertIn("agy mcp disable github", recs_text)
@@ -158,6 +165,42 @@ class TestMcpAudit(unittest.TestCase):
             self.assertIn("opcional", recs_text)
             self.assertIn("docs/logs/log.md", recs_text)
             self.assertIn("startup: off", recs_text)
+            # Solo 'engram' está activo: coste perfilado 2800, 'engram-lazy' no suma.
+            self.assertEqual(report["estimated_tokens_per_turn"], 2800)
+
+    def test_server_token_estimates_real_costs(self) -> None:
+        """Costes reales perfilados (case-insensitive) y fallback genérico de 600."""
+        self.assertEqual(
+            mcp_audit.SERVER_TOKEN_ESTIMATES,
+            {"playwright": 5082, "codegraphcontext": 3200, "engram": 2800},
+        )
+        self.assertEqual(mcp_audit.TOKENS_PER_ACTIVE_SERVER, 600)
+        self.assertEqual(mcp_audit.server_token_estimate("playwright"), 5082)
+        self.assertEqual(mcp_audit.server_token_estimate("Playwright"), 5082)
+        self.assertEqual(mcp_audit.server_token_estimate("PLAYWRIGHT"), 5082)
+        self.assertEqual(mcp_audit.server_token_estimate("codegraphcontext"), 3200)
+        self.assertEqual(mcp_audit.server_token_estimate("engram"), 2800)
+        self.assertEqual(mcp_audit.server_token_estimate("github"), 600)
+        self.assertEqual(mcp_audit.server_token_estimate("cualquiera"), 600)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            (repo / ".mcp.json").write_text(
+                json.dumps(
+                    {
+                        "mcpServers": {
+                            "Playwright": {"command": "pw-mcp"},
+                            "github": {"command": "gh-mcp"},
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            report = mcp_audit.audit_mcp_configs(repo)
+            self.assertEqual(report["estimated_tokens_per_turn"], 5082 + 600)
+            recs_text = "\n".join(report["recommendations"])
+            self.assertIn("node scripts/browser_check.mjs", recs_text)
+            self.assertIn("npx playwright test", recs_text)
 
     def test_cli_json_flag_subprocess(self) -> None:
         """Verifica la ejecución CLI con --root, --global-mcp y --json."""
