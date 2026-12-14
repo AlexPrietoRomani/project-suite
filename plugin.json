@@ -1,5 +1,5 @@
 {
   "name": "project-suite",
-  "version": "1.15.0",
+  "version": "1.15.1",
   "description": "Spec-driven project scaffolder/governor: plan first, build in phases, enforce quality gates. 25 skills, 8 commands. No bundled MCP servers (opt-in per project via init)."
 }

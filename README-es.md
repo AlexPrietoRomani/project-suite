@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.15.0-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.15.1-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837×style=flat-square" alt="paquete npm">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20opencode%20%7C%20Antigravity%20%7C%20Codex-111111?style=flat-square" alt="Works with Claude Code, opencode, Antigravity and Codex">
   <img src="https://img.shields.io/badge/skills-25-111111?style=flat-square" alt="25 skills">
@@ -75,6 +75,8 @@ Desde **1.12.0**, un único motor Node determinista (`hooks/project-suite-guardr
 - **`PreToolUse` — `protectSpecs`:** bloquea escrituras a las specs aprobadas (`description_proyecto.md`, `architecture.md`, `diseno_db.md`) cuando ya existe plan; override con `PROJECT_SUITE_ALLOW_SPEC_EDIT=1`.
 - **`PostToolUse` — `postEditLint`:** corre `ruff check --no-fix` sobre `.py` y `cargo clippy` sobre `.rs`, omitiéndose en silencio si la herramienta no está instalada.
 - **`Stop` — `stopGate`:** avisa o bloquea ante tablero o `architecture.html` desactualizados; se configura como `off` / `warn` / `block` en `.project-suite/config.json`, con protección anti-bucle (`stop_hook_active` / `continuationActive`).
+
+- **El indexador respeta `.gitignore` (1.15.1):** dentro de un repo git, `code_graph.py` indexa solo lo que git conoce (`git ls-files -co --exclude-standard`), omitiendo carpetas ignoradas y `.claude/worktrees/`; fuera de git recorre el disco como antes.
 
 ### 1.15.0 — motor unificado nativo (`code_graph.py` + `memory_store.py`), verificado en 4 harnesses
 
