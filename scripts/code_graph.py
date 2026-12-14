@@ -95,7 +95,8 @@ CREATE TABLE IF NOT EXISTS nodes(
     kind TEXT NOT NULL,
     line_start INTEGER,
     line_end INTEGER,
-    signature TEXT
+    signature TEXT,
+    docstring TEXT DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS edges(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -104,7 +105,8 @@ CREATE TABLE IF NOT EXISTS edges(
     dst_name TEXT NOT NULL,
     dst_id INTEGER,
     kind TEXT NOT NULL,
-    line INTEGER
+    line INTEGER,
+    via TEXT DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS meta(
     key TEXT PRIMARY KEY,
@@ -117,9 +119,6 @@ CREATE INDEX IF NOT EXISTS idx_edges_src_id ON edges(src_id);
 CREATE INDEX IF NOT EXISTS idx_edges_dst_name ON edges(dst_name);
 CREATE INDEX IF NOT EXISTS idx_edges_dst_id ON edges(dst_id);
 CREATE INDEX IF NOT EXISTS idx_edges_src_file ON edges(src_file);
-CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts USING fts5(
-    name, qualname, file_path, signature
-);
 """
 
 # ---------------------------------------------------------------------------
@@ -177,6 +176,22 @@ def _connect(db_path: Path) -> sqlite3.Connection:
     conn.execute("PRAGMA busy_timeout=5000;")
     conn.execute("PRAGMA foreign_keys=ON;")
     conn.executescript(_SCHEMA_SQL)
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(edges)")}
+    if "via" not in columns:
+        conn.execute("ALTER TABLE edges ADD COLUMN via TEXT DEFAULT ''")
+    node_columns = {row[1] for row in conn.execute("PRAGMA table_info(nodes)")}
+    if "docstring" not in node_columns:
+        conn.execute("ALTER TABLE nodes ADD COLUMN docstring TEXT DEFAULT ''")
+    try:
+        fts_columns = {row[1] for row in conn.execute("PRAGMA table_info(nodes_fts)")}
+        if not {"name", "qualname", "file_path", "signature", "docstring"} <= fts_columns:
+            if fts_columns:
+                conn.execute("DROP TABLE nodes_fts")
+            conn.execute("CREATE VIRTUAL TABLE nodes_fts USING fts5(name, qualname, file_path, signature, docstring)")
+            conn.execute("INSERT INTO nodes_fts(rowid,name,qualname,file_path,signature,docstring) SELECT id,name,qualname,file_path,signature,docstring FROM nodes")
+    except sqlite3.OperationalError:
+        # SQLite builds without FTS5 retain the indexed nodes table for LIKE fallback.
+        pass
     return conn
 
 
@@ -311,6 +326,7 @@ def _node(
     line_start: int,
     line_end: int,
     signature: str = "",
+    docstring: str = "",
 ) -> dict:
     """Construye un nodo crudo listo para enlazar e insertar."""
     return {
@@ -320,6 +336,7 @@ def _node(
         "line_start": line_start,
         "line_end": line_end,
         "signature": _truncate(signature),
+        "docstring": docstring,
     }
 
 
@@ -399,6 +416,7 @@ def _extract_python(text: str) -> tuple[list[dict], list[dict]]:
                     node.lineno,
                     node.end_lineno or node.lineno,
                     signature,
+                    ast.get_docstring(node) or "",
                 )
             )
             for decorator in node.decorator_list:
@@ -469,6 +487,13 @@ _JS_METHOD_RE = re.compile(
     r"(?m)^[ \t]{2,}(?:public\s+|private\s+|protected\s+|static\s+|async\s+|get\s+|set\s+)*"
     r"([A-Za-z_$][\w$]*)\s*(\([^)]*\))\s*(?::[^\{]+)?\{"
 )
+_JS_INLINE_METHOD_RE = re.compile(
+    r"[{,]\s*([A-Za-z_$][\w$]*)\s*(\([^)]*\))\s*(?::[^{}]+)?\s*\{"
+)
+_JS_ARROW_RE = re.compile(r"(?m)^[ \t]*(?:export\s+)?(?:default\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?=\s*(?:async\s*)?(?:\(([^\n]*?)\)|([A-Za-z_$][\w$]*))\s*(?::\s*([^=\n]+))?=>")
+_JS_FUNCTION_VALUE_RE = re.compile(r"(?m)^[ \t]*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?function\s*\(([^)]*)\)")
+_JS_TYPE_DECL_RE = re.compile(r"(?m)^[ \t]*(?:export\s+)?(?:declare\s+)?(interface|type|enum)\s+([A-Za-z_$][\w$]*)")
+_JS_TYPED_RE = re.compile(r"\b[A-Za-z_$][\w$]*\s*:\s*([A-Z][A-Za-z_$][\w$]*)|\)\s*:\s*([A-Z][A-Za-z_$][\w$]*)|\b(?:extends|implements)\s+([A-Z][A-Za-z_$][\w$]*)|<[A-Z][\w$]*(?:\s*,\s*[^>]*)?>")
 _CALL_RE = re.compile(r"([A-Za-z_$][\w$]*)\s*\(")
 _JS_KEYWORDS = frozenset(
     {
@@ -609,6 +634,7 @@ def _extract_js_like(text: str, family: str = "js") -> tuple[list[dict], list[di
                 if parent:
                     edges.append(_edge(name, parent, "IMPLEMENTS", _line_at(cleaned, match.start())))
 
+    seen_variables: set[str] = set()
     for match in _JS_FUNCTION_RE.finditer(cleaned):
         name = match.group(1)
         raw_symbols.append(
@@ -616,14 +642,22 @@ def _extract_js_like(text: str, family: str = "js") -> tuple[list[dict], list[di
         )
         definition_positions.add(match.start(1))
 
-    seen_variables: set[str] = set()
+    for pattern in (_JS_ARROW_RE, _JS_FUNCTION_VALUE_RE):
+        for match in pattern.finditer(cleaned):
+            name = match.group(1)
+            if name in seen_variables:
+                continue
+            seen_variables.add(name)
+            raw_symbols.append({**_node(name, name, "function", _line_at(cleaned, match.start()), _line_at(cleaned, match.start()), _line_text(cleaned, match.start())), "_pos": match.start(1)})
+            definition_positions.add(match.start(1))
+
     for match in _JS_VARIABLE_RE.finditer(cleaned):
         name = match.group(1)
         if name in seen_variables:
             continue
         seen_variables.add(name)
         raw_symbols.append(
-            {**_node(name, name, "variable", _line_at(cleaned, match.start()), _line_at(cleaned, match.start()), _line_text(cleaned, match.start())), "_pos": match.start(1)}
+            {**_node(name, name, "function" if "=>" in _line_text(cleaned, match.start()) or "function" in _line_text(cleaned, match.start()) else "variable", _line_at(cleaned, match.start()), _line_at(cleaned, match.start()), _line_text(cleaned, match.start())), "_pos": match.start(1)}
         )
         definition_positions.add(match.start(1))
 
@@ -639,7 +673,7 @@ def _extract_js_like(text: str, family: str = "js") -> tuple[list[dict], list[di
                 if parent:
                     edges.append(_edge(name, parent, "INHERITS", _line_at(cleaned, match.start())))
 
-    for match in _JS_METHOD_RE.finditer(cleaned):
+    for match in (*_JS_METHOD_RE.finditer(cleaned), *_JS_INLINE_METHOD_RE.finditer(cleaned)):
         name = match.group(1)
         if name in _JS_KEYWORDS or name in {"constructor"}:
             continue
@@ -647,6 +681,20 @@ def _extract_js_like(text: str, family: str = "js") -> tuple[list[dict], list[di
             {**_node(name, name, "method", _line_at(cleaned, match.start()), _line_at(cleaned, match.start()), _line_text(cleaned, match.start())), "_pos": match.start(1)}
         )
         definition_positions.add(match.start(1))
+
+    # TypeScript type declarations are nodes and their uses are explicit edges.
+    declared_types = {m.group(2) for m in _JS_TYPE_DECL_RE.finditer(cleaned)}
+    imported_types: set[str] = set()
+    for match in _JS_TYPE_DECL_RE.finditer(cleaned):
+        name = match.group(2)
+        raw_symbols.append({**_node(name, name, match.group(1), _line_at(cleaned, match.start()), _line_at(cleaned, match.start()), _line_text(cleaned, match.start())), "_pos": match.start(2)})
+        definition_positions.add(match.start(2))
+    for match in re.finditer(r"(?m)^\s*import\s+(?:type\s+)?\{([^}]+)\}\s+from\s+['\"][^'\"]+['\"]", no_comments):
+        for imported in match.group(1).split(","):
+            type_name = re.sub(r"^\s*type\s+", "", imported).strip().split(" as ")[0]
+            if type_name:
+                imported_types.add(type_name)
+                edges.append(_edge(None, type_name, "IMPORTS", _line_at(no_comments, match.start())))
 
     # Dedupe conservando la primera aparicion de cada (kind, name).
     seen: set[tuple[str, str]] = set()
@@ -661,6 +709,43 @@ def _extract_js_like(text: str, family: str = "js") -> tuple[list[dict], list[di
         symbols.append(symbol)
 
     edges += _calls_from_cleaned(cleaned, symbols, definition_positions, _JS_KEYWORDS)
+    generic_wrappers = {"Promise", "Array", "Record", "Readonly", "Partial", "Pick", "Omit", "Map", "Set"}
+    for match in _JS_TYPED_RE.finditer(no_comments):
+        candidates = [part for part in match.groups()[:3] if part]
+        if not candidates and match.group(0).startswith("<"):
+            candidates = re.findall(r"[A-Z][A-Za-z0-9_$]*", match.group(0))
+        if not candidates:
+            continue
+        owner = next((s["qualname"] for s in reversed(symbols) if s.get("_pos", -1) <= match.start()), MODULE_NAME)
+        for type_name in candidates:
+            if type_name in generic_wrappers and len(candidates) > 1:
+                continue
+            if type_name in declared_types or type_name in imported_types or type_name[0].isupper():
+                edges.append(_edge(owner, type_name, "USES_TYPE", _line_at(no_comments, match.start())))
+    for match in re.finditer(r"<([^>\n]+)>", no_comments):
+        owner = next((s["qualname"] for s in reversed(symbols) if s.get("_pos", -1) <= match.start()), MODULE_NAME)
+        for type_name in re.findall(r"\b[A-Z][A-Za-z0-9_$]*\b", match.group(1)):
+            if type_name not in generic_wrappers:
+                edges.append(_edge(owner, type_name, "USES_TYPE", _line_at(no_comments, match.start())))
+    # Named function arguments to callback-like invocation sites.
+    for match in re.finditer(r"\b([A-Za-z_$][\w$]*)\s*\(([^()\n]*)\)", cleaned):
+        args = match.group(2)
+        names = re.findall(r"\b([A-Za-z_$][\w$]*)\b", args)
+        if not names:
+            continue
+        prefix = cleaned[max(0, match.start(1)-30):match.start(1)]
+        call_name = match.group(1)
+        if call_name in _JS_KEYWORDS or not (call_name in {"map", "filter", "setTimeout", "addEventListener", "onEvent"} or call_name.startswith("on")):
+            continue
+        for name in names:
+            if name in {"true", "false", "null"}:
+                continue
+            edge = _edge(next((s["qualname"] for s in reversed(symbols) if s.get("_pos", -1) <= match.start()), MODULE_NAME), name, "CALLS", _line_at(cleaned, match.start()))
+            edge["via"] = "callback"
+            edges.append(edge)
+    for match in re.finditer(r"<([A-Z][A-Za-z0-9_$]*)\b", no_comments):
+        owner = next((s["qualname"] for s in reversed(symbols) if s.get("_pos", -1) <= match.start()), MODULE_NAME)
+        edges.append(_edge(owner, match.group(1), "RENDERS", _line_at(no_comments, match.start())))
     for symbol in symbols:
         symbol.pop("_pos", None)
     return symbols, edges
@@ -1029,7 +1114,10 @@ def sync_file(
                     )
                 ]
                 for node_id in node_ids:
-                    conn.execute("DELETE FROM nodes_fts WHERE rowid = ?", (node_id,))
+                    try:
+                        conn.execute("DELETE FROM nodes_fts WHERE rowid = ?", (node_id,))
+                    except sqlite3.OperationalError:
+                        pass
                 conn.execute("DELETE FROM files WHERE path = ?", (rel,))
             conn.execute(
                 "INSERT INTO files(path, lang, mtime_ns, size, sha256) VALUES (?,?,?,?,?)",
@@ -1039,21 +1127,23 @@ def sync_file(
             name_to_id: dict[str, int] = {}
             for node in nodes:
                 cursor = conn.execute(
-                    "INSERT INTO nodes(file_path, name, qualname, kind, line_start, line_end, signature) "
-                    "VALUES (?,?,?,?,?,?,?)",
+                    "INSERT INTO nodes(file_path, name, qualname, kind, line_start, line_end, signature, docstring) "
+                    "VALUES (?,?,?,?,?,?,?,?)",
                     (
                         rel, node["name"], node["qualname"], node["kind"],
-                        node["line_start"], node["line_end"], node["signature"],
+                        node["line_start"], node["line_end"], node["signature"], node.get("docstring", ""),
                     ),
                 )
                 node_id = int(cursor.lastrowid)
                 qual_to_id[node["qualname"]] = node_id
                 name_to_id.setdefault(node["name"], node_id)
-                conn.execute(
-                    "INSERT INTO nodes_fts(rowid, name, qualname, file_path, signature) "
-                    "VALUES (?,?,?,?,?)",
-                    (node_id, node["name"], node["qualname"], rel, node["signature"]),
-                )
+                try:
+                    conn.execute(
+                        "INSERT INTO nodes_fts(rowid, name, qualname, file_path, signature, docstring) VALUES (?,?,?,?,?,?)",
+                        (node_id, node["name"], node["qualname"], rel, node["signature"], node.get("docstring", "")),
+                    )
+                except sqlite3.OperationalError:
+                    pass
             for edge in edges:
                 source = edge["src_key"]
                 source_id = (
@@ -1061,11 +1151,11 @@ def sync_file(
                     if source is not None else None
                 )
                 conn.execute(
-                    "INSERT INTO edges(src_id, src_file, dst_name, dst_id, kind, line) "
-                    "VALUES (?,?,?,?,?,?)",
+                    "INSERT INTO edges(src_id, src_file, dst_name, dst_id, kind, line, via) "
+                    "VALUES (?,?,?,?,?,?,?)",
                     (
                         source_id, rel, edge["dst_name"], None,
-                        edge["kind"], edge["line"],
+                        edge["kind"], edge["line"], edge.get("via", ""),
                     ),
                 )
             stats["indexed_files"] = 1
@@ -1118,7 +1208,10 @@ def _delete_file_rows(conn: sqlite3.Connection, rel_paths: list[str]) -> int:
             )
         ]
         for node_id in node_ids:
-            conn.execute("DELETE FROM nodes_fts WHERE rowid = ?", (node_id,))
+            try:
+                conn.execute("DELETE FROM nodes_fts WHERE rowid = ?", (node_id,))
+            except sqlite3.OperationalError:
+                pass
         conn.execute("DELETE FROM files WHERE path = ?", (rel_path,))
         deleted += 1
     return deleted
@@ -1288,7 +1381,10 @@ def sync_graph(
                     )
                 ]
                 for node_id in node_ids:
-                    conn.execute("DELETE FROM nodes_fts WHERE rowid = ?", (node_id,))
+                    try:
+                        conn.execute("DELETE FROM nodes_fts WHERE rowid = ?", (node_id,))
+                    except sqlite3.OperationalError:
+                        pass
                 # La cascada limpia nodos y aristas del archivo previo.
                 conn.execute("DELETE FROM files WHERE path = ?", (rel_path,))
             conn.execute(
@@ -1299,8 +1395,8 @@ def sync_graph(
             name_to_id: dict[str, int] = {}
             for node in nodes:
                 cursor = conn.execute(
-                    "INSERT INTO nodes(file_path, name, qualname, kind, line_start, line_end, signature)"
-                    " VALUES (?,?,?,?,?,?,?)",
+                    "INSERT INTO nodes(file_path, name, qualname, kind, line_start, line_end, signature, docstring)"
+                    " VALUES (?,?,?,?,?,?,?,?)",
                     (
                         rel_path,
                         node["name"],
@@ -1309,31 +1405,28 @@ def sync_graph(
                         node["line_start"],
                         node["line_end"],
                         node["signature"],
+                        node.get("docstring", ""),
                     ),
                 )
                 node_id = int(cursor.lastrowid)
                 qual_to_id[node["qualname"]] = node_id
                 name_to_id.setdefault(node["name"], node_id)
-                conn.execute(
-                    "INSERT INTO nodes_fts(rowid, name, qualname, file_path, signature)"
-                    " VALUES (?,?,?,?,?)",
-                    (
-                        node_id,
-                        node["name"],
-                        node["qualname"],
-                        rel_path,
-                        node["signature"],
-                    ),
-                )
+                try:
+                    conn.execute(
+                        "INSERT INTO nodes_fts(rowid,name,qualname,file_path,signature,docstring) VALUES (?,?,?,?,?,?)",
+                        (node_id, node["name"], node["qualname"], rel_path, node["signature"], node.get("docstring", "")),
+                    )
+                except sqlite3.OperationalError:
+                    pass
             for edge in edges:
                 src_key = edge["src_key"]
                 src_id = None
                 if src_key is not None:
                     src_id = qual_to_id.get(src_key, name_to_id.get(src_key))
                 conn.execute(
-                    "INSERT INTO edges(src_id, src_file, dst_name, dst_id, kind, line)"
-                    " VALUES (?,?,?,?,?,?)",
-                    (src_id, rel_path, edge["dst_name"], None, edge["kind"], edge["line"]),
+                    "INSERT INTO edges(src_id, src_file, dst_name, dst_id, kind, line, via)"
+                    " VALUES (?,?,?,?,?,?,?)",
+                    (src_id, rel_path, edge["dst_name"], None, edge["kind"], edge["line"], edge.get("via", "")),
                 )
             stats["indexed_files"] += 1
 
@@ -1388,22 +1481,26 @@ def _walk(
     )
     next_id = "e.src_id" if direction == "callers" else "e.dst_id"
     sql = f"""
-    WITH RECURSIVE walk(id, hop, edge_kind, line) AS (
-        SELECT id, 0, '', NULL FROM nodes WHERE id IN ({placeholders})
+    WITH RECURSIVE walk(id, hop, edge_kind, line, via) AS (
+        SELECT id, 0, '', NULL, '' FROM nodes WHERE id IN ({placeholders})
         UNION
-        SELECT {next_id}, w.hop + 1, e.kind, e.line
+        SELECT {next_id}, w.hop + 1, e.kind, e.line, e.via
         FROM walk w {join_clause}
         WHERE w.hop < ? AND {next_id} IS NOT NULL
     )
     SELECT n.name, n.qualname, n.kind, n.file_path, n.line_start, n.line_end,
-           MIN(w.hop) AS hop, w.edge_kind, w.line
+           MIN(w.hop) AS hop, w.edge_kind, w.line, w.via
     FROM walk w JOIN nodes n ON n.id = w.id
     WHERE w.hop > 0
     GROUP BY n.id
     ORDER BY hop, n.name, n.qualname
     """
     rows = conn.execute(sql, (*target_ids, depth)).fetchall()
-    return _rows_to_dicts(rows)
+    result = _rows_to_dicts(rows)
+    for item in result:
+        if not item.get("via"):
+            item.pop("via", None)
+    return result
 
 
 def query_callers(
@@ -1428,6 +1525,72 @@ def query_callers(
     conn, _ = _open_synced(Path(root), scope, db_path)
     try:
         return _walk(conn, target, depth, "callers")
+    finally:
+        conn.close()
+
+
+def query_find(
+    root: Path, query: str = "", *, identifiers: list[str] | None = None,
+    limit: int = 10, full: bool = False, scope: str = "local",
+    db_path: Path | None = None,
+) -> dict:
+    """Busca símbolos y adjunta el código fuente del resultado.
+
+    Args:
+        root: Raíz del repositorio que contiene los archivos indexados.
+        query: Texto para buscar por nombre, firma o docstring.
+        identifiers: Nombres extraídos de una consulta que se buscan en lote.
+        limit: Número máximo de símbolos devueltos.
+        full: Incluye el resto del archivo en el fragmento de código.
+        scope: Alcance de la base cuando `db_path` no está definido.
+        db_path: Ruta explícita de la base SQLite.
+
+    Returns:
+        dict: Diccionario con la lista de símbolos y sus fragmentos de código.
+    """
+    conn, _ = _open_synced(Path(root), scope, db_path)
+    try:
+        identifiers = [x.strip() for x in (identifiers or []) if x.strip()]
+        params: list = []
+        if identifiers:
+            clauses = []
+            for ident in identifiers:
+                clauses.append("lower(n.name)=lower(?) OR lower(n.name) LIKE lower(?)")
+                params.extend((ident, ident + "%"))
+            rank_sql = "CASE " + " ".join("WHEN lower(n.name)=lower(?) THEN 0" for _ in identifiers) + " " + " ".join("WHEN lower(n.name) LIKE lower(?) THEN 1" for _ in identifiers) + " ELSE 999 END"
+            rank_params = identifiers + [ident + "%" for ident in identifiers]
+            sql = "SELECT n.*, (SELECT COUNT(*) FROM edges e WHERE e.dst_id=n.id) callers_count, " + rank_sql + " rank FROM nodes n WHERE " + " OR ".join(f"({c})" for c in clauses) + " ORDER BY rank, n.file_path, n.line_start LIMIT ?"
+            params = rank_params + params + [max(1, limit)]
+        else:
+            q = query.strip()
+            if not q:
+                return {"results": []}
+            like = "%" + q + "%"
+            params = [q, q + "%", like, q, like, max(1, limit)]
+            sql = "SELECT n.*, (SELECT COUNT(*) FROM edges e WHERE e.dst_id=n.id) callers_count, CASE WHEN n.name=? THEN 0 WHEN n.name LIKE ? THEN 1 WHEN n.name LIKE ? THEN 2 ELSE 3 END rank FROM nodes n WHERE n.name LIKE ? OR EXISTS(SELECT 1 FROM nodes_fts f WHERE f.rowid=n.id AND nodes_fts MATCH ?) ORDER BY rank, n.file_path, n.line_start LIMIT ?"
+            # FTS5 parser operators are user input; quote each token for a literal search.
+            params[4] = " OR ".join('"' + token.replace('"', '""') + '"' for token in q.split())
+            try:
+                rows = conn.execute(sql, params).fetchall()
+            except sqlite3.OperationalError:
+                rows = conn.execute("SELECT n.*, (SELECT COUNT(*) FROM edges e WHERE e.dst_id=n.id) callers_count, CASE WHEN n.name=? THEN 0 WHEN n.name LIKE ? THEN 1 WHEN n.name LIKE ? THEN 2 ELSE 3 END rank FROM nodes n WHERE n.name LIKE ? OR n.signature LIKE ? OR n.docstring LIKE ? ORDER BY rank,n.file_path,n.line_start LIMIT ?", [q, q+"%", like, like, like, like, max(1,limit)]).fetchall()
+        if identifiers:
+            rows = conn.execute(sql, params).fetchall()
+        results = []
+        for row in rows:
+            item = dict(row)
+            item.pop("rank", None)
+            path = Path(root) / item["file_path"]
+            try:
+                lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+                start = max(1, item["line_start"] or 1)
+                end = len(lines) if full else min(len(lines), start + 11)
+                item["snippet"] = "\n".join(f"{i}: {lines[i-1]}" for i in range(start, end+1))
+                item["code"] = item["snippet"]
+            except OSError:
+                item["snippet"] = item["code"] = ""
+            results.append(item)
+        return {"results": results}
     finally:
         conn.close()
 
@@ -1500,7 +1663,7 @@ def query_impact(
         if file_row is not None:
             base_rows = conn.execute(
                 "SELECT name, qualname, kind, file_path, line_start, line_end,"
-                " 0 AS hop, '' AS edge_kind, NULL AS line FROM nodes WHERE file_path = ?",
+                " 0 AS hop, '' AS edge_kind, NULL AS line, '' AS via FROM nodes WHERE file_path = ?",
                 (normalized,),
             ).fetchall()
             rows.extend(_rows_to_dicts(base_rows))
@@ -1525,7 +1688,7 @@ def query_impact(
             placeholders = ",".join("?" * len(target_ids))
             base_rows = conn.execute(
                 "SELECT name, qualname, kind, file_path, line_start, line_end,"
-                f" 0 AS hop, '' AS edge_kind, NULL AS line FROM nodes WHERE id IN ({placeholders})",
+                f" 0 AS hop, '' AS edge_kind, NULL AS line, '' AS via FROM nodes WHERE id IN ({placeholders})",
                 tuple(target_ids),
             ).fetchall()
             rows.extend(_rows_to_dicts(base_rows))
@@ -1555,6 +1718,7 @@ def query_impact(
                     "hop": hop,
                     "edge_kind": "",
                     "line": None,
+                    "via": "",
                 }
             )
         result.sort(key=lambda r: (r.get("hop", 0), r.get("kind") == "file", r.get("name", "")))
@@ -1889,6 +2053,13 @@ def build_argument_parser() -> argparse.ArgumentParser:
     dead_parser = subparsers.add_parser("dead-code", help="Lista simbolos sin uso.")
     add_common(dead_parser)
 
+    find_parser = subparsers.add_parser("find", help="Busca simbolos y devuelve codigo fuente.")
+    add_common(find_parser)
+    find_parser.add_argument("query_pos", nargs="?", default="")
+    find_parser.add_argument("--identifiers", default="")
+    find_parser.add_argument("--limit", type=int, default=10)
+    find_parser.add_argument("--full", action="store_true")
+
     path_parser = subparsers.add_parser("path", help="Camino mas corto entre dos simbolos.")
     add_common(path_parser)
     path_parser.add_argument("src_pos", nargs="?", default=None, help="Simbolo origen.")
@@ -1934,6 +2105,15 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "dead-code":
         _emit(query_dead_code(root, scope=args.scope), args.json)
+        return 0
+
+    if args.command == "find":
+        result = query_find(root, args.query_pos, identifiers=args.identifiers.split(",") if args.identifiers else None, limit=args.limit, full=args.full, scope=args.scope)
+        if args.json:
+            print(json.dumps(result, ensure_ascii=False, separators=(",", ":")))
+        else:
+            for item in result["results"]:
+                print(f"{item['name']} {item['file_path']}:{item['line_start']}\n{item['snippet']}")
         return 0
 
     if args.command == "path":
