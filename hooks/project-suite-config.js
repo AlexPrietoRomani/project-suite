@@ -263,7 +263,7 @@ const DEFAULT_TOOLS_CONFIG = {
   protectedBranches: ['main', 'master', 'integracion', 'develop'],
   uiSdk: false,
   executorExterno: null,
-  hooks: { protectSpecs: true, postEditLint: true, stopGate: 'warn', promptGraphContext: false },
+  hooks: { protectSpecs: true, postEditLint: true, stopGate: 'warn', promptGraphContext: false, promptGraphContextTimeoutMs: 500 },
   memory: { scope: 'local', graphScope: 'local' },
 };
 
@@ -339,6 +339,13 @@ function getToolsConfig(repoRoot) {
         typeof hooks.postEditLint === 'boolean' ? hooks.postEditLint : defaults.hooks.postEditLint,
       stopGate: VALID_STOP_GATES.includes(hooks.stopGate) ? hooks.stopGate : defaults.hooks.stopGate,
       promptGraphContext: hooks.promptGraphContext === true,
+      promptGraphContextTimeoutMs:
+        Number.isFinite(hooks.promptGraphContextTimeoutMs) &&
+        Number.isInteger(hooks.promptGraphContextTimeoutMs) &&
+        hooks.promptGraphContextTimeoutMs >= 50 &&
+        hooks.promptGraphContextTimeoutMs <= 10000
+          ? hooks.promptGraphContextTimeoutMs
+          : defaults.hooks.promptGraphContextTimeoutMs,
     },
     memory: {
       scope: VALID_MEMORY_SCOPES.includes(memory.scope) ? memory.scope : defaults.memory.scope,

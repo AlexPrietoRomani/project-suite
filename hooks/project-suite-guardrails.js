@@ -70,6 +70,10 @@ const GRAPH_SYNC_EXTS = new Set([
   '.py', '.js', '.mjs', '.ts', '.tsx', '.rs', '.r', '.sql', '.astro',
 ]);
 
+function resolvePythonBin(config) {
+  return (config && config.pythonBin) || process.env.PROJECT_SUITE_PYTHON || 'python';
+}
+
 function runPostEditGraphSync(repoRoot, filePath, config, runner) {
   const skipped = { ok: true, skipped: true };
   if (!repoRoot || !filePath) return skipped;
@@ -90,7 +94,7 @@ function runPostEditGraphSync(repoRoot, filePath, config, runner) {
     return { ok: false, skipped: false, error };
   }
 
-  const pythonBin = (config && config.pythonBin) || process.env.PROJECT_SUITE_PYTHON || 'python';
+  const pythonBin = resolvePythonBin(config);
   let result;
   try {
     result = run(pythonBin, [script, 'index', '--root', repoRoot, '--file', absolute], {
@@ -142,7 +146,7 @@ function runPostEditLint(repoRoot, filePath, config, runner) {
 }
 
 function runPython(repoRoot, config, script, args, timeout) {
-  const pythonBin = (config && config.pythonBin) || 'python';
+  const pythonBin = resolvePythonBin(config);
   return spawnSync(pythonBin, [script, ...args], {
     cwd: repoRoot,
     timeout,
@@ -230,74 +234,95 @@ function extractPromptIdentifiers(promptText) {
   return found.slice(0, 12);
 }
 
-function buildPromptGraphContext(repoRoot, promptText, config, runner) {
+function buildPromptGraphContext(repoRoot, promptText, config) {
   const skipped = { ok: true, skipped: true, context: '' };
+  // Fast-path AC2: disabled or no identifiers -> no disk access at all.
   if (!config || !config.hooks || config.hooks.promptGraphContext !== true) return skipped;
-  if (!repoRoot || !fs.existsSync(path.join(repoRoot, '.project-suite', 'codegraph.db'))) return skipped;
-
   const ids = extractPromptIdentifiers(promptText);
   if (ids.length === 0) return skipped;
+  if (!repoRoot) return skipped;
 
-  const pluginScript = path.join(__dirname, '..', 'scripts', 'code_graph.py');
-  const repoScript = path.join(repoRoot, 'scripts', 'code_graph.py');
-  const script = fs.existsSync(pluginScript) ? pluginScript : repoScript;
-  if (!runner && !fs.existsSync(script)) {
-    const error = `code_graph.py no encontrado (ni en el plugin ni en ${repoRoot})`;
-    process.stderr.write(`project-suite: buildPromptGraphContext fallo: ${error}\n`);
-    return { ok: false, skipped: false, context: '' };
-  }
+  const cachePath = path.join(repoRoot, '.project-suite', 'codegraph-prompt-index.json');
+  if (!fs.existsSync(cachePath)) return skipped;
 
-  const pythonBin = config.pythonBin || process.env.PROJECT_SUITE_PYTHON || 'python';
-  const run = runner || spawnSync;
-  let result;
-  try {
-    result = run(pythonBin, [script, 'find', '--root', repoRoot, '--identifiers', ids.join(','), '--limit', '5', '--json'], {
-      cwd: repoRoot,
-      timeout: 280,
-      encoding: 'utf8',
-      env: { ...process.env, PYTHONUTF8: '1' },
-    });
-  } catch (e) {
-    const error = String((e && e.message) || e).slice(0, 1500);
-    process.stderr.write(`project-suite: buildPromptGraphContext fallo: ${error}\n`);
+  const rawTimeout = config.hooks && config.hooks.promptGraphContextTimeoutMs;
+  const timeoutMs = (typeof rawTimeout === 'number' && Number.isFinite(rawTimeout) && rawTimeout > 0)
+    ? rawTimeout
+    : 500;
+  const start = process.hrtime.bigint();
+  const elapsedMs = () => Number(process.hrtime.bigint() - start) / 1e6;
+  const fail = (msg) => {
+    const oneLine = String(msg).replace(/[\r\n]+/g, ' ').slice(0, 300);
+    process.stderr.write(`project-suite: buildPromptGraphContext fallo: ${oneLine}\n`);
     return { ok: false, skipped: false, context: '' };
-  }
-  if (!result || result.error || result.status !== 0) {
-    const detail = result && result.error
-      ? String(result.error.message || result.error)
-      : `exit ${result ? result.status : '?'}`;
-    const output = `${(result && result.stdout) || ''}${(result && result.stderr) || ''}`.trim();
-    const error = output ? `${detail}: ${output}`.slice(0, 1500) : detail.slice(0, 1500);
-    process.stderr.write(`project-suite: buildPromptGraphContext fallo: ${error}\n`);
-    return { ok: false, skipped: false, context: '' };
-  }
+  };
+  const timedOut = () => elapsedMs() > timeoutMs;
 
   let parsed;
   try {
-    parsed = JSON.parse(String(result.stdout || '').trim());
+    parsed = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
   } catch (e) {
-    process.stderr.write(`project-suite: buildPromptGraphContext fallo: JSON invalido: ${String((e && e.message) || e)}\n`);
-    return { ok: false, skipped: false, context: '' };
+    if (e && e.code === 'ENOENT') return skipped;
+    return fail(`lectura/JSON invalido en codegraph-prompt-index.json: ${String((e && e.message) || e)}`);
   }
-  const rows = Array.isArray(parsed)
-    ? parsed
-    : (parsed && (parsed.results || parsed.symbols || parsed.rows)) || null;
-  if (!Array.isArray(rows)) {
-    process.stderr.write('project-suite: buildPromptGraphContext fallo: JSON invalido: se esperaba una lista de simbolos\n');
-    return { ok: false, skipped: false, context: '' };
+  if (timedOut()) return fail(`timeout (${timeoutMs} ms) leyendo codegraph-prompt-index.json`);
+
+  const byName = parsed && typeof parsed === 'object' ? parsed.byName : null;
+  if (!byName || typeof byName !== 'object') {
+    return fail('JSON invalido: falta byName en codegraph-prompt-index.json');
   }
+
+  const rows = [];
+  const seen = new Set();
+  const pushEntries = (entries) => {
+    if (!Array.isArray(entries)) return;
+    for (const entry of entries) {
+      if (rows.length >= 5) return;
+      if (!Array.isArray(entry) || entry.length === 0) continue;
+      const [name, kind, filePath, lineStart, callersCount] = entry;
+      const key = `${name}@${filePath}:${lineStart}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      rows.push({
+        name: name || '?',
+        kind: kind || 'symbol',
+        file_path: filePath || '',
+        line_start: lineStart,
+        callers_count: typeof callersCount === 'number' ? callersCount : (callersCount || 0),
+      });
+    }
+  };
+
+  // Exact O(1) matches first.
+  for (const id of ids) {
+    if (rows.length >= 5) break;
+    pushEntries(byName[String(id).toLowerCase()]);
+  }
+  if (timedOut()) return fail(`timeout (${timeoutMs} ms) buscando en codegraph-prompt-index.json`);
+
+  // Prefix search only if exact matches did not fill the budget.
+  if (rows.length < 5) {
+    const keys = Object.keys(byName);
+    const lowers = ids.map((id) => String(id).toLowerCase());
+    for (let i = 0; i < keys.length && rows.length < 5; i++) {
+      if (i % 256 === 0 && timedOut()) {
+        return fail(`timeout (${timeoutMs} ms) buscando por prefijo en codegraph-prompt-index.json`);
+      }
+      const key = keys[i];
+      const lowerKey = key.toLowerCase();
+      if (lowers.some((lower) => lowerKey.startsWith(lower))) pushEntries(byName[key]);
+    }
+    if (timedOut()) return fail(`timeout (${timeoutMs} ms) buscando por prefijo en codegraph-prompt-index.json`);
+  }
+
   if (rows.length === 0) return { ok: true, skipped: false, context: '' };
 
   const lines = ['[project-suite-ctx]'];
   for (const row of rows.slice(0, 5)) {
-    const name = (row && (row.name || row.qualname)) || '?';
-    const kind = (row && row.kind) || 'symbol';
-    const file = (row && (row.file_path || row.file)) || '';
-    const lineStart = row && (row.line_start !== undefined && row.line_start !== null ? row.line_start : row.line);
-    const location = file ? `${file}${lineStart ? `:${lineStart}` : ''}` : String(lineStart || '');
-    const rawCallers = row ? (row.callers_count !== undefined ? row.callers_count : row.callers) : 0;
-    const callers = Array.isArray(rawCallers) ? rawCallers.length : (rawCallers || 0);
-    lines.push(`- ${name} (${kind}) @ ${location} — callers: ${callers}`);
+    const location = row.file_path
+      ? `${row.file_path}${row.line_start !== undefined && row.line_start !== null && row.line_start !== '' ? `:${row.line_start}` : ''}`
+      : String(row.line_start || '');
+    lines.push(`- ${row.name} (${row.kind}) @ ${location} — callers: ${row.callers_count}`);
   }
   let context = lines.join('\n');
   if (context.length > 1500) {
@@ -317,4 +342,5 @@ module.exports = {
   evaluateStopGate,
   extractPromptIdentifiers,
   buildPromptGraphContext,
+  resolvePythonBin,
 };
