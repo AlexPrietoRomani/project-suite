@@ -54,7 +54,7 @@ code_graph = _load_module("code_graph")
 
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_NAME = "project-suite-ctx"
-SERVER_VERSION = "1.14.4"
+SERVER_VERSION = "1.14.5"
 
 MEMORY_SCOPES = ("local", "global", "both")
 GRAPH_SCOPES = ("local", "global")
@@ -125,7 +125,10 @@ def _tool_definitions() -> list[dict]:
                     "target": {"type": "string", "description": "Simbolo o archivo objetivo."},
                     "src": {"type": "string", "description": "Origen (solo action=path)."},
                     "dst": {"type": "string", "description": "Destino (solo action=path)."},
-                    "depth": {"type": "integer", "default": 2},
+                    "depth": {
+                        "type": "integer",
+                        "description": "default 1 for callers/callees, 2 for impact, 5 for path",
+                    },
                     "scope": {"type": "string", "enum": list(GRAPH_SCOPES), "default": "local"},
                 },
                 "required": ["action"],
@@ -282,7 +285,8 @@ def call_tool(name: str, arguments: dict, config: dict) -> dict:
                 )
             scope = _validate_scope(arguments.get("scope", config["graph_scope"]), GRAPH_SCOPES, "scope")
             depth_given = "depth" in arguments and arguments["depth"] is not None
-            depth = _as_int(arguments["depth"], "depth") if depth_given else 2
+            default_depth = 1 if action in ("callers", "callees") else 2
+            depth = _as_int(arguments["depth"], "depth") if depth_given else default_depth
             db_path = config["graph_db"]
             target = arguments.get("target") or None
             if action == "path":

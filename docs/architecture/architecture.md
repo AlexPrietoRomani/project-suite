@@ -1,6 +1,8 @@
-# Arquitectura — project-suite (v1.14.4)
+# Arquitectura — project-suite (v1.14.5)
 
 > Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).
+>
+> **PATCH v1.14.5:** `ctx_graph` con `depth=1` por defecto en `callers`/`callees` (vecinos directos, sin recorridos desbordados) y verificación real 4-harness (Claude Code `haiku` OAuth, Codex `luna`, Antigravity `hydrogen`, OpenCode `muse-ember-1.1-free`); cierre retroactivo de F17 (v1.11.0, `9c2e99f`) y de SF24.1 (verificación Claude OAuth registrada en Fase 26). Bump en rama PR, aún sin publicar.
 >
 > **PATCH v1.14.4:** verificación con cliente real Codex (`mcp_tool_call` a `ctx_search` completada con resultado del servidor, `error:null`) y con cliente real Claude Code vía LiteLLM+Ollama local (`qwen2.5-coder:7b`, `MAX_THINKING_TOKENS=0`: `tool_use` a `ctx_search` y `tool_result` del servidor); cierra el pendiente de 1.14.3 («`tools/call` pendiente de re-login OAuth») sin usar OAuth. Sin cambios de código de producto en esta tanda (solo bump/docs de verificación).
 >
@@ -20,7 +22,7 @@ flowchart TB
         U1["👤 Desarrollador\n(Claude Code / opencode / Antigravity / Codex)"]
     end
 
-    subgraph Sistema["🖥️ project-suite v1.14.4"]
+    subgraph Sistema["🖥️ project-suite v1.14.5"]
         PLUGIN["Skills + Comandos + Hooks + Compiladores HTML"]
     end
 

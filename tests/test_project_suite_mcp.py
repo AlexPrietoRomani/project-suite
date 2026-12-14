@@ -163,7 +163,7 @@ class TestMcpContentLength(unittest.TestCase):
                 self.assertEqual(result["protocolVersion"], "2024-11-05")
                 self.assertEqual(result["capabilities"], {"tools": {}})
                 self.assertEqual(result["serverInfo"]["name"], "project-suite-ctx")
-                self.assertEqual(result["serverInfo"]["version"], "1.14.4")
+                self.assertEqual(result["serverInfo"]["version"], "1.14.5")
 
                 # La notificacion no debe producir respuesta: el siguiente
                 # mensaje legible debe ser la respuesta al ping.
@@ -269,6 +269,55 @@ class TestMcpContentLength(unittest.TestCase):
                 )
                 self.assertNotIn("isError", graph_combined)
                 self.assertIn(f"memories: {memory_id}", _text_of(graph_combined))
+            finally:
+                client.close()
+            self.assertEqual(client._proc.returncode, 0)
+
+    def test_ctx_graph_depth_por_defecto(self) -> None:
+        """callers/callees sin depth = hop1; depth=2 incluye hop2; impact sin depth = 2."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            repo = base / "repo"
+            repo.mkdir()
+            _make_repo(repo)
+            client = McpClient(repo, base / "memory.db", base / "graph.db")
+            try:
+                client.send_cl({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+                tools = client.read_cl()["result"]["tools"]
+                graph_tool = next(tool for tool in tools if tool["name"] == "ctx_graph")
+                depth_schema = graph_tool["inputSchema"]["properties"]["depth"]
+                self.assertIn(
+                    "default 1 for callers/callees, 2 for impact",
+                    depth_schema["description"],
+                )
+
+                default_callers = _text_of(
+                    client.call(2, "ctx_graph", {"action": "callers", "target": "bar"})
+                )
+                self.assertIn("hop1", default_callers)
+                self.assertIn("run", default_callers)
+                self.assertNotIn("hop2", default_callers)
+                self.assertNotIn("main", default_callers)
+
+                deep_callers = _text_of(
+                    client.call(
+                        3, "ctx_graph", {"action": "callers", "target": "bar", "depth": 2}
+                    )
+                )
+                self.assertIn("hop2", deep_callers)
+                self.assertIn("main", deep_callers)
+
+                default_callees = _text_of(
+                    client.call(4, "ctx_graph", {"action": "callees", "target": "main"})
+                )
+                self.assertIn("hop1", default_callees)
+                self.assertNotIn("hop2", default_callees)
+
+                default_impact = _text_of(
+                    client.call(5, "ctx_graph", {"action": "impact", "target": "bar"})
+                )
+                self.assertIn("hop2", default_impact)
+                self.assertIn("main", default_impact)
             finally:
                 client.close()
             self.assertEqual(client._proc.returncode, 0)
