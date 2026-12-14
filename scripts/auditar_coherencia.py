@@ -62,7 +62,7 @@ import re
 import subprocess
 import sqlite3
 import sys
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 # Garantiza la importación de módulos hermanos en el directorio scripts
 SCRIPTS_DIR = Path(__file__).resolve().parent
