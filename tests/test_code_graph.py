@@ -819,16 +819,16 @@ class TestLiveRepoRegressions(unittest.TestCase):
                 "class C:\n    def run(self):\n        return 2\n",
             )
             code_graph.sync_graph(repo)
-            conn = sqlite3.connect(str(db_path))
+            conn = code_graph._connect(db_path)
             try:
                 conn.execute(
                     "INSERT INTO edges(src_id, src_file, dst_name, dst_id, kind, line)"
                     " VALUES (NULL, 'c1.py', 'C.run', NULL, 'CALLS', 1)"
                 )
+                code_graph._resolve_all_edges(conn)
                 conn.commit()
             finally:
                 conn.close()
-            code_graph.sync_graph(repo)
             target_files = _db_rows(
                 db_path,
                 "SELECT n.file_path FROM edges e JOIN nodes n ON n.id = e.dst_id"
@@ -1097,6 +1097,92 @@ class TestForceReindex(unittest.TestCase):
                 self.assertGreater(following["skipped_files"], 0)
 
 
+class TestResolucionDeEnlaces(unittest.TestCase):
+    """Una llamada solo se enlaza con respaldo; lo dudoso queda sin confirmar."""
+
+    def _links(self, files: dict[str, str]) -> tuple[Path, set[tuple[str, str, str]]]:
+        """Indexa los archivos y devuelve (repo, {(origen, nombre, destino)})."""
+        tmp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp_dir.cleanup)
+        repo = Path(tmp_dir.name)
+        for name, content in files.items():
+            _write(repo / name, content)
+        code_graph.sync_graph(repo)
+        rows = _db_rows(
+            _db_path(repo),
+            "SELECT e.src_file, e.dst_name, n.file_path FROM edges e JOIN nodes n ON n.id = e.dst_id"
+            " WHERE e.kind = 'CALLS'",
+        )
+        return repo, set(rows)
+
+    def test_metodo_comun_no_se_enlaza_a_otro_lenguaje_ni_a_un_test(self) -> None:
+        """`lista.append()` no apunta a un metodo homonimo de un test de TS."""
+        _, links = self._links({
+            "app.py": "def f(xs, cur):\n    xs.append(1)\n    cur.lanzar()\n",
+            "web/a.test.ts": "const doble = {\n  append(x) { return x; },\n};\n",
+            "tests/test_x.py": "class Falso:\n    def lanzar(self):\n        return 1\n",
+        })
+        self.assertEqual({link for link in links if link[0] == "app.py"}, set())
+
+    def test_import_decide_entre_homonimos(self) -> None:
+        """Con dos `guardar`, gana el archivo importado, tambien con alias."""
+        _, links = self._links({
+            "pkg/uno.py": "def guardar():\n    return 1\n",
+            "pkg/dos.py": "def guardar():\n    return 2\n",
+            "a.py": "from pkg.dos import guardar as g\n\ndef f():\n    return g()\n",
+            "b.py": "import pkg.uno as u\n\ndef f():\n    return u.guardar()\n",
+            "pkg/c.py": "from .uno import guardar\n\ndef f():\n    return guardar()\n",
+        })
+        self.assertIn(("a.py", "g", "pkg/dos.py"), links)
+        self.assertIn(("b.py", "guardar", "pkg/uno.py"), links)
+        self.assertIn(("pkg/c.py", "guardar", "pkg/uno.py"), links)
+        self.assertEqual(len(links), 3)
+
+    def test_reexportado_y_libreria_externa(self) -> None:
+        """Un reexport llega a su definicion; `subprocess.run` no es de este repo."""
+        _, links = self._links({
+            "pkg/__init__.py": "from .motor import arrancar\n",
+            "pkg/motor.py": "def arrancar():\n    return 1\n",
+            "tarea.py": "class Tarea:\n    def run(self):\n        return 1\n",
+            "a.py": "import subprocess\nfrom pkg import arrancar\n\n"
+                    "def f():\n    subprocess.run([])\n    return arrancar()\n",
+        })
+        self.assertEqual({link for link in links if link[0] == "a.py"}, {("a.py", "arrancar", "pkg/motor.py")})
+
+    def test_metodo_unico_se_enlaza_y_el_dudoso_se_cuenta(self) -> None:
+        """Sin import, un metodo unico se enlaza; con dos queda sin confirmar y no es codigo muerto."""
+        repo, links = self._links({
+            "m1.py": "class A:\n    def calcular(self):\n        return 1\n\n    def unico(self):\n        return 1\n",
+            "m2.py": "class B:\n    def calcular(self):\n        return 2\n",
+            "a.py": "def f(x):\n    x.unico()\n    return x.calcular()\n",
+        })
+        self.assertEqual({link for link in links if link[0] == "a.py"}, {("a.py", "unico", "m1.py")})
+        self.assertEqual(code_graph.count_unconfirmed(repo, "calcular"), 1)
+        self.assertEqual(code_graph.count_unconfirmed(repo, "unico"), 0)
+        self.assertNotIn("calcular", {row["name"] for row in code_graph.query_dead_code(repo)})
+
+    def test_js_respeta_import_relativo_alias_y_paquete(self) -> None:
+        """TS enlaza por la ruta importada; un paquete externo no se enlaza."""
+        _, links = self._links({
+            "src/uno.ts": "export function pinta() { return 1; }\n",
+            "src/dos.ts": "export function pinta() { return 2; }\nexport function render() { return 3; }\n",
+            "src/a.ts": "import { pinta } from './dos';\nexport function f() {\n  return pinta();\n}\n",
+            "src/b.ts": "import * as u from '@/uno';\nexport function f() {\n  return u.pinta();\n}\n",
+            "src/c.ts": "import { render } from 'react-dom';\nexport function f() {\n  return render();\n}\n",
+        })
+        self.assertEqual(links, {("src/a.ts", "pinta", "src/dos.ts"), ("src/b.ts", "pinta", "src/uno.ts")})
+
+    def test_enlace_se_retira_al_volverse_dudoso(self) -> None:
+        """Si aparece un segundo homonimo, el enlace anterior no se queda pegado."""
+        repo, links = self._links({
+            "m1.py": "class A:\n    def calcular(self):\n        return 1\n",
+            "a.py": "def f(x):\n    return x.calcular()\n",
+        })
+        self.assertEqual(len(links), 1)
+        _write(repo / "m2.py", "class B:\n    def calcular(self):\n        return 2\n")
+        self.assertEqual(code_graph.query_callers(repo, "calcular"), [])
+
+
 class TestReindexFixes(unittest.TestCase):
     """Regresiones: template strings, genericos vs RENDERS y ranking de find."""
 
@@ -1234,14 +1320,15 @@ class TestPromptIndex(unittest.TestCase):
         return json.loads(path.read_text(encoding="utf-8"))
 
     def _make_repo(self, repo: Path) -> None:
-        """Repo minimo: `target` recibe dos llamadas desde `caller.py`."""
+        """Repo minimo: `target` recibe un import y dos llamadas desde `caller.py`."""
         _write(repo / "target.py", "def target():\n    return 1\n")
         _write(
             repo / "caller.py",
             "def caller():\n"
             "    return target()\n\n\n"
             "def other():\n"
-            "    return target()\n",
+            "    return target()\n\n\n"
+            "from target import target\n",
         )
 
     def test_sync_graph_genera_prompt_index_exacto(self) -> None:
@@ -1252,7 +1339,7 @@ class TestPromptIndex(unittest.TestCase):
             code_graph.sync_graph(repo)
             prompt_path = repo / ".project-suite" / "codegraph-prompt-index.json"
             self.assertTrue(prompt_path.is_file())
-            self.assertEqual(code_graph.EXTRACTOR_VERSION, "1.17.2")
+            self.assertEqual(code_graph.EXTRACTOR_VERSION, "1.19.2")
             payload = self._load_prompt_index(repo)
             self.assertEqual(payload["version"], 1)
             self.assertEqual(
@@ -1260,7 +1347,7 @@ class TestPromptIndex(unittest.TestCase):
                 {
                     "caller": [["caller", "function", "caller.py", 1, 0]],
                     "other": [["other", "function", "caller.py", 5, 0]],
-                    "target": [["target", "function", "target.py", 1, 2]],
+                    "target": [["target", "function", "target.py", 1, 3]],
                 },
             )
             self.assertNotIn("<module>", payload["byName"])
@@ -1277,7 +1364,7 @@ class TestPromptIndex(unittest.TestCase):
             self.assertNotIn("fresh_symbol", self._load_prompt_index(repo)["byName"])
             _write(
                 repo / "fresh.py",
-                "def fresh_symbol():\n    return target()\n",
+                "def fresh_symbol():\n    return target()\n\n\nfrom target import target\n",
             )
             stats = code_graph.sync_file(repo, "fresh.py")
             self.assertEqual(stats["indexed_files"], 1)
@@ -1286,8 +1373,8 @@ class TestPromptIndex(unittest.TestCase):
                 payload["byName"]["fresh_symbol"],
                 [["fresh_symbol", "function", "fresh.py", 1, 0]],
             )
-            # La nueva llamada tambien sube el conteo de invocantes de target.
-            self.assertEqual(payload["byName"]["target"][0][4], 3)
+            # La nueva llamada y su import tambien suben el conteo de invocantes de target.
+            self.assertEqual(payload["byName"]["target"][0][4], 5)
 
     def test_sync_graph_regenera_prompt_index_borrado(self) -> None:
         """Sin cambios de fuente, sync_graph regenera el indice si falta."""

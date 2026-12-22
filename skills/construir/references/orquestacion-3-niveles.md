@@ -19,11 +19,22 @@ Con `.project-suite/mode = delegacion-total` (activado con `/modo delegacion-tot
 - **No escribe código, tests ni docs.** Corre comandos, desglosa la Sub fase en Tareas y delega toda escritura en Ejecutores N3; supervisa y corrige a sus ejecutores, revisa el diff, corre tests y mutación, y commitea. *Motivo de costo:* el trabajo que más tokens gasta (leer archivos grandes, generar código) va al nivel más barato (N3); N1 y N2 no leen archivos grandes ni generan código.
 - **Modelo explícito:** al crear su sesión se pasa el modelo del preset N2 del arnés (p. ej. `sonnet`); si no, hereda el del Orquestador. En Orca: `orca orchestration worker-start --agent <agent> --model <preset_N2> --keep-open` — worker **N2 coordinador** para Sub fases grandes/multi-archivo; si N1 ya digirió una Tarea acotada, lanza en su lugar un worker **N3 ejecutor directo** (sin subagente interno redundante).
 - **Antigravity (`agy`) — delegación a N3:** cuando un Especialista N2 nativo delega escritura a Ejecutores N3 (`flash`/`flash_lite`), defínelos con `EnableSubagentTools: true`; sin eso el N3 no recibe herramientas. En tareas simples, N1 puede despachar directo a N3 (ver Nivel 1).
-- Recibe del Orquestador una **Fase o Sub fase ya digerida**: contexto acotado, contratos y criterios de aceptación (AC) — no el plan completo ni el historial de la conversación.
+- Recibe del Orquestador una **Fase o Sub fase ya digerida**: contexto acotado, contratos, criterios de aceptación (AC) y las fuentes originales (ver «Fuentes en cada encargo») — no el plan completo ni el historial de la conversación.
 - **Nombres cortos e identificables (sin descripción de tarea):** usa solo dominio/módulo, nunca incluyas la tarea en el nombre (`conteo-back` ✅ vs `conteo-back: parquet local...` ❌; renombrar de inmediato si incumple).
 - **Reutilización obligatoria:** siempre se reutiliza el mismo chat/sesión del especialista para todas las tareas de su dominio (continuando contexto o tras limpieza); nunca se abren múltiples sesiones redundantes de la misma especialidad.
 - **Regla de paralelismo (`-2`):** solo cuando se pueden paralelizar dos procesos **simultáneos de la misma especialidad sin tocar los mismos archivos** se lanza un segundo especialista con sufijo `-2` (ej. `front-2`, `back-2`, `conteo-back-2`).
 - **Limpieza post-fase (`/clear`):** al concluir y verificar completamente una Fase, envía `/clear` a los especialistas persistentes — asegurando **antes** que todas las decisiones, estado del tablero, logs y pendientes quedaron guardados en el repo.
+
+### Fuentes en cada encargo (N1 -> N2 y N2 -> N3)
+
+El subagente no ve la conversación: solo recibe el encargo y las reglas del repo. Un resumen pierde detalles y puede traer errores, así que **el resumen orienta y la fuente manda**. Todo encargo lleva:
+
+- **Fuentes:** ruta y sección o línea exacta de lo que define la tarea (spec, arquitectura, `fases/FNN-*.md`, código), con la instrucción de leerlas antes de empezar. Basta la sección que toca, no el documento entero. Si trabaja en otra worktree, usa la ruta absoluta: el plan y el tablero suelen estar fuera de git.
+- **Palabras del usuario:** si el requisito salió del chat, cítalo textual; no hay otro sitio donde leerlo.
+- **Comprobado y supuesto:** separa lo que verificaste de lo que supones.
+- **Si la fuente contradice el encargo:** el subagente se detiene en ese punto y lo reporta, sin elegir por su cuenta.
+
+El N2 reenvía al N3 las mismas fuentes tal cual, no un resumen del resumen. Si una tarea no tiene fuente escrita ni cita del usuario, dilo en el encargo. Con un ejecutor externo (§3.1), las fuentes siguen la misma regla: nada de datos sensibles.
 
 ### Nivel 3 — Ejecutor
 

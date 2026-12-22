@@ -16,7 +16,7 @@
 ## Multi-Agent Orchestration
 Three-level hierarchy (`Orchestrator -> Specialist -> Executor`):
 - **Level 1 — Orchestrator:** coordinates, digests Fases/Sub fases, and validates; does not write code beyond a small, clear 1-2 file change. Dispatches **Executors** for reports, validations, or Cold Audits without filling its own context.
-- **Level 2 — Specialists (`front`, `back`, `db`, `qa`, `docs`, `plugin`):** receive digested Fases/Sub fases. Always reuse the specialist's session; only create `{specialist}-2` when parallelizing concurrent tasks within the same domain.
+- **Level 2 — Specialists (`front`, `back`, `db`, `qa`, `docs`, `plugin`):** receive digested Fases/Sub fases plus their sources (path and section, or the user's words) and report any mismatch. Always reuse the specialist's session; only create `{specialist}-2` when parallelizing concurrent tasks within the same domain.
 - **Level 3 — Executors:** fast subagents dispatched by the Specialist (small Tareas) or by the Orchestrator (reports/audits).
 - **Active Verification (Zero Blind Trust / Cero Confianza Ciega):** the Orchestrator never accepts verbal reports; it inspects `git diff --stat`, real files, and tests/DoD, and enforces a **mandatory Cold Audit** (`Auditoría en Frío`) on every `/nueva-fase`, `planificar`, `especificar`, and Sub fase/Fase close.
 - **Model presets (`L1 -> L2 -> L3`):** Claude (`opus -> sonnet -> haiku`), Codex (`sol -> terra -> luna`), Antigravity (`neon -> helium -> flash`; CLI `agy -p --model` or `invoke_subagent` `pro|flash|flash_lite`), OpenCode (`model -> specialist -> small_model` per provider).

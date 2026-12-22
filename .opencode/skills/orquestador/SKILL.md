@@ -38,12 +38,13 @@ Adapta automáticamente el despacho al arnés activo:
 
 ### 1.2 Qué incluir al delegar a un Especialista (N2)
 
-Todo paquete de delegación al Especialista debe contener únicamente contexto digerido y acotado (nunca el plan entero ni el historial del chat):
+El paquete para el Especialista es contexto digerido y acotado más las fuentes de donde salió (no el plan entero ni el historial del chat):
 1. **Objetivo claro** de la Fase, Sub fase o bloque asignado y archivos permitidos/excluidos.
-2. **Contexto mínimo necesario:** rutas reales de documentos/código, decisiones arquitectónicas ya tomadas y restricciones del entorno.
-3. **Criterios de Aceptación (AC) concretos** y comandos de verificación esperados.
-4. **Recordatorio de Ejecutores N3:** indicar explícitamente al Especialista que **no escriba código, tests ni docs**: toda escritura (y las búsquedas o validaciones puntuales) va a **Ejecutores (Nivel 3)**; él corre comandos, revisa el diff, corre tests y mutación y commitea.
-5. **Modelo del especialista:** al crear su sesión, pasa el modelo N2 del preset (no heredes el del Orquestador).
+2. **Fuentes originales:** ruta y sección exacta de la spec, el plan y el código que definen la tarea, y las palabras textuales del usuario si el requisito salió del chat. El Especialista las lee antes de empezar, las reenvía tal cual a sus Ejecutores y, si contradicen el encargo, se detiene y avisa. Detalle en `skills/construir/references/orquestacion-3-niveles.md` («Fuentes en cada encargo»).
+3. **Contexto mínimo necesario:** qué comprobaste y qué supones, decisiones arquitectónicas ya tomadas y restricciones del entorno.
+4. **Criterios de Aceptación (AC) concretos** y comandos de verificación esperados.
+5. **Recordatorio de Ejecutores N3:** indicar explícitamente al Especialista que **no escriba código, tests ni docs**: toda escritura (y las búsquedas o validaciones puntuales) va a **Ejecutores (Nivel 3)**; él corre comandos, revisa el diff, corre tests y mutación y commitea.
+6. **Modelo del especialista:** al crear su sesión, pasa el modelo N2 del preset (no heredes el del Orquestador).
 
 ### 1.3 Nombres cortos, Reutilización y Paralelismo
 

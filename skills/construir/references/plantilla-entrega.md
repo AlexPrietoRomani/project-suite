@@ -6,6 +6,8 @@
 ## Estado: Listo para revisión — <ID_TAREA / ID_SUBFASE>
 
 - **Rama / Worktree:** `<rama>` (o `principal`)
+- **Fuentes leídas:** `<ruta §sección o :línea>`, `<ruta>` (o `ninguna: el encargo no citaba`)
+- **Diferencias con el encargo:** `<qué dice la fuente y qué decía el encargo>` (o `ninguna`)
 - **Resumen de cambios (`git diff --stat`):**
   - `<archivo_1>` — <qué cambió y por qué>
   - `<archivo_2>` — <qué cambió y por qué>

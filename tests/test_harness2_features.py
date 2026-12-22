@@ -442,7 +442,7 @@ class TestFase11Features(unittest.TestCase):
         self.assertIn("auditoria-en-frio.md", review_text)
 
     def test_codex_manifests_exist_and_version_synced(self) -> None:
-        """Verifica que los manifiestos de Codex existan y estén sincronizados en la versión 1.19.1."""
+        """Verifica que los manifiestos de Codex existan y estén sincronizados en la versión 1.19.2."""
         claude_path = ROOT / ".claude-plugin" / "plugin.json"
         codex_path = ROOT / ".codex-plugin" / "plugin.json"
         market_path = ROOT / ".agents" / "plugins" / "marketplace.json"
@@ -455,15 +455,15 @@ class TestFase11Features(unittest.TestCase):
         codex_data = json.loads(codex_path.read_text(encoding="utf-8"))
         market_data = json.loads(market_path.read_text(encoding="utf-8"))
 
-        self.assertEqual(claude_data.get("version"), "1.19.1")
-        self.assertEqual(codex_data.get("version"), "1.19.1")
+        self.assertEqual(claude_data.get("version"), "1.19.2")
+        self.assertEqual(codex_data.get("version"), "1.19.2")
         self.assertEqual(codex_data.get("version"), claude_data.get("version"))
         self.assertEqual(codex_data.get("skills"), "./skills/")
         self.assertEqual(codex_data.get("commands"), "./commands/")
 
         ps_plugins = [p for p in market_data.get("plugins", []) if p.get("name") == "project-suite"]
         self.assertEqual(len(ps_plugins), 1, "Debe existir project-suite en marketplace.json")
-        self.assertEqual(ps_plugins[0].get("version"), "1.19.1")
+        self.assertEqual(ps_plugins[0].get("version"), "1.19.2")
 
     def test_validate_plugin_detects_duplicate_opencode_plugin(self) -> None:
         """Verifica que validate_plugin() detecte error si opencode.json declara redundante project-suite.mjs."""
@@ -512,6 +512,18 @@ class TestFase12DocsAndGovernance(unittest.TestCase):
         self.assertIn("Verificación Activa", construir_skill)
         self.assertIn("Cero Confianza Ciega", construir_skill)
         self.assertIn("tablero.py --next --validar-deps --complejidad", construir_skill)
+
+    def test_encargos_llevan_fuentes_originales(self) -> None:
+        """Verifica que cada encargo exija las fuentes y que la entrega las reporte."""
+        construir = ROOT / "skills" / "construir"
+        ref = (construir / "references" / "orquestacion-3-niveles.md").read_text(encoding="utf-8")
+        entrega = (construir / "references" / "plantilla-entrega.md").read_text(encoding="utf-8")
+        orquestador = (ROOT / "skills" / "orquestador" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("### Fuentes en cada encargo", ref)
+        self.assertIn("Fuentes en cada encargo", (construir / "SKILL.md").read_text(encoding="utf-8"))
+        self.assertIn("**Fuentes originales:**", orquestador)
+        self.assertIn("**Fuentes leídas:**", entrega)
+        self.assertIn("**Diferencias con el encargo:**", entrega)
 
     def test_auditoria_en_frio_obligatoria(self) -> None:
         """Verifica que auditoria-en-frio.md y reglas always-on exijan obligatoriedad."""

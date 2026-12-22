@@ -1,4 +1,4 @@
-# Arquitectura — project-suite (v1.19.1)
+# Arquitectura — project-suite (v1.19.2)
 
 > Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).
 >
@@ -33,7 +33,7 @@ flowchart TB
         U1["👤 Desarrollador\n(Claude Code / opencode / Antigravity / Codex)"]
     end
 
-    subgraph Sistema["🖥️ project-suite v1.19.1"]
+    subgraph Sistema["🖥️ project-suite v1.19.2"]
         PLUGIN["Skills + Comandos + Hooks + Compiladores HTML"]
     end
 
@@ -216,7 +216,7 @@ Desde **1.12.0** un único motor Node stdlib (`hooks/project-suite-guardrails.js
 
 Desde **1.14.0** la memoria estructural y episódica deja de depender de servidores externos (`codegraphcontext`/`engram`) y pasa a un motor propio, stdlib y CLI-primero:
 
-- **`scripts/code_graph.py`** — grafo de código del repo (símbolos, imports, aristas), consultable sin proceso residente.
+- **`scripts/code_graph.py`** — grafo de código del repo (símbolos, imports, aristas), consultable sin proceso residente. Se sincroniza con el disco en cada consulta, haya commit o no. Una llamada se enlaza solo con respaldo (import, mismo archivo o nombre único en el lenguaje); el resto queda en `edges.ambiguous` y se informa como «sin confirmar».
 - **`scripts/memory_store.py`** — almacén de memoria graph-aware (SQLite, scope configurable). La skill `bitacora` registra y consulta incidentes en la memoria global (`~/.project-suite/memory.db`); `python scripts/suite.py memory migrate --scope global` importa un `docs/logs/log.md` heredado, que queda como historial de solo lectura, y reporta los encabezados `unrecognized`.
 - **CLI primero:** `python scripts/suite.py graph ...` y `python scripts/suite.py memory ...` — 0 MB de RAM residentes y 0 tokens fijos por turno (el proceso arranca, responde y termina).
 - **`scripts/project_suite_mcp.py`** — MCP ligero propio opt-in (server `project-suite-ctx` → `python scripts/project_suite_mcp.py --root .`, 4 tools con *progressive disclosure*, `"x-project-suite": {"startup": "off"}`); `playwright` queda como opt-in para web/UI.
