@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.17.2-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.18.0-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837×style=flat-square" alt="npm package">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20opencode%20%7C%20Antigravity%20%7C%20Codex-111111?style=flat-square" alt="Works with Claude Code, opencode, Antigravity and Codex">
   <img src="https://img.shields.io/badge/skills-25-111111?style=flat-square" alt="25 skills">
@@ -80,6 +80,12 @@ Since **1.12.0**, one deterministic Node engine (`hooks/project-suite-guardrails
 - **Git-aware walk extended (1.15.2):** the same git-aware traversal that respects `.gitignore` and excludes worktrees now extends to `repo_map.py`, `auditar_coherencia.py`, `memory_store.py` and `code_graph.py`; `architecture.html` is resynchronized.
 - **Full reindex (1.17.1):** `code_graph.py index --force` / `--rebuild` ignores `mtime`/`sha256` for a complete rebuild, and the indexer auto-reindexes fully when `extractor_version` in `meta` changes; calls inside template strings are now indexed, TypeScript generics are distinguished from `RENDERS` edges, and `ctx_graph action=find` ranks multi-word queries matching `snake_case`/`camelCase` sub-tokens.
 - **Prompt-graph hook timeout (1.17.2):** to activate the opt-in `UserPromptSubmit` hook, set `hooks.promptGraphContext: true` and `hooks.promptGraphContextTimeoutMs: 500` in `.project-suite/config.json`; the hook reads `.project-suite/codegraph-prompt-index.json` directly (no Python) and stops at that time cap.
+
+### 1.18.0 — lessons and incidents live in global memory
+
+- **`bitacora` writes to global memory** (`~/.project-suite/memory.db`) instead of `docs/logs/log.md`. Existing `log.md` files stay as read-only history; new projects no longer get one.
+- **`memory_store.py` CLI:** UTF-8 output on Windows, `save --body-file`, and `search` shows the repo of each hit (`id | score | kind | hops | repo_id | title`).
+- **`migrate` no longer skips silently:** it reports `unrecognized` / `unrecognized_titles`, never archives a log with unimported headings, and ignores the template's sample entry.
 
 ### 1.17.0 — CodeGraph parity: full TypeScript/Astro coverage, code search and opt-in prompt context
 
@@ -187,13 +193,13 @@ When each Sub fase closes, `construir` contrasts what was learned against the pe
 |---|---|---|
 | `scripts/suite.py` | Unified project governance CLI. Single entry point for status checks and maintenance. | `status`, `verify`, `sync`, `audit`, `hooks`, `dod`, `mcp-audit`, `graph`, `memory` |
 | `scripts/code_graph.py` | Native code graph (SQLite WAL, stdlib only). | `index`, `callers`, `callees`, `impact`, `path`, `dead-code` |
-| `scripts/memory_store.py` | Graph-aware memory store (SQLite + FTS5, stdlib only); migrates `docs/logs/log.md`. | `search`, `detail`, `migrate`, `prune` |
+| `scripts/memory_store.py` | Graph-aware memory store (SQLite + FTS5, stdlib only); imports legacy `docs/logs/log.md`. | `search`, `detail`, `migrate`, `prune` |
 | `scripts/project_suite_mcp.py` | Optional lightweight MCP server `project-suite-ctx` (4 tools, `startup: "off"`). | stdio server, `--root .` |
 | `scripts/scaffold_project.py` | Deterministic spec-driven project scaffolder. Generates templates, rules, and configuration. | `--visibility`, `--agent`, `--orchestration`, `--stack`, `--rules` |
 | `scripts/nueva_fase.py` | Deterministic new Fase generator. Scaffolds `fases/FNN-slug.md`, updates `plan_maestro.md`, and rebuilds the board index with zero drift. | `--title`, `--objetivo`, `--subfases` |
 | `scripts/verificar_dod.py` | Deterministic Definition of Done gate. Evaluates tests, coverage, DB drift, and emits auditable JSONL receipts. | `--fase`, `--subfase`, `--tarea`, `--json` (writes to `docs/logs/recibos/`) |
 | `scripts/auditar_coherencia.py` | Static drift auditor between `architecture.md`/`diseno_db.md` and real application/SQL code. | `--strict`, `--fix` |
-| `scripts/log_index.py` | Indexer for transferable engineering `Cues` and classification of `DOM` (domain) vs `INV` (invariants) in `docs/logs/log.md` (Harness² foundation). | `--resumen`, `--formato json` |
+| `scripts/log_index.py` | Indexer for transferable engineering `Cues` and classification of `DOM` (domain) vs `INV` (invariants) in a legacy `docs/logs/log.md` (Harness² foundation). | `--resumen`, `--formato json` |
 | `scripts/install_hooks.py` | Native Git Hooks manager (`pre-commit` and `pre-push`) with built-in secret and forbidden artifact scanning. | `--verify`, `--uninstall` |
 
 ## 3-Level Hierarchical Orchestration
@@ -342,7 +348,7 @@ Example `.codex-plugin/plugin.json`:
 ```json
 {
   "name": "project-suite",
-  "version": "1.17.2",
+  "version": "1.18.0",
   "description": "Spec-driven project scaffolder and governor",
   "skills": "./skills/",
   "commands": "./commands/",
@@ -455,7 +461,7 @@ They are process state, not the project's shareable contract. The spec (`descrip
 
 ## Method
 
-7 chained templates (`templates/`): `description_proyecto` → `architecture` → `diseno_db` → `plan_maestro` → `tareas` → `log` → `ejecucion`. It is a domain-specific, document-anchored version of the `superpowers` flow (brainstorming → writing-plans → subagent-driven-development → TDD → verification).
+6 chained templates (`templates/`): `description_proyecto` → `architecture` → `diseno_db` → `plan_maestro` → `tareas` → `ejecucion`. It is a domain-specific, document-anchored version of the `superpowers` flow (brainstorming → writing-plans → subagent-driven-development → TDD → verification).
 
 ## License
 

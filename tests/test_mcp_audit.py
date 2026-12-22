@@ -163,7 +163,8 @@ class TestMcpAudit(unittest.TestCase):
             )
             recs_text = "\n".join(report["recommendations"])
             self.assertIn("opcional", recs_text)
-            self.assertIn("docs/logs/log.md", recs_text)
+            self.assertIn("memoria global", recs_text)
+            self.assertNotIn("docs/logs/log.md", recs_text)
             self.assertIn("startup: off", recs_text)
             # Solo 'engram' está activo: coste perfilado 2800, 'engram-lazy' no suma.
             self.assertEqual(report["estimated_tokens_per_turn"], 2800)

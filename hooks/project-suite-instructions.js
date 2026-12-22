@@ -9,7 +9,7 @@ const ESTRICTO_TEXT =
   'MODO ESTRICTO (project-suite) — cambio nuevo: /project-suite:nueva-fase antes de codificar.\n' +
   '[X] solo con verificar-dod en verde (`python scripts/tablero.py --rutas`). Al cerrar Sub fase:\n' +
   'tablero.py --indice (--sync en worktree /fase). semantic-commit / pull-request. Si tocas\n' +
-  'architecture.md o diseno_db.md: auditar-coherencia antes del commit. Bloqueo: docs/logs/log.md.\n' +
+  'architecture.md o diseno_db.md: auditar-coherencia antes del commit. Bloqueo: skill bitacora.\n' +
   '(Los hooks refuerzan estos gates; aquí solo va el orden.)';
 
 const RELAJADO_TEXT =
@@ -23,7 +23,7 @@ const DELEGACION_TOTAL_TEXT =
   'Verificación Activa, Auditoría en Frío, commits (semantic-commit) y PRs (pull-request).\n' +
   '[X] solo con verificar-dod en verde; al cerrar Sub fase, tablero.py --indice. Si toca\n' +
   'architecture.md/diseno_db.md, delega auditar-coherencia antes del commit. Bloqueo:\n' +
-  'docs/logs/log.md. N2 tampoco redacta: delega en N3, revisa y commitea.';
+  'skill bitacora. N2 tampoco redacta: delega en N3, revisa y commitea.';
 
 const STATIC_TEXT = {
   estricto: ESTRICTO_TEXT,

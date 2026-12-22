@@ -395,7 +395,7 @@ flowchart LR
 | Historia de construcción por fase / sprint | `docs/task/fases/FNN-*.md` |
 | Flujos de datos y arquitectura viva | `docs/architecture/architecture.md` |
 | Diccionario completo de columnas de BD | `docs/db/diseno_db.md` |
-| Incidentes, diagnósticos, refactors | `docs/logs/log.md` |
+| Incidentes, diagnósticos, refactors | Memoria global (skill `bitacora`) |
 | Plan de iniciativa (pronóstico, unificación, etc.) | `docs/plan/plan_*.md` |
 | Guía de ejecución paso a paso | `ejecucion.md` / `README.md` |
 

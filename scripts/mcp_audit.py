@@ -45,8 +45,8 @@ OPTIONAL_SERVER_ROLES: dict[str, str] = {
 OPTIONAL_SERVER_NOTE = (
     "Servidor '{name}' ({scope}) es opcional (rol: memoria_episodica_opcional) y "
     "complementario a Codegraph/`python scripts/suite.py map`: project-suite funciona "
-    "al 100% sin el y `docs/logs/log.md` (bitacora) sigue siendo la fuente de verdad "
-    "versionada en Git. Si esta activo al arranque, aplica `x-project-suite: {{startup: off}}`."
+    "al 100% sin el y la memoria global (skill bitacora) sigue siendo el registro de "
+    "incidentes. Si esta activo al arranque, aplica `x-project-suite: {{startup: off}}`."
 )
 
 

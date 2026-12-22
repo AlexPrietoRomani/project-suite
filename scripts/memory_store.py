@@ -618,6 +618,29 @@ _KIND_RE = re.compile(r"^\s*[-*]\s+\*\*Tipo(?:\s*de\s*ajuste)?:\*\*\s*(.+)$", re
 _PATH_RE = re.compile(r"(?:[A-Za-z0-9_.\-]+/)+[A-Za-z0-9_.\-]+\.[A-Za-z0-9]{1,10}")
 _SYMBOL_RE = re.compile(r"`([A-Za-z_][A-Za-z0-9_]*)`|\b([A-Za-z_][A-Za-z0-9_]*)\s*\(")
 _SYMBOL_STOPWORDS = {"true", "false", "print", "if", "for", "while", "return", "import", "from"}
+_H2_RE = re.compile(r"^##[ \t]+.*$", re.MULTILINE)
+_H3_RE = re.compile(r"^###[ \t]+(.*)$", re.MULTILINE)
+_TEMPLATE_H2_PREFIXES = ("[Plantilla", "[Ejemplo", "AAAA-MM-DD", "Índice de Cues")
+# Entrada de muestra de `templates/plantilla_log.md`: no es un incidente real.
+_TEMPLATE_EXAMPLE = ("2026-06-03", "Error de concurrencia al actualizar estado de procesamiento")
+_TEMPLATE_H3 = {
+    "1. Síntoma Observado / Reporte", "2. Hipótesis de Diagnóstico", "3. Causa Raíz",
+    "4. Resolución e Implementación", "5. Verificación y Mediciones",
+    "6. Lecciones Aprendidas (Retroalimentación)",
+}
+
+
+def _unrecognized_headers(md_text: str, parsed: int) -> list[str]:
+    """Lista los encabezados `## ` (y `### ` si no se reconoció nada) que no se importan."""
+    titles: list[str] = []
+    for match in _H2_RE.finditer(md_text):
+        line = match.group(0).rstrip()
+        title = line[2:].strip()
+        if not _INCIDENT_HEADER_RE.match(line) and not title.startswith(_TEMPLATE_H2_PREFIXES):
+            titles.append(title)
+    if not parsed:
+        titles += [f"### {t.strip()}" for t in _H3_RE.findall(md_text) if t.strip() not in _TEMPLATE_H3]
+    return titles
 
 
 def _detect_anchors(text: str, existing_files: set[str], existing_symbols: set[str], root: Path) -> list[dict[str, str]]:
@@ -663,6 +686,8 @@ def _parse_log_entries(md_text: str) -> list[dict]:
         h2 = re.search(r"\n##\s+", segment[len(match.group(0)):])
         if h2:
             segment = segment[: len(match.group(0)) + h2.start()].rstrip()
+        if (match.group(1), match.group(2).strip()) == _TEMPLATE_EXAMPLE:
+            continue
         cue_match = _CUE_RE.search(segment)
         kind_match = _KIND_RE.search(segment)
         raw_kind = kind_match.group(1).upper() if kind_match else ""
@@ -805,11 +830,18 @@ def migrate_log_md(root: Path, *, log_path: Path | None = None, scope: str = "gl
         plan = _side_effect_plan(root, scope, gitignore_flag=gitignore,
                                  archive_flag=archive, log_path=log_path)
         return {"imported": 0, "skipped_duplicates": 0, "total": 0, "parsed": 0, "dry_run": dry_run,
+                "unrecognized": 0, "unrecognized_titles": [],
                 "missing_log": True, "entries": [], "entry_titles": [],
                 "gitignore_updated": False, "config_updated": False, "touched_files": [],
                 "gitignore": plan["gitignore"], "config": plan["config"], "archive": plan["archive"]}
 
-    entries = _parse_log_entries(log_path.read_text(encoding="utf-8", errors="replace"))
+    md_text = log_path.read_text(encoding="utf-8", errors="replace")
+    entries = _parse_log_entries(md_text)
+    unrecognized_titles = _unrecognized_headers(md_text, len(entries))
+    unrecognized = len(unrecognized_titles)
+    # Archivar borra el origen: con entradas sin importar se conserva.
+    archive_blocked = (f"unrecognized_entries: {unrecognized} encabezados sin importar; se conserva el origen"
+                       if archive and unrecognized else None)
     entry_details = [{"date": e["date"], "title": e["title"], "components": e["components"],
                       "scope_class": e["scope_class"]} for e in entries]
     entry_titles = [e["title"] for e in entries]
@@ -831,25 +863,28 @@ def migrate_log_md(root: Path, *, log_path: Path | None = None, scope: str = "gl
             else:
                 imported += 1
                 known_hashes.add(digest)
+        would_archive = bool(archive and not archive_blocked)
         plan = _side_effect_plan(root, scope, gitignore_flag=gitignore,
-                                 archive_flag=archive, log_path=log_path)
+                                 archive_flag=would_archive, log_path=log_path)
         would_touch: list[str] = []
         if plan["gitignore"]["would_update"]:
             would_touch.append(".gitignore")
         if plan["config"]["would_update"]:
             would_touch.append(".project-suite/config.json")
-        if archive:
+        if would_archive:
             would_touch.append(".project-suite/archive/log.md")
         return {"imported": imported, "skipped_duplicates": skipped, "total": len(entries),
                 "parsed": len(entries), "anchors_created": 0, "dry_run": True,
                 "entries": entry_details, "entry_titles": entry_titles,
                 "entries_count": len(entries),
+                "unrecognized": unrecognized, "unrecognized_titles": unrecognized_titles,
+                "archive_error": archive_blocked,
                 "gitignore": plan["gitignore"], "config": plan["config"], "archive": plan["archive"],
                 "gitignore_would_update": plan["gitignore"]["would_update"],
                 "gitignore_added_lines": plan["gitignore"]["lines_to_add"],
                 "config_would_update": plan["config"]["would_update"],
                 "config_changed_fields": plan["config"]["changed_fields"],
-                "would_archive": bool(archive),
+                "would_archive": would_archive,
                 "gitignore_updated": False, "config_updated": False, "archived": False,
                 "touched_files": [], "would_touch_files": would_touch}
 
@@ -904,7 +939,9 @@ def migrate_log_md(root: Path, *, log_path: Path | None = None, scope: str = "gl
     archived = False
     archive_error = None
     archive_dest = root.resolve() / ".project-suite" / "archive" / "log.md"
-    if archive:
+    if archive_blocked:
+        archive_error = archive_blocked
+    elif archive:
         if not log_path.exists():
             archive_error = "source_missing"
         else:
@@ -930,13 +967,14 @@ def migrate_log_md(root: Path, *, log_path: Path | None = None, scope: str = "gl
                     pass
         if archived:
             touched_files.append(".project-suite/archive/log.md")
-    archive_info = {"would_archive": bool(archive), "archived": archived, "error": archive_error,
+    archive_info = {"would_archive": bool(archive and not archive_blocked), "archived": archived, "error": archive_error,
                     "source": str(log_path), "destination": str(archive_dest),
                     "action": "archived" if archived else ("keep_source" if not archive else "keep_source_on_error")}
     return {"imported": imported, "skipped_duplicates": skipped, "total": len(entries),
             "parsed": len(entries), "anchors_created": anchors_created, "dry_run": False,
             "entries": entry_details, "entry_titles": entry_titles,
             "entries_count": len(entries),
+            "unrecognized": unrecognized, "unrecognized_titles": unrecognized_titles,
             "gitignore_updated": gitignore_updated, "config_updated": config_updated,
             "gitignore_added_lines": gitignore_added_lines,
             "config_changed_fields": config_changed_fields,
@@ -1009,12 +1047,17 @@ def format_search_compact(rows: list[dict]) -> str:
         hops_value = row.get("hops")
         hops_text = "-" if hops_value is None else str(hops_value)
         score = float(row.get("score") or 0.0)
-        lines.append(f"{row.get('id')} | {score:.3f} | {row.get('kind', '')} | {hops_text} | {row.get('title', '')}")
+        lines.append(f"{row.get('id')} | {score:.3f} | {row.get('kind', '')} | {hops_text} | {row.get('repo_id', '')} | {row.get('title', '')}")
     return "\n".join(lines)
 
 
 def main(argv: list[str] | None = None) -> int:
     """Punto de entrada CLI: save, search, detail, prune, migrate, export-md."""
+    for stream in (sys.stdout, sys.stderr):  # En Windows cp1252 no imprime «→».
+        try:
+            stream.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
+        except Exception:
+            pass
     parser = argparse.ArgumentParser(description="Memoria episódica SQLite+FTS5 (memory_store).")
     parser.add_argument("--root", default=".", help="Raíz del repo")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -1031,7 +1074,9 @@ def main(argv: list[str] | None = None) -> int:
     _common(p_save)
     p_save.add_argument("--kind", default="lesson")
     p_save.add_argument("--title", required=True)
-    p_save.add_argument("--body", required=True)
+    body_group = p_save.add_mutually_exclusive_group(required=True)
+    body_group.add_argument("--body")
+    body_group.add_argument("--body-file", help="Archivo UTF-8 con el cuerpo")
     p_save.add_argument("--cue", default="")
     p_save.add_argument("--scope-class", default="INV")
     p_save.add_argument("--file-path", default="")
@@ -1077,7 +1122,8 @@ def main(argv: list[str] | None = None) -> int:
     global_db_path = Path(args.global_db_path) if getattr(args, "global_db_path", None) else None
 
     if args.command == "save":
-        result = save_memory(root, kind=args.kind, title=args.title, body=args.body, cue=args.cue,
+        body = Path(args.body_file).read_text(encoding="utf-8-sig") if args.body_file else args.body
+        result = save_memory(root, kind=args.kind, title=args.title, body=body, cue=args.cue,
                              scope=args.scope, scope_class=args.scope_class, anchors=args.anchor or None,
                              file_path=args.file_path, symbol_name=args.symbol_name, db_path=db_path,
                              local_db_path=local_db_path, global_db_path=global_db_path)

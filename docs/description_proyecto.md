@@ -63,9 +63,9 @@ flowchart LR
 | Componente | Responsabilidad | ¿Escribe o solo lee? |
 |---|---|---|
 | Comandos (`init`, `nueva-fase`, `modo`, `review`, `audit`, `help`) | Orquestan flujos completos invocando skills | Ambas |
-| Skills de documentos (`especificar`, `planificar`, `bitacora`, `ejecucion`) | Generan/actualizan `docs/` del proyecto destino | Escribe |
+| Skills de documentos (`especificar`, `planificar`, `bitacora`, `ejecucion`) | Generan/actualizan `docs/` del proyecto destino (`bitacora` escribe en la memoria global, no en `docs/`) | Escribe |
 | Compiladores HTML (`scripts/render_db_html.py`, `scripts/render_arch_html.py`) | Compilan `diseno_db.md` → `diseno_db.html` (estilo drawDB) y `architecture.md` → `architecture.html` (estilo Archify multi-vista) y verifican sincronía (`--check`) | Ambas |
-| Indexador de memoria (`scripts/log_index.py`) | Extrae e indexa Cues transferibles en `docs/logs/log.md`, regenera la tabla de memoria y permite búsquedas rápidas con `--query` (base Harness²) | Ambas |
+| Indexador de memoria (`scripts/log_index.py`) | Extrae e indexa Cues transferibles en un `docs/logs/log.md` heredado (historial de solo lectura; lo nuevo va a la memoria global), regenera la tabla de memoria y permite búsquedas rápidas con `--query` (base Harness²) | Ambas |
 | Validador estructural (`scripts/validate_plugin.py`) | Audita manifiestos, hooks, presupuesto context `always-on` (`SurfaceSpec`), compilación de scripts y emite el censo cuantitativo con `--census` | Solo lee (audita) |
 | Skills de loop (`testear`, `verificar-dod`, `auditar-coherencia`, `construir`) | Cierran el ciclo de calidad de cada Tarea | Ambas |
 | Skills de estándar (`*-standards`, `visualizar-datos`) | Guían la implementación por tipo de archivo/necesidad | Solo lee (guía, no ejecuta) |

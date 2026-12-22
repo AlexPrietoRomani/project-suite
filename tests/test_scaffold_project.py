@@ -15,7 +15,7 @@ Acciones Principales:
     - Validación unitaria de `build_gitignore_content` para versionado 'no' vs 'yes' y stacks.
     - Validación unitaria de `copy_doc_templates` comprobando sustitución y bandera overwrite.
     - Prueba E2E de simulación de usuario ejecutando `scaffold_project` en carpetas temporales.
-    - Verificación de ausencia de drift mediante `render_db_html`, `render_arch_html`, `log_index` y `tablero`.
+    - Verificación de ausencia de drift mediante `render_db_html`, `render_arch_html`, `suite` y `tablero`.
     - Verificación de ejecución CLI mediante llamada a `main()` y subproceso del sistema.
 
 Estructura Interna:
@@ -26,7 +26,7 @@ Estructura Interna:
 
 Entradas / Dependencias:
     - Módulo bajo prueba: `scripts.scaffold_project`.
-    - Módulos compañeros: `scripts.render_db_html`, `scripts.render_arch_html`, `scripts.log_index`, `scripts.tablero`.
+    - Módulos compañeros: `scripts.render_db_html`, `scripts.render_arch_html`, `scripts.suite`, `scripts.tablero`.
     - Biblioteca estándar de Python: `json`, `pathlib`, `subprocess`, `sys`, `tempfile`, `unittest`.
 
 Salidas / Efectos:
@@ -48,7 +48,7 @@ SCRIPTS_DIR = ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-import log_index  # noqa: E402
+import suite  # noqa: E402
 import render_arch_html  # noqa: E402
 import render_db_html  # noqa: E402
 import scaffold_project  # noqa: E402
@@ -192,7 +192,7 @@ class TestCopyDocTemplates(unittest.TestCase):
     """Pruebas unitarias para la función copy_doc_templates."""
 
     def test_copy_all_seven_templates(self) -> None:
-        """Verifica que se copien las 7 plantillas canónicas con los directorios correspondientes."""
+        """Verifica que se copien las 6 plantillas canónicas con los directorios correspondientes."""
         with tempfile.TemporaryDirectory() as temp_dir:
             target_path = Path(temp_dir)
             created = scaffold_project.copy_doc_templates(
@@ -202,7 +202,7 @@ class TestCopyDocTemplates(unittest.TestCase):
                 overwrite=False,
             )
 
-            self.assertEqual(len(created), 7)
+            self.assertEqual(len(created), 6)
             expected_files = [
                 target_path / "docs" / "description_proyecto.md",
                 target_path / "docs" / "architecture" / "architecture.md",
@@ -210,7 +210,6 @@ class TestCopyDocTemplates(unittest.TestCase):
                 target_path / "docs" / "plan" / "plan_maestro.md",
                 target_path / "docs" / "task" / "tareas.md",
                 target_path / "docs" / "ejecucion.md",
-                target_path / "docs" / "logs" / "log.md",
             ]
 
             for path in expected_files:
@@ -262,7 +261,7 @@ class TestScaffoldProjectIntegration(unittest.TestCase):
 
             # Comprobar estructura de resultado
             self.assertEqual(result["project_name"], "AppEndToEnd")
-            self.assertEqual(len(result["docs"]), 7)
+            self.assertEqual(len(result["docs"]), 6)
             self.assertEqual(len(result["rules"]), 2)
             self.assertEqual(len(result["companions"]), 2)
 
@@ -298,7 +297,6 @@ class TestScaffoldProjectIntegration(unittest.TestCase):
             db_html = target_path / "docs" / "db" / "diseno_db.html"
             arch_md = target_path / "docs" / "architecture" / "architecture.md"
             arch_html = target_path / "docs" / "architecture" / "architecture.html"
-            log_md = target_path / "docs" / "logs" / "log.md"
 
             self.assertTrue(db_html.exists())
             self.assertTrue(arch_html.exists())
@@ -311,9 +309,9 @@ class TestScaffoldProjectIntegration(unittest.TestCase):
             is_arch_synced = render_arch_html.verify_html_sync(arch_md, arch_html)
             self.assertTrue(is_arch_synced, "architecture.html no coincide con el hash del Markdown")
 
-            # Verificación del índice de bitácora mediante log_index
-            is_log_synced = log_index.update_log_index(log_md, check_only=True)
-            self.assertTrue(is_log_synced, "El índice de cues de log.md quedó desincronizado")
+            # Un proyecto nuevo no crea log.md
+            self.assertFalse((target_path / "docs" / "logs" / "log.md").exists())
+            self.assertEqual(suite.check_log_sync(target_path), (False, False))
 
             # Verificación del tablero mediante tablero.verificar_indice
             tablero_context = {

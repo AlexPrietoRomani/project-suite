@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import subprocess
 import tempfile
@@ -100,7 +101,8 @@ class MemoryStoreTests(unittest.TestCase):
         self.assertEqual(rows[0]["hops"], 0)
         self.assertGreater(rows[0]["score"], rows[1]["score"])
         compact = memory_store.format_search_compact(rows)
-        self.assertIn(" | 0 | ", compact)
+        first = compact.splitlines()[0].split(" | ")
+        self.assertEqual(first[3:], ["0", rows[0]["repo_id"], "Cerca"])
 
     def test_small_db_positive_scores_and_hop0_beats_unconnected(self) -> None:
         # DB diminuta: las 3 filas contienen el término -> bm25≈0/positivo en FTS5.
@@ -356,6 +358,70 @@ class MemoryStoreTests(unittest.TestCase):
         self.assertFalse(again["gitignore_updated"])
         self.assertFalse(again["config_updated"])
         self.assertEqual(again["touched_files"], [])
+
+    def _run_cli(self, *args: str, **env: str) -> subprocess.CompletedProcess:
+        """Ejecuta la CLI real con HOME temporal (nunca la DB del usuario)."""
+        script = Path(__file__).resolve().parent.parent / "scripts" / "memory_store.py"
+        return subprocess.run(
+            [sys.executable, str(script), *args, "--root", str(self.root), "--scope", "global",
+             "--global-db-path", str(self.global_db)],
+            capture_output=True,
+            env={**os.environ, "HOME": str(self.home), "USERPROFILE": str(self.home), **env},
+        )
+
+    def test_cli_prints_utf8_under_cp1252(self) -> None:
+        env = {"PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"}
+        saved = self._run_cli("save", "--title", "Flecha → rota", "--body", "cuerpo", **env)
+        self.assertEqual(saved.returncode, 0, saved.stderr)
+        found = self._run_cli("search", "flecha", "--read-only", **env)
+        self.assertEqual(found.returncode, 0, found.stderr)
+        self.assertIn("Flecha → rota", found.stdout.decode("utf-8"))
+
+    def test_cli_save_body_file_xor_body(self) -> None:
+        body_file = self.base / "cuerpo.md"
+        body_file.write_text("línea uno\nlínea dos → fin\n", encoding="utf-8-sig")
+        saved = self._run_cli("save", "--title", "Forense", "--body-file", str(body_file))
+        self.assertEqual(saved.returncode, 0, saved.stderr)
+        rows = memory_store._read_rows(self.global_db)
+        self.assertEqual(rows[0]["body"], "línea uno\nlínea dos → fin\n")
+        both = self._run_cli("save", "--title", "x", "--body", "a", "--body-file", str(body_file))
+        self.assertEqual(both.returncode, 2)
+        self.assertIn(b"not allowed with", both.stderr)
+        neither = self._run_cli("save", "--title", "x")
+        self.assertEqual(neither.returncode, 2)
+        self.assertIn(b"--body-file", neither.stderr)
+
+    def test_migrate_unrecognized_headers_block_archive(self) -> None:
+        log_path = self._write_log()
+        with log_path.open("a", encoding="utf-8") as handle:
+            handle.write("\n## 2026-12-15 · Conteo — x\n\ntexto\n\n## 21/12/2026 — Otro\n\ntexto\n")
+        before = log_path.read_bytes()
+        expected = ["2026-12-15 · Conteo — x", "21/12/2026 — Otro"]
+        for dry_run in (True, False):
+            result = memory_store.migrate_log_md(self.root, log_path=log_path, scope="global",
+                                                 db_path=self.global_db, archive=True, dry_run=dry_run)
+            self.assertEqual(result["parsed"], 1)
+            self.assertEqual(result["unrecognized"], 2)
+            self.assertEqual(result["unrecognized_titles"], expected)
+            self.assertIn("unrecognized_entries", result["archive_error"])
+            self.assertFalse(result["archive"]["would_archive"])
+            self.assertEqual(log_path.read_bytes(), before)
+            self.assertFalse((self.root / ".project-suite" / "archive" / "log.md").exists())
+
+    def test_migrate_only_h3_entries_are_reported(self) -> None:
+        log_path = self.root / "log.md"
+        log_path.write_text("# Log\n\n### L49 — Fallo\n\ntexto\n", encoding="utf-8")
+        result = memory_store.migrate_log_md(self.root, log_path=log_path, scope="global",
+                                             db_path=self.global_db, archive=True)
+        self.assertEqual((result["parsed"], result["unrecognized"]), (0, 1))
+        self.assertEqual(result["unrecognized_titles"], ["### L49 — Fallo"])
+        self.assertTrue(log_path.exists())
+
+    def test_migrate_pristine_template_imports_nothing(self) -> None:
+        template = Path(__file__).resolve().parent.parent / "templates" / "plantilla_log.md"
+        result = memory_store.migrate_log_md(self.root, log_path=template, scope="global",
+                                             db_path=self.global_db, dry_run=True)
+        self.assertEqual((result["imported"], result["parsed"], result["unrecognized"]), (0, 0, 0))
 
     def test_export_and_detail_and_cli(self) -> None:
         saved = memory_store.save_memory(self.root, title="Exportable", body="cuerpo exportable único",

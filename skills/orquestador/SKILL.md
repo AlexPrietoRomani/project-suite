@@ -64,7 +64,7 @@ Ninguna entrega se aprueba por reporte verbal:
 ### 1.5 Limpieza de Contexto (`/clear`)
 
 Al terminar y **verificar por completo** una Fase:
-1. Confirma **antes** que todo lo importante quedó persistido en el repo (código, tests, recibos DoD, `plan_maestro.md`, `fases/FNN-*.md`, `docs/logs/log.md` y commits vía `semantic-commit`).
+1. Confirma **antes** que todo lo importante quedó persistido en el repo (código, tests, recibos DoD, `plan_maestro.md`, `fases/FNN-*.md`, incidentes en la memoria global vía `bitacora` y commits vía `semantic-commit`).
 2. Envía `/clear` a las sesiones de los especialistas persistentes para liberar su contexto antes de la siguiente Fase.
 
 ---

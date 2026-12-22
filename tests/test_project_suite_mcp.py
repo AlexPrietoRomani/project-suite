@@ -169,7 +169,7 @@ class TestMcpContentLength(unittest.TestCase):
                 self.assertEqual(result["protocolVersion"], "2024-11-05")
                 self.assertEqual(result["capabilities"], {"tools": {}})
                 self.assertEqual(result["serverInfo"]["name"], "project-suite-ctx")
-                self.assertEqual(result["serverInfo"]["version"], "1.17.2")
+                self.assertEqual(result["serverInfo"]["version"], "1.18.0")
 
                 # La notificacion no debe producir respuesta: el siguiente
                 # mensaje legible debe ser la respuesta al ping.
@@ -235,11 +235,11 @@ class TestMcpContentLength(unittest.TestCase):
                 lines = [line for line in search_text.splitlines() if line.strip()]
                 self.assertEqual(len(lines), 1)
                 parts = [part.strip() for part in lines[0].split("|")]
-                self.assertEqual(len(parts), 5)
+                self.assertEqual(len(parts), 6)
                 self.assertEqual(int(parts[0]), memory_id)
                 float(parts[1])
                 self.assertEqual(parts[2], "incident")
-                self.assertEqual(parts[4], "Timeout WAL en Windows")
+                self.assertEqual(parts[5], "Timeout WAL en Windows")
                 self.assertNotIn(SECRET_TOKEN, search_text)
 
                 detail = client.call(

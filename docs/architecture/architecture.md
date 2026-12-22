@@ -1,6 +1,8 @@
-# Arquitectura — project-suite (v1.17.2)
+# Arquitectura — project-suite (v1.18.0)
 
 > Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).
+>
+> **MINOR v1.18.0:** las lecciones e incidentes se registran y consultan en la memoria global (skill `bitacora`, `memory_store.py`), ya no en `docs/logs/log.md`; `save --body-file`, el índice de búsqueda muestra `repo_id`, `migrate` reporta `unrecognized` y no archiva con entradas sin importar, y un proyecto nuevo ya no crea `log.md`.
 >
 > **PATCH v1.15.2:** el recorrido git-aware que respeta `.gitignore` y excluye worktrees se extiende a `repo_map.py`, `auditar_coherencia.py`, `memory_store.py` y `code_graph.py`; se resincroniza `architecture.html`.
 > **MINOR v1.17.0 (1/3):** paridad con `@colbymchenry/codegraph`: `code_graph.py` cubre TypeScript/Astro completo (`const` arrow/function, métodos, tipos/interfaces/genéricos/`import type`, frontmatter y `<script>` de `.astro`, `<Componente>` como arista `RENDERS`) y callbacks dinámicos por nombre (`arr.map(f)`, `addEventListener`, `setTimeout`) como aristas `CALLS` con `via=callback`.
@@ -29,7 +31,7 @@ flowchart TB
         U1["👤 Desarrollador\n(Claude Code / opencode / Antigravity / Codex)"]
     end
 
-    subgraph Sistema["🖥️ project-suite v1.17.2"]
+    subgraph Sistema["🖥️ project-suite v1.18.0"]
         PLUGIN["Skills + Comandos + Hooks + Compiladores HTML"]
     end
 
@@ -105,7 +107,7 @@ flowchart LR
     style AGY fill:#0d1f2d,stroke:#38bdf8,color:#bae6fd
 ```
 
-Una sola fuente de lógica (`hooks/project-suite-*.js`), dos entrypoints delgados por herramienta — evita duplicar la resolución de modo entre Claude Code y opencode. Los compiladores Python stdlib (`render_db_html.py` y `render_arch_html.py`) transforman `diseno_db.md` y `architecture.md` en visores HTML standalone sin requerir dependencias externas. Asimismo, `scripts/log_index.py` indexa la memoria de Cues transferibles en `docs/logs/log.md`, `scripts/mcp_audit.py` (invocable vía `scripts/suite.py mcp-audit`) audita la huella de tokens de servidores MCP configurados, y `scripts/validate_plugin.py` audita el presupuesto context `always-on` (`SurfaceSpec`) y emite el censo cuantitativo de superficie (`--census`).
+Una sola fuente de lógica (`hooks/project-suite-*.js`), dos entrypoints delgados por herramienta — evita duplicar la resolución de modo entre Claude Code y opencode. Los compiladores Python stdlib (`render_db_html.py` y `render_arch_html.py`) transforman `diseno_db.md` y `architecture.md` en visores HTML standalone sin requerir dependencias externas. Asimismo, `scripts/log_index.py` indexa los Cues transferibles de un `docs/logs/log.md` heredado (las lecciones nuevas van a la memoria global vía `bitacora`), `scripts/mcp_audit.py` (invocable vía `scripts/suite.py mcp-audit`) audita la huella de tokens de servidores MCP configurados, y `scripts/validate_plugin.py` audita el presupuesto context `always-on` (`SurfaceSpec`) y emite el censo cuantitativo de superficie (`--census`).
 
 ### 2.1 Puente dual de OpenCode (v1/v2)
 
@@ -213,7 +215,7 @@ Desde **1.12.0** un único motor Node stdlib (`hooks/project-suite-guardrails.js
 Desde **1.14.0** la memoria estructural y episódica deja de depender de servidores externos (`codegraphcontext`/`engram`) y pasa a un motor propio, stdlib y CLI-primero:
 
 - **`scripts/code_graph.py`** — grafo de código del repo (símbolos, imports, aristas), consultable sin proceso residente.
-- **`scripts/memory_store.py`** — almacén de memoria graph-aware (SQLite local, scope configurable); `python scripts/suite.py memory migrate` importa la bitácora existente `docs/logs/log.md` en repos ya adoptados.
+- **`scripts/memory_store.py`** — almacén de memoria graph-aware (SQLite, scope configurable). La skill `bitacora` registra y consulta incidentes en la memoria global (`~/.project-suite/memory.db`); `python scripts/suite.py memory migrate --scope global` importa un `docs/logs/log.md` heredado, que queda como historial de solo lectura, y reporta los encabezados `unrecognized`.
 - **CLI primero:** `python scripts/suite.py graph ...` y `python scripts/suite.py memory ...` — 0 MB de RAM residentes y 0 tokens fijos por turno (el proceso arranca, responde y termina).
 - **`scripts/project_suite_mcp.py`** — MCP ligero propio opt-in (server `project-suite-ctx` → `python scripts/project_suite_mcp.py --root .`, 4 tools con *progressive disclosure*, `"x-project-suite": {"startup": "off"}`); `playwright` queda como opt-in para web/UI.
 - **Configuración:** bloque `memory: { scope, graphScope }` en `.project-suite/config.json` (`scope` ∈ `local|global|both`, `graphScope` ∈ `local|global`), resuelto en `hooks/project-suite-config.js` (`VALID_MEMORY_SCOPES`/`VALID_GRAPH_SCOPES`) y generado por `scripts/scaffold_project.py` (`--memory-scope` default `global` en repos `public` / `local` en `private`; `--graph-scope` default `local`). Las bases locales (`.project-suite/*.db`) nunca se versionan y, en repos públicos con memoria global, `docs/logs/log.md` tampoco se fuga al `.gitignore` generado.

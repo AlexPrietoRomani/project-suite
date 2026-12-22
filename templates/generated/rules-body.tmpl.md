@@ -27,7 +27,7 @@ Jerarquía `Orquestador -> Especialista -> Ejecutor` (`N1 -> N2 -> N3`), por cos
 
 ## Coherence & incidents
 6. Tras implementar/refactorizar: `auditar-coherencia` (`architecture.md`/`diseno_db.md` fieles al código).
-7. Bloqueo: primero `docs/logs/log.md`; resuelto, regístralo con `bitacora`.
+7. Bloqueo: consulta `bitacora`; resuelto, regístralo ahí.
 
 ## Diagrams
 8. Diagramas con `generar-diagramas` (Mermaid). Sin imágenes generadas en `.md`.
