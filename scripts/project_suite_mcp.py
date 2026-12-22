@@ -459,6 +459,11 @@ def call_tool(name: str, arguments: dict, config: dict) -> dict:
                 ]
                 if counts:
                     text = f"{text}\n" + "\n".join(counts) if text else "\n".join(counts)
+            if action in ("callers", "impact"):
+                pending = graph.count_unconfirmed(root, target, scope=scope, db_path=db_path)
+                if pending:
+                    note = graph.UNCONFIRMED_NOTE.format(count=pending, name=target)
+                    text = f"{text}\n{note}" if text else note
             memory_ids = _anchored_memory_ids(config, root, anchor_target)
             memories_line = "memories: " + ",".join(str(mid) for mid in memory_ids)
             text = f"{text}\n{memories_line}" if text else memories_line

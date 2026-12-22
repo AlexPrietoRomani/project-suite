@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.19.1-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.19.2-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837×style=flat-square" alt="paquete npm">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20opencode%20%7C%20Antigravity%20%7C%20Codex-111111?style=flat-square" alt="Works with Claude Code, opencode, Antigravity and Codex">
   <img src="https://img.shields.io/badge/skills-25-111111?style=flat-square" alt="25 skills">
@@ -80,6 +80,11 @@ Desde **1.12.0**, un único motor Node determinista (`hooks/project-suite-guardr
 - **Recorrido git-aware extendido (1.15.2):** el mismo recorrido git-aware que respeta `.gitignore` y excluye worktrees se extiende ahora a `repo_map.py`, `auditar_coherencia.py`, `memory_store.py` y `code_graph.py`; se resincroniza `architecture.html`.
 - **Reindexado completo (1.17.1):** `code_graph.py index --force` / `--rebuild` ignora `mtime`/`sha256` para reconstruir todo, y el indexador se reindexa automáticamente por completo cuando cambia `extractor_version` en `meta`; ahora se indexan las llamadas dentro de template strings, los genéricos de TypeScript se distinguen de las aristas `RENDERS`, y `ctx_graph action=find` ordena por ranking consultas multi-palabra que coinciden con sub-tokens `snake_case`/`camelCase`.
 - **Tope de tiempo del hook de contexto por prompt (1.17.2):** para activar el hook opt-in `UserPromptSubmit`, pon `hooks.promptGraphContext: true` y `hooks.promptGraphContextTimeoutMs: 500` en `.project-suite/config.json`; el hook lee directamente `.project-suite/codegraph-prompt-index.json` (sin Python) y se detiene en ese tope de tiempo.
+
+### 1.19.2 — fuentes originales en cada encargo y enlaces fiables en el grafo
+
+- Los especialistas y ejecutores reciben las fuentes de la tarea (ruta y sección, o las palabras del usuario), no solo el resumen del Orquestador. Si una fuente contradice el encargo, se detienen y avisan, y la entrega lista las fuentes leídas.
+- Grafo de código: una llamada solo se enlaza si algo la respalda (un import, el mismo archivo o un nombre único en ese lenguaje). `lista.append()` o `subprocess.run()` ya no apuntan a una función homónima del repo. Las que podrían ser de varios símbolos salen como `sin confirmar` en `callers` e `impact`, y `dead-code` omite esos nombres. El índice se rehace solo una vez, en la primera consulta.
 
 ### 1.19.1 — auditoría de prompts
 
@@ -383,7 +388,7 @@ Estructura de `.codex-plugin/plugin.json`:
 ```json
 {
   "name": "project-suite",
-  "version": "1.19.1",
+  "version": "1.19.2",
   "description": "Spec-driven project scaffolder and governor",
   "skills": "./skills/",
   "commands": "./commands/",

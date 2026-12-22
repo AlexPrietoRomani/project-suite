@@ -38,13 +38,16 @@ from __future__ import annotations
 import argparse
 import ast
 import hashlib
+import io
 import json
 import os
+import posixpath
 import re
 import sqlite3
 import subprocess
 import sys
 from collections import deque
+from datetime import datetime
 from pathlib import Path
 
 IGNORED_DIRS = frozenset(
@@ -65,7 +68,8 @@ SUPPORTED_EXTENSIONS = frozenset(
     {".py", ".js", ".mjs", ".ts", ".tsx", ".rs", ".r", ".sql", ".astro"}
 )
 
-EXTRACTOR_VERSION = "1.17.2"
+EXTRACTOR_VERSION = "1.19.2"
+UNCONFIRMED_NOTE = "sin confirmar: {count} llamadas a `{name}` sin destino claro; revisalas con grep"
 PROMPT_INDEX_FILENAME = "codegraph-prompt-index.json"
 
 LANG_BY_EXT: dict[str, str] = {
@@ -109,7 +113,9 @@ CREATE TABLE IF NOT EXISTS edges(
     dst_id INTEGER,
     kind TEXT NOT NULL,
     line INTEGER,
-    via TEXT DEFAULT ''
+    via TEXT DEFAULT '',
+    origin TEXT DEFAULT '',
+    ambiguous INTEGER DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS meta(
     key TEXT PRIMARY KEY,
@@ -182,6 +188,9 @@ def _connect(db_path: Path) -> sqlite3.Connection:
     columns = {row[1] for row in conn.execute("PRAGMA table_info(edges)")}
     if "via" not in columns:
         conn.execute("ALTER TABLE edges ADD COLUMN via TEXT DEFAULT ''")
+    if "origin" not in columns:
+        conn.execute("ALTER TABLE edges ADD COLUMN origin TEXT DEFAULT ''")
+        conn.execute("ALTER TABLE edges ADD COLUMN ambiguous INTEGER DEFAULT 0")
     node_columns = {row[1] for row in conn.execute("PRAGMA table_info(nodes)")}
     if "docstring" not in node_columns:
         conn.execute("ALTER TABLE nodes ADD COLUMN docstring TEXT DEFAULT ''")
@@ -446,9 +455,55 @@ def _node(
     }
 
 
-def _edge(src_key: str | None, dst_name: str, kind: str, line: int) -> dict:
-    """Construye una arista cruda; `src_key` se resuelve a `src_id` al insertar."""
-    return {"src_key": src_key, "dst_name": dst_name, "kind": kind, "line": line}
+def _edge(src_key: str | None, dst_name: str, kind: str, line: int, origin: str = "") -> dict:
+    """Construye una arista cruda; `src_key` se resuelve a `src_id` al insertar.
+
+    `origin` dice de donde sale el nombre segun el propio archivo: ruta importada
+    (`pkg.mod.f` en Python, `./mod#f` en JS), `ATTR` si cuelga de un objeto
+    desconocido, `SELF` si cuelga de self/this, `STAR` si hay `import *`, o vacio.
+    """
+    return {"src_key": src_key, "dst_name": dst_name, "kind": kind, "line": line, "origin": origin}
+
+
+ATTR, SELF, STAR = "@attr", "@self", "@star"
+
+
+def _python_imports(tree: ast.AST) -> tuple[dict[str, str], bool]:
+    """Devuelve {nombre local: ruta importada} y si hay algun `import *`."""
+    bound: dict[str, str] = {}
+    star = False
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                top = alias.name.split(".")[0]
+                bound[alias.asname or top] = alias.name if alias.asname else top
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.name == "*":
+                    star = True
+                    continue
+                path = ".".join(part for part in (node.module, alias.name) if part)
+                bound[alias.asname or alias.name] = "." * node.level + path
+    return bound, star
+
+
+def _python_origin(expr: ast.expr, bound: dict[str, str], star: bool) -> str:
+    """Clasifica el origen de una expresion invocable (ver `_edge`)."""
+    while isinstance(expr, ast.Subscript):
+        expr = expr.value
+    attrs: list[str] = []
+    root = expr
+    while isinstance(root, ast.Attribute):
+        attrs.insert(0, root.attr)
+        root = root.value
+    if isinstance(root, ast.Name):
+        if root.id in bound:
+            return ".".join([bound[root.id], *attrs])
+        if not attrs:
+            return STAR if star else ""
+        if root.id in ("self", "cls") and len(attrs) == 1:
+            return SELF
+    return ATTR
 
 
 def _call_target_name(func: ast.expr) -> str:
@@ -479,6 +534,7 @@ def _extract_python(text: str) -> tuple[list[dict], list[dict]]:
     nodes: list[dict] = []
     edges: list[dict] = []
     references: list[tuple[str | None, str, int]] = []
+    bound, star = _python_imports(tree)
 
     def visit(
         node: ast.AST, prefix: str, ctx: str | None, parent_is_class: bool
@@ -499,11 +555,11 @@ def _extract_python(text: str) -> tuple[list[dict], list[dict]]:
             )
             for base in node.bases:
                 edges.append(
-                    _edge(qualname, _call_target_name(base), "INHERITS", node.lineno)
+                    _edge(qualname, _call_target_name(base), "INHERITS", node.lineno, _python_origin(base, bound, star))
                 )
             for decorator in node.decorator_list:
                 edges.append(
-                    _edge(qualname, _call_target_name(decorator), "DECORATES", node.lineno)
+                    _edge(qualname, _call_target_name(decorator), "DECORATES", node.lineno, _python_origin(decorator, bound, star))
                 )
             for child in node.body:
                 visit(child, f"{qualname}.", qualname, True)
@@ -527,7 +583,7 @@ def _extract_python(text: str) -> tuple[list[dict], list[dict]]:
             )
             for decorator in node.decorator_list:
                 edges.append(
-                    _edge(qualname, _call_target_name(decorator), "DECORATES", node.lineno)
+                    _edge(qualname, _call_target_name(decorator), "DECORATES", node.lineno, _python_origin(decorator, bound, star))
                 )
             for stmt in node.body:
                 visit(stmt, f"{qualname}.", qualname, False)
@@ -535,19 +591,20 @@ def _extract_python(text: str) -> tuple[list[dict], list[dict]]:
         if isinstance(node, ast.Import):
             src_key = None if ctx == MODULE_NAME else ctx
             for alias in node.names:
-                edges.append(_edge(src_key, alias.name, "IMPORTS", node.lineno))
+                edges.append(_edge(src_key, alias.name, "IMPORTS", node.lineno, alias.name))
             return
         if isinstance(node, ast.ImportFrom):
             src_key = None if ctx == MODULE_NAME else ctx
             module = "." * node.level + (node.module or "")
             for alias in node.names:
                 dst = f"{module}.{alias.name}" if module.strip(".") else alias.name
-                edges.append(_edge(src_key, dst, "IMPORTS", node.lineno))
+                path = ".".join(part for part in (node.module, alias.name) if part)
+                edges.append(_edge(src_key, dst, "IMPORTS", node.lineno, "." * node.level + path))
             return
         if isinstance(node, ast.Call):
             dst = _call_target_name(node.func)
             if dst:
-                edges.append(_edge(ctx, dst, "CALLS", node.lineno))
+                edges.append(_edge(ctx, dst, "CALLS", node.lineno, _python_origin(node.func, bound, star)))
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
             references.append((ctx, node.id, node.lineno))
         for child in ast.iter_child_nodes(node):
@@ -601,6 +658,11 @@ _JS_FUNCTION_VALUE_RE = re.compile(r"(?m)^[ \t]*(?:export\s+)?(?:const|let|var)\
 _JS_TYPE_DECL_RE = re.compile(r"(?m)^[ \t]*(?:export\s+)?(?:declare\s+)?(interface|type|enum)\s+([A-Za-z_$][\w$]*)")
 _JS_TYPED_RE = re.compile(r"\b[A-Za-z_$][\w$]*\s*:\s*([A-Z][A-Za-z_$][\w$]*)|\)\s*:\s*([A-Z][A-Za-z_$][\w$]*)|\b(?:extends|implements)\s+([A-Z][A-Za-z_$][\w$]*)|<[A-Z][\w$]*(?:\s*,\s*[^>]*)?>")
 _CALL_RE = re.compile(r"([A-Za-z_$][\w$]*)\s*(?:<[^()<>][^()]*>)?\s*\(")
+_RECEIVER_RE = re.compile(r"(?:([A-Za-z_$][\w$]*)|[)\]])?\s*(?:\?\.|\.|::)\s*$")
+_JS_BINDING_RE = re.compile(
+    r"""(?m)^\s*import\s+([^'"();]+?)\s+from\s+['"]([^'"]+)['"]"""
+    r"""|^\s*(?:const|let|var)\s+([^=;]+?)\s*=\s*(?:await\s+import|require)\(\s*['"]([^'"]+)['"]"""
+)
 _JS_KEYWORDS = frozenset(
     {
         "if",
@@ -659,6 +721,7 @@ def _calls_from_cleaned(
     symbol_positions: dict[int, str],
     keywords: frozenset[str],
     call_kind: str = "CALLS",
+    bound: dict[str, str] | None = None,
 ) -> list[dict]:
     """Genera aristas de llamada atribuyendo cada llamada al simbolo previo.
 
@@ -707,8 +770,35 @@ def _calls_from_cleaned(
         # el cuerpo de una sola linea (R, arrow sin llaves) comparte renglon.
         if brace_depths[match.start(1)] == 0 and src_line != call_line:
             src_key = MODULE_NAME
-        edges.append(_edge(src_key, name, call_kind, call_line))
+        receiver = _RECEIVER_RE.search(cleaned, max(0, match.start(1) - 80), match.start(1))
+        if receiver is None:
+            origin = (bound or {}).get(name, "")
+        elif receiver.group(1) in ("this", "self", "Self"):
+            origin = SELF
+        elif receiver.group(1) in (bound or {}):
+            origin = f"{bound[receiver.group(1)].split('#')[0]}#{name}"
+        else:
+            origin = ATTR
+        edges.append(_edge(src_key, name, call_kind, call_line, origin))
     return edges
+
+
+def _js_bindings(text: str) -> dict[str, str]:
+    """Devuelve {nombre local: `ruta#nombre exportado`} de los imports de JS/TS."""
+    bound: dict[str, str] = {}
+    for match in _JS_BINDING_RE.finditer(text):
+        clause, spec = (match.group(1), match.group(2)) if match.group(2) else (match.group(3), match.group(4))
+        named = re.search(r"\{([^}]*)\}", clause)
+        for item in (named.group(1).split(",") if named else ()):
+            parts = re.split(r"\s+as\s+|\s*:\s*", re.sub(r"^\s*type\s+", "", item).strip())
+            if parts[0]:
+                bound[parts[-1]] = f"{spec}#{parts[0]}"
+        outside = re.sub(r"\{[^}]*\}", "", clause)
+        for item in outside.split(","):
+            local = re.sub(r"^\s*(?:type\s+)?(?:\*\s*as\s+)?", "", item).strip()
+            if local:
+                bound[local] = f"{spec}#{local}"
+    return bound
 
 
 def _template_excluded_spans(text: str) -> list[tuple[int, int]]:
@@ -746,11 +836,15 @@ def _extract_js_like(text: str, family: str = "js") -> tuple[list[dict], list[di
     no_comments = _clean_text(text, family, strip_strings=False)
     cleaned = _clean_text(text, family, strip_strings=True)
 
+    bound = _js_bindings(no_comments)
     edges: list[dict] = []
     for pattern in (_JS_FROM_RE, _JS_BARE_IMPORT_RE, _JS_REQUIRE_RE, _JS_DYNAMIC_IMPORT_RE):
         for match in pattern.finditer(no_comments):
             edges.append(
-                _edge(None, match.group(1), "IMPORTS", _line_at(no_comments, match.start()))
+                _edge(
+                    None, match.group(1), "IMPORTS", _line_at(no_comments, match.start()),
+                    f"{match.group(1)}#{match.group(1).rsplit('/', 1)[-1].split('.')[0]}",
+                )
             )
 
     raw_symbols: list[dict] = []
@@ -844,7 +938,7 @@ def _extract_js_like(text: str, family: str = "js") -> tuple[list[dict], list[di
         symbol_positions[symbol["_pos"]] = symbol["qualname"]
         symbols.append(symbol)
 
-    edges += _calls_from_cleaned(cleaned, symbols, definition_positions, _JS_KEYWORDS)
+    edges += _calls_from_cleaned(cleaned, symbols, definition_positions, _JS_KEYWORDS, bound=bound)
     generic_wrappers = {"Promise", "Array", "Record", "Readonly", "Partial", "Pick", "Omit", "Map", "Set"}
     for match in _JS_TYPED_RE.finditer(no_comments):
         candidates = [part for part in match.groups()[:3] if part]
@@ -887,6 +981,9 @@ def _extract_js_like(text: str, family: str = "js") -> tuple[list[dict], list[di
             continue
         owner = next((s["qualname"] for s in reversed(symbols) if s.get("_pos", -1) <= match.start()), MODULE_NAME)
         edges.append(_edge(owner, match.group(1), "RENDERS", _line_at(no_comments, match.start())))
+    for edge in edges:
+        if not edge["origin"]:
+            edge["origin"] = bound.get(edge["dst_name"], "")
     for symbol in symbols:
         symbol.pop("_pos", None)
     return symbols, edges
@@ -1295,15 +1392,18 @@ def sync_file(
                     if source is not None else None
                 )
                 conn.execute(
-                    "INSERT INTO edges(src_id, src_file, dst_name, dst_id, kind, line, via) "
-                    "VALUES (?,?,?,?,?,?,?)",
+                    "INSERT INTO edges(src_id, src_file, dst_name, dst_id, kind, line, via, origin) "
+                    "VALUES (?,?,?,?,?,?,?,?)",
                     (
                         source_id, rel, edge["dst_name"], None,
-                        edge["kind"], edge["line"], edge.get("via", ""),
+                        edge["kind"], edge["line"], edge.get("via", ""), edge["origin"],
                     ),
                 )
             stats["indexed_files"] = 1
-        _resolve_all_edges(conn)
+        version = conn.execute("SELECT value FROM meta WHERE key = 'extractor_version'").fetchone()
+        # Un indice de otra version no trae `origin`: la proxima consulta lo rehace entero.
+        if version is None or version[0] == EXTRACTOR_VERSION:
+            _resolve_all_edges(conn)
         conn.commit()
         _write_prompt_index(conn, resolved_db)
         stats["nodes"] = conn.execute("SELECT COUNT(*) FROM nodes").fetchone()[0]
@@ -1362,47 +1462,215 @@ def _delete_file_rows(conn: sqlite3.Connection, rel_paths: list[str]) -> int:
     return deleted
 
 
-def _resolve_all_edges(conn: sqlite3.Connection) -> None:
-    """Enlaza `edges.dst_id` contra `nodes(qualname)`/`nodes(name)` cuando hay match.
+_JS_FAMILY = frozenset({"js", "mjs", "ts", "tsx", "astro"})
+_JS_ALIAS_RE = re.compile(r"^(?:@|~|\$lib|src)/")
+_TEST_PATH_RE = re.compile(
+    r"(?:^|/)(?:tests?|__tests__|e2e)/|(?:^|/)(?:test_[^/]*|conftest|[^/]*_test)\.py$|\.(?:test|spec)\.[a-z]+$"
+)
+#: Metodos de tipos de la biblioteca estandar: `x.get()` casi nunca es del repo.
+_PY_COMMON = frozenset(
+    name
+    for owner in (
+        str, bytes, list, dict, set, tuple, int, float, io.TextIOWrapper, io.BytesIO, Path,
+        sqlite3.Connection, sqlite3.Cursor, re.Pattern, re.Match, datetime, deque,
+    )
+    for name in dir(owner)
+    if not name.startswith("_")
+) | frozenset(  # Los mas usados de pandas y numpy, que no son dependencia de este script.
+    """agg aggregate all any apply assign astype clip cumsum describe diff drop drop_duplicates dropna fillna filter
+    groupby head iterrows itertuples map max mean median melt merge min nunique pivot pivot_table plot query quantile
+    rank reindex rename reset_index resample reshape rolling round sample set_index shift sort_values std sum tail
+    to_csv to_dict to_excel to_list to_numpy to_parquet tolist transform unique value_counts var where""".split()
+)
+_JS_COMMON = frozenset(
+    """add addEventListener all allSettled append appendChild apply assign at before after bind blur call cancel
+    catch charAt charCodeAt click clear clearInterval clearTimeout clone cloneNode close closest concat contains
+    createElement define delete disconnect dispatchEvent end entries error every exec fetch fill filter finally find
+    findIndex findLast flat flatMap focus forEach freeze from fromEntries get getAttribute getBoundingClientRect
+    getElementById getItem getTime has hasAttribute includes indexOf info insertBefore isArray isFinite isInteger isNaN
+    item join json keys lastIndexOf localeCompare log map match matchAll matches max min next normalize now observe of
+    on open padEnd padStart parse parseFloat parseInt play pop post preventDefault push put querySelector
+    querySelectorAll race random read reduce reject remove removeAttribute removeChild removeEventListener removeItem
+    repeat replace replaceAll replaceChildren reset resolve reverse round scrollIntoView search select send set
+    setAttribute setInterval setItem setTimeout shift slice some sort splice split startsWith endsWith stopPropagation
+    stringify submit substring test text then toFixed toggle toISOString toLocaleString toLowerCase toString
+    toUpperCase trim trimEnd trimStart unshift update values warn write""".split()
+)
 
-    Cuando varios archivos definen el mismo simbolo, se prefiere el nodo del
-    mismo archivo que la arista (`nodes.file_path = edges.src_file`) por
-    cualificado y por nombre, antes que cualquier otro archivo.
-    """
-    nodes = conn.execute("SELECT id, name, qualname, file_path FROM nodes").fetchall()
-    by_qualname: dict[str, list[tuple[int, str]]] = {}
-    by_name: dict[str, list[tuple[int, str]]] = {}
-    for row in nodes:
-        by_qualname.setdefault(row["qualname"], []).append((row["id"], row["file_path"]))
-        by_name.setdefault(row["name"], []).append((row["id"], row["file_path"]))
 
-    def _prefer_same_file(candidates: list[tuple[int, str]], src_file: str) -> int:
-        """Devuelve el id del candidato del mismo archivo o el primero."""
-        for node_id, file_path in candidates:
-            if file_path == src_file:
-                return node_id
-        return candidates[0][0]
+def _edge_family(path: str) -> str:
+    """Agrupa por lenguaje: solo se enlaza dentro de la misma familia."""
+    ext = path.rsplit(".", 1)[-1].lower()
+    return "js" if ext in _JS_FAMILY else ext
 
-    def lookup(dst_name: str, src_file: str) -> int | None:
-        """Busca el destino prefiriendo el mismo archivo y el ultimo componente."""
-        candidates = by_qualname.get(dst_name)
-        if candidates:
-            return _prefer_same_file(candidates, src_file)
-        named = by_name.get(dst_name)
-        if named:
-            return _prefer_same_file(named, src_file)
-        tail = re.split(r"[.:/]", dst_name)[-1] if dst_name else ""
-        if tail and tail != dst_name:
-            return lookup(tail, src_file)
+
+class _ModuleIndex:
+    """Traduce rutas importadas a archivos del repo."""
+
+    def __init__(self, paths: list[str]) -> None:
+        """Indexa cada archivo (sin extension) y cada carpeta por todos sus sufijos."""
+        self.paths = set(paths)
+        self.files: dict[tuple[str, str], set[str]] = {}
+        self.dirs: dict[str, set[str]] = {}
+        for path in paths:
+            family = _edge_family(path)
+            stem = path.rsplit(".", 1)[0]
+            for index_name in ("/__init__", "/index"):
+                stem = stem[: -len(index_name)] if stem.endswith(index_name) else stem
+            parts = stem.split("/")
+            for start in range(len(parts)):
+                self.files.setdefault((family, "/".join(parts[start:])), set()).add(path)
+            folders = path.split("/")[:-1]
+            for end in range(1, len(folders) + 1):
+                for start in range(end):
+                    self.dirs.setdefault("/".join(folders[start:end]), set()).add("/".join(folders[:end]) + "/")
+
+    def _exact(self, family: str, stem: str) -> set[str]:
+        """Archivos cuya ruta completa sin extension es `stem`."""
+        found = self.files.get((family, stem), set())
+        return {p for p in found if p.rsplit(".", 1)[0] in (stem, f"{stem}/__init__", f"{stem}/index")}
+
+    def python(self, origin: str, src_file: str) -> tuple[set[str], set[str]] | None:
+        """Devuelve (archivos, carpetas) del modulo importado, o None si es externo."""
+        level = len(origin) - len(origin.lstrip("."))
+        parts = [part for part in origin.lstrip(".").split(".") if part]
+        folder = src_file.split("/")[:-1]
+        if level:
+            base = folder[: len(folder) - level + 1]
+            for end in range(len(parts), 0, -1):
+                stem = "/".join([*base, *parts[:end]])
+                files = self._exact("py", stem)
+                if files:
+                    return files, {stem + "/"}
+            return self._exact("py", "/".join(base)), {"/".join(base) + "/" if base else ""}
+        if parts[0] in sys.stdlib_module_names and not self._exact("py", "/".join([*folder, parts[0]])):
+            return None
+        for end in range(len(parts), 0, -1):
+            stem = "/".join(parts[:end])
+            files = self.files.get(("py", stem), set())
+            folders = self.dirs.get(stem, set())
+            if files or folders:
+                near = {p for p in files if p.split("/")[:-1] == folder}
+                return near or files, folders
         return None
 
-    pending = conn.execute(
-        "SELECT id, dst_name, dst_id, src_file FROM edges"
+    def js(self, spec: str, src_file: str) -> tuple[set[str], set[str]] | None:
+        """Igual que `python`, para rutas relativas o con alias de JS/TS."""
+        # shortcut: un paquete propio de un monorepo cuenta como externo; leer package.json si hace falta.
+        if spec.startswith("."):
+            target = posixpath.normpath(posixpath.join(posixpath.dirname(src_file), spec))
+            if target in self.paths:
+                return {target}, set()
+            stem = re.sub(r"\.(?:js|mjs|ts|tsx)$", "", target)
+            return self._exact("js", stem) or self._exact("js", target), {target + "/"}
+        if not _JS_ALIAS_RE.match(spec):
+            return None
+        stem = re.sub(r"\.(?:js|mjs|ts|tsx|astro)$", "", spec.split("/", 1)[1])
+        return self.files.get(("js", stem), set()), self.dirs.get(stem, set())
+
+
+def _resolve_all_edges(conn: sqlite3.Connection) -> None:
+    """Enlaza `edges.dst_id` solo con respaldo y marca lo dudoso en `edges.ambiguous`.
+
+    Orden: lo que dice el import, el mismo archivo, un homonimo en un archivo
+    importado y, por ultimo, un nombre unico en el lenguaje que no sea de un test
+    ni de la biblioteca estandar. Si hay candidatos sin respaldo, `ambiguous = 1`.
+    """
+    by_name: dict[tuple[str, str], list[sqlite3.Row]] = {}
+    in_file: dict[tuple[str, str], int] = {}
+    # Lo de nivel superior primero: un `f` anidado no tapa al `f` del modulo.
+    for row in conn.execute(
+        "SELECT id, name, qualname, file_path, kind FROM nodes ORDER BY qualname <> name, id"
+    ):
+        by_name.setdefault((_edge_family(row["file_path"]), row["name"]), []).append(row)
+        in_file.setdefault((row["file_path"], row["name"]), row["id"])
+    for row in conn.execute("SELECT id, qualname, file_path FROM nodes ORDER BY id"):
+        in_file.setdefault((row["file_path"], row["qualname"]), row["id"])
+    modules = _ModuleIndex([row[0] for row in conn.execute("SELECT path FROM files")])
+
+    module_cache: dict[tuple[str, str], tuple[str, tuple[set[str], set[str]] | None]] = {}
+
+    def imported(origin: str, src_file: str) -> tuple[str, tuple[set[str], set[str]] | None]:
+        """Separa el nombre pedido y localiza el modulo de donde sale."""
+        folder = posixpath.dirname(src_file)
+        key = (origin, folder)
+        if key not in module_cache:
+            if _edge_family(src_file) == "js":
+                spec, _, name = origin.partition("#")
+                module_cache[key] = (name, modules.js(spec, src_file))
+            else:
+                module_cache[key] = (origin.rsplit(".", 1)[-1], modules.python(origin, src_file))
+        return module_cache[key]
+
+    edges = conn.execute(
+        "SELECT id, dst_name, dst_id, kind, src_file, origin, ambiguous FROM edges"
     ).fetchall()
-    for row in pending:
-        dst_id = lookup(row["dst_name"], row["src_file"])
-        if dst_id is not None and dst_id != row["dst_id"]:
-            conn.execute("UPDATE edges SET dst_id = ? WHERE id = ?", (dst_id, row["id"]))
+    imported_files: dict[str, set[str]] = {}
+    for row in edges:
+        if row["kind"] == "IMPORTS" and row["origin"]:
+            place = imported(row["origin"], row["src_file"])[1]
+            if place:
+                imported_files.setdefault(row["src_file"], set()).update(place[0])
+
+    def lookup(name: str, origin: str, kind: str, src_file: str) -> tuple[int | None, int]:
+        """Devuelve (id del destino, 1 si hay candidatos sin confirmar)."""
+        family = _edge_family(src_file)
+        if origin and origin not in (ATTR, SELF, STAR):
+            name, place = imported(origin, src_file)
+            if place is None:
+                return None, 0
+            files, folders = place
+            for path in sorted(files):
+                if (path, name) in in_file:
+                    return in_file[(path, name)], 0
+            inside = [
+                node for node in by_name.get((family, name), ())
+                if any(node["file_path"].startswith(folder) for folder in folders)
+                and not _TEST_PATH_RE.search(node["file_path"])
+            ]
+            if len(inside) == 1:
+                return inside[0]["id"], 0
+            if kind == "IMPORTS":
+                return None, 0
+        elif family == "js" and "#" in origin:
+            return None, 0
+
+        common = _PY_COMMON if family == "py" else _JS_COMMON if family == "js" else frozenset()
+        is_common = name in common and origin != SELF and (origin or family == "js")
+        candidates = by_name.get((family, name), [])
+        if (src_file, name) in in_file and not (is_common and origin == ATTR):
+            return in_file[(src_file, name)], 0
+        if not candidates:
+            tail = re.split(r"[.:/]", name)[-1]
+            return lookup(tail, "", kind, src_file) if tail and tail != name else (None, 0)
+        if family == "sql":
+            return candidates[0]["id"], 0
+        if family == "py" and not origin:
+            return None, 0  # Nombre suelto sin import: es un builtin o una variable local.
+        if is_common:
+            return None, 1
+        near = [node for node in candidates if node["file_path"] in imported_files.get(src_file, ())]
+        if len(near) == 1:
+            return near[0]["id"], 0
+        real = [
+            node for node in candidates
+            if not _TEST_PATH_RE.search(node["file_path"])
+            and not (node["kind"] == "function" and "." in node["qualname"] and family == "py")
+        ]
+        if len(real) == 1:
+            return real[0]["id"], 0
+        return None, 1 if real else 0
+
+    cache: dict[tuple[str, str, str, str], tuple[int | None, int]] = {}
+    changes: list[tuple[int | None, int, int]] = []
+    for row in edges:
+        key = (row["dst_name"], row["origin"] or "", row["kind"], row["src_file"])
+        if key not in cache:
+            cache[key] = lookup(*key)
+        dst_id, ambiguous = cache[key]
+        if dst_id != row["dst_id"] or ambiguous != row["ambiguous"]:
+            changes.append((dst_id, ambiguous, row["id"]))
+    conn.executemany("UPDATE edges SET dst_id = ?, ambiguous = ? WHERE id = ?", changes)
 
 
 def _write_prompt_index(con: sqlite3.Connection, db_path: Path) -> Path:
@@ -1639,13 +1907,14 @@ def sync_graph(
                 if src_key is not None:
                     src_id = qual_to_id.get(src_key, name_to_id.get(src_key))
                 conn.execute(
-                    "INSERT INTO edges(src_id, src_file, dst_name, dst_id, kind, line, via)"
-                    " VALUES (?,?,?,?,?,?,?)",
-                    (src_id, rel_path, edge["dst_name"], None, edge["kind"], edge["line"], edge.get("via", "")),
+                    "INSERT INTO edges(src_id, src_file, dst_name, dst_id, kind, line, via, origin)"
+                    " VALUES (?,?,?,?,?,?,?,?)",
+                    (src_id, rel_path, edge["dst_name"], None, edge["kind"], edge["line"], edge.get("via", ""), edge["origin"]),
                 )
             stats["indexed_files"] += 1
 
-        _resolve_all_edges(conn)
+        if stats["indexed_files"] or stats["deleted_files"] or should_force:
+            _resolve_all_edges(conn)
         _store_last_head(conn, root.resolve())
         conn.execute(
             "INSERT OR REPLACE INTO meta(key, value) VALUES ('extractor_version', ?)",
@@ -2028,10 +2297,24 @@ def query_impact(
         conn.close()
 
 
+def count_unconfirmed(
+    root: Path, target: str, scope: str = "local", db_path: Path | None = None
+) -> int:
+    """Cuenta llamadas al nombre de `target` que no se pudieron atribuir a un simbolo."""
+    conn = _connect(_resolve_db_path(Path(root), scope, db_path))
+    try:
+        return conn.execute(
+            "SELECT COUNT(*) FROM edges WHERE ambiguous = 1 AND dst_name = ?",
+            (re.split(r"[.:]", target)[-1],),
+        ).fetchone()[0]
+    finally:
+        conn.close()
+
+
 def query_dead_code(
     root: Path, scope: str = "local", db_path: Path | None = None
 ) -> list[dict]:
-    """Devuelve simbolos sin aristas entrantes, excluidos puntos de entrada.
+    """Devuelve simbolos sin aristas entrantes ni llamadas sin confirmar a su nombre.
 
     Excluye `main`, dunder (`__*__`), `test_*` y todo lo bajo `tests/`.
 
@@ -2053,6 +2336,7 @@ def query_dead_code(
             WHERE NOT EXISTS (
                 SELECT 1 FROM edges e WHERE e.dst_id = n.id
             )
+            AND n.name NOT IN (SELECT dst_name FROM edges WHERE ambiguous = 1)
             AND n.name <> 'main'
             AND n.kind <> 'module'
             AND substr(n.name, 1, 2) <> '__'
@@ -2438,6 +2722,9 @@ def main(argv: list[str] | None = None) -> int:
         "impact": query_impact,
     }[args.command]
     _emit(query(root, target, depth=args.depth, scope=args.scope), args.json)
+    pending = count_unconfirmed(root, target, scope=args.scope) if args.command != "callees" else 0
+    if pending:
+        print(UNCONFIRMED_NOTE.format(count=pending, name=target), file=sys.stderr)
     return 0
 
 
