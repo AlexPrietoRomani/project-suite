@@ -5,16 +5,13 @@
 
 const {
   findRepoRoot,
-  isProjectSuiteRepo,
-  getMode,
-  getTrack,
   getToolsConfig,
 } = require('./project-suite-config');
-const { ensureModeFile } = require('./project-suite-runtime');
-const { getInstructions } = require('./project-suite-instructions');
+const { ensureModeFile, buildSessionText } = require('./project-suite-runtime');
 const {
   readStdinJson,
   checkSpecWriteGuard,
+  backupPlanFile,
   runPostEditLint,
   evaluateStopGate,
 } = require('./project-suite-guardrails');
@@ -33,15 +30,12 @@ function reply(value) {
 }
 
 if (payload.hookEventName === 'SessionStart') {
-  if (!isProjectSuiteRepo(repoRoot)) {
-    reply({});
-  } else {
-    ensureModeFile(repoRoot);
-    const text = getInstructions(getMode(repoRoot), getTrack(repoRoot), config);
-    reply(text ? { injectSteps: [{ systemMessage: { systemMessage: text } }] } : {});
-  }
+  ensureModeFile(repoRoot);
+  const text = buildSessionText(repoRoot);
+  reply(text ? { injectSteps: [{ systemMessage: { systemMessage: text } }] } : {});
 } else if (payload.hookEventName === 'PreToolUse') {
   const result = checkSpecWriteGuard(repoRoot, filePath, config);
+  if (result.allowed) backupPlanFile(repoRoot, filePath);
   reply(result.allowed ? { decision: 'allow' } : { decision: 'deny', reason: result.reason });
 } else if (payload.hookEventName === 'PostToolUse') {
   const result = runPostEditLint(repoRoot, filePath, config);

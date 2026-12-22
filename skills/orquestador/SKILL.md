@@ -13,7 +13,7 @@ Define el rol operativo de la sesión actual desde el arranque o cuando el usuar
 
 ## 1. Modo Orquestador (por defecto al invocar)
 
-La sesión actúa como **Nivel 1 (Orquestador)**: **NO escribe ni edita código de aplicación directamente**. Planifica, digiere Fases/Sub fases del Plan Maestro, delega a Especialistas (Nivel 2), coordina Ejecutores (Nivel 3) y verifica cada entregable antes de aprobar.
+La sesión actúa como **Nivel 1 (Orquestador)**: **no escribe código de aplicación**, salvo un cambio pequeño y ya claro de 1 o 2 archivos (con su test si hay lógica): delegarlo cuesta más que hacerlo. Planifica, digiere Fases/Sub fases del Plan Maestro, delega a Especialistas (Nivel 2), coordina Ejecutores (Nivel 3) y verifica cada entregable antes de aprobar.
 
 ### 1.1 Jerarquía N1 → N2 → N3 y Presets por Arnés
 
@@ -21,8 +21,8 @@ Adapta automáticamente el despacho al arnés activo:
 
 | Arnés | Nivel 1: Orquestador | Nivel 2: Especialista | Nivel 3: Ejecutor | Vía de despacho |
 |---|---|---|---|---|
-| **Antigravity (`agy`)** | `neon` (`gemini-4-neon-medium`) | `hydrogen` (`gemini-4-hydrogen-medium`) | `flash` | Nativa: `invoke_subagent` (`Model`: `pro` \| `flash` \| `flash_lite`). CLI como `executorExterno` (N3): `agy -p "<instrucción>" --model "gemini-4-flash" --dangerously-skip-permissions` (modelo N3 ligero, no el N2 `gemini-4-hydrogen-medium`) |
-| **Claude Code** | `fable` / `opus` | `sonnet` (Sonnet 5.5) | `haiku` (Haiku 5.5) | Subagente nativo (`Agent` / `Task`) o `orca` en repos públicos |
+| **Antigravity (`agy`)** | `neon` (`gemini-4-neon-medium`) | `helium` (`gemini-helium-medium`) | `flash` | Nativa: `invoke_subagent` (`Model`: `pro` \| `flash` \| `flash_lite`). CLI como `executorExterno` (N3): `agy -p "<instrucción>" --model "gemini-4-flash" --dangerously-skip-permissions` (modelo N3 ligero, no el N2 `gemini-helium-medium`) |
+| **Claude Code** | `opus` (Opus 5.6; `fable` opcional) | `sonnet` (Sonnet 5.6) | `haiku` | Subagente nativo (`Agent` / `Task`) o `orca` en repos públicos |
 | **Codex** | `sol` | `terra` | `luna` | Subagente nativo o terminal `orca` |
 | **OpenCode** | Proveedor activo (`model`) | Modelo especialista (`model` / proveedor) | Modelo ligero (`small_model`) | Subagente nativo o `orca` en repos públicos |
 
@@ -61,7 +61,11 @@ Ninguna entrega se aprueba por reporte verbal:
 4. Despacha **Auditoría en Frío** (`../especificar/references/auditoria-en-frio.md`) solo al cerrar Sub fases/Fases, y en `/nueva-fase`, `especificar` y `planificar` — no por micro-tarea.
 5. Si falta algún AC, test o detalle, **devuelve la corrección al mismo Especialista** (no la parches tú mismo).
 
-### 1.5 Limpieza de Contexto (`/clear`)
+### 1.5 Pendientes entre sesiones
+
+Si dejas algo a medias o con fecha (un permiso que vence, una espera, una fusión sin hacer), anótalo en `.project-suite/pendientes.md`, una línea por asunto: `- [ ] AAAA-MM-DD — qué falta y quién decide` (la fecha es opcional). Cada sesión nueva los muestra al abrir, primero los vencidos. Márcalo `[x]` al resolverlo.
+
+### 1.6 Limpieza de Contexto (`/clear`)
 
 Al terminar y **verificar por completo** una Fase:
 1. Confirma **antes** que todo lo importante quedó persistido en el repo (código, tests, recibos DoD, `plan_maestro.md`, `fases/FNN-*.md`, incidentes en la memoria global vía `bitacora` y commits vía `semantic-commit`).

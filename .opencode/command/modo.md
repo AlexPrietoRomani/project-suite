@@ -12,7 +12,7 @@ Cambia o consulta la intensidad del recordatorio ambiental de project-suite (iny
 | :--- | :--- |
 | `estricto` (default) | Exige `/nueva-fase` antes de codear, cierre con `verificar-dod` y `auditar-coherencia` antes de commitear. |
 | `relajado` | Sugiere (no bloquea) el mismo flujo; `verificar-dod` es recomendado. |
-| `delegacion-total` | El Orquestador **no edita código, tests ni docs**: delega el 100% de esas mutaciones a subagentes y conserva investigación, arquitectura, Verificación Activa, Auditoría en Frío y commits. |
+| `delegacion-total` | El Orquestador **no edita código, tests ni docs**, salvo un cambio pequeño y ya claro de 1 o 2 archivos: delega el resto a subagentes y conserva investigación, arquitectura, Verificación Activa, Auditoría en Frío y commits. |
 | `off` | No inyecta recordatorio ambiental. |
 
 ## Flujo

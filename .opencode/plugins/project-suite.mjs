@@ -42,15 +42,14 @@ const require = createRequire(import.meta.url);
 const {
   findRepoRoot,
   isProjectSuiteRepo,
-  getMode,
   setMode,
   normalizeMode,
   getToolsConfig,
 } = require('../../hooks/project-suite-config');
-const { ensureModeFile } = require('../../hooks/project-suite-runtime');
-const { getInstructions } = require('../../hooks/project-suite-instructions');
+const { ensureModeFile, buildSessionText } = require('../../hooks/project-suite-runtime');
 const {
   checkSpecWriteGuard,
+  backupPlanFile,
   runPostEditLint,
   evaluateStopGate,
 } = require('../../hooks/project-suite-guardrails');
@@ -180,9 +179,8 @@ export default {
     // it the compaction request misses the ruleset and the provider prompt cache.
     const addRuleset = (event) => {
       const repoRoot = findRepoRootCached();
-      if (!isProjectSuiteRepo(repoRoot)) return;
       ensureModeFile(repoRoot);
-      const text = getInstructions(getMode(repoRoot), null, getToolsConfig(repoRoot));
+      const text = buildSessionText(repoRoot, null);
       if (text) event.system.push({ type: 'text', text });
     };
     await ctx.session.hook('context', addRuleset);
@@ -199,6 +197,7 @@ export default {
       const repoRoot = findRepoRootCached();
       const result = checkSpecWriteGuard(repoRoot, editedFilePath(event.input), getToolsConfig(repoRoot));
       if (!result.allowed) throw new Error(result.reason);
+      backupPlanFile(repoRoot, editedFilePath(event.input));
     });
 
     await ctx.tool.hook('execute.after', (event) => {
@@ -264,9 +263,8 @@ export default {
       // Append the mode ruleset to the system prompt every turn.
       'experimental.chat.system.transform': async (_input, output) => {
         const repoRoot = findRepoRootCached();
-        if (!isProjectSuiteRepo(repoRoot)) return;
         ensureModeFile(repoRoot);
-        const text = getInstructions(getMode(repoRoot), null, getToolsConfig(repoRoot));
+        const text = buildSessionText(repoRoot, null);
         if (text) output.system.push(text);
       },
 
@@ -285,6 +283,7 @@ export default {
         const args = (output && output.args) || (input && input.args) || {};
         const result = checkSpecWriteGuard(repoRoot, editedFilePath(args), getToolsConfig(repoRoot));
         if (!result.allowed) throw new Error(result.reason);
+        backupPlanFile(repoRoot, editedFilePath(args));
       },
 
       'tool.execute.after': async (input, output) => {

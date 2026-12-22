@@ -56,6 +56,8 @@ test('DELEGACION_TOTAL_TEXT prunes direct editing and delegates 100% of mutation
   assert.match(DELEGACION_TOTAL_TEXT, /NO edita código, tests ni docs/);
   assert.match(DELEGACION_TOTAL_TEXT, /100%/);
   assert.match(DELEGACION_TOTAL_TEXT, /subagentes/);
+  // The one exception: a small, already clear change.
+  assert.match(DELEGACION_TOTAL_TEXT, /salvo\nun cambio pequeño y ya claro de 1 o 2 archivos/);
   // Orchestrator keeps research, architecture, active verification, cold audit, commits.
   for (const kept of ['investigación', 'arquitectura', 'Verificación Activa', 'Auditoría', 'commits']) {
     assert.ok(DELEGACION_TOTAL_TEXT.includes(kept), `debe reservar "${kept}" al Orquestador`);

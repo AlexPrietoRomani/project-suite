@@ -41,7 +41,7 @@ Muestra la lista de comandos y skills disponibles, con una linea de que hace cad
 
 - **estricto** (default): antes de codear cualquier cambio, corre `/nueva-fase`. Sin verde en `verificar-dod`, no hay `[X]`.
 - **relajado**: para cambios grandes considera `/nueva-fase`. `verificar-dod` es opcional pero recomendado.
-- **delegacion-total**: el Orquestador no edita código, tests ni docs; delega el 100% a subagentes y conserva investigación, arquitectura, Verificación Activa, Auditoría en Frío y commits.
+- **delegacion-total**: el Orquestador no edita código, tests ni docs, salvo un cambio pequeño de 1 o 2 archivos; delega el resto a subagentes y conserva investigación, arquitectura, Verificación Activa, Auditoría en Frío y commits.
 - **off**: sin recordatorios. Los comandos siguen disponibles.
 
 Cambia con `/modo [nivel]`.

@@ -1,4 +1,4 @@
-<!-- source-sha256: 175389096bbf79b20239e502d679cb89b4bd3acf2435f3b0e92e4c885b3a9a71 -->
+<!-- source-sha256: e46e6aae758538e9c8217a6c27d52fbe81f94734cdea4b665a6644ef21020dba -->
 <!DOCTYPE html>
 <html lang="es" data-theme="dark">
 <head>
@@ -1048,12 +1048,12 @@
   <script id="arch-data" type="application/json">
 {
   "meta": {
-    "title": "Arquitectura — project-suite (v1.18.0)",
+    "title": "Arquitectura — project-suite (v1.19.0)",
     "subtitle": "Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).",
     "flows_count": 8,
     "components_count": 73,
     "invariants_count": 23,
-    "adrs_count": 26
+    "adrs_count": 27
   },
   "views": [
     {
@@ -1150,7 +1150,7 @@
         },
         {
           "id": "Sistema",
-          "label": "🖥️ project-suite v1.18.0",
+          "label": "🖥️ project-suite v1.19.0",
           "color": "#4dabf7",
           "parent_id": null,
           "children": [
@@ -1250,7 +1250,7 @@
         {
           "id": "HOOKSCC",
           "label": "hooks/hooks.json",
-          "sublabel": "(SessionStart, UserPromptSubmit, · PreToolUse, PostToolUse, Stop)",
+          "sublabel": "(SessionStart, SubagentStart, UserPromptSubmit, · PreToolUse, PostToolUse, Stop)",
           "role": "frontend",
           "color": "#06b6d4",
           "icon": "👤",
@@ -3575,7 +3575,7 @@
       "name": "ADRs",
       "description": "Registro de Decisiones Arquitectónicas tomadas y descartadas",
       "diagram_type": "adrs_table",
-      "badge": "26",
+      "badge": "27",
       "components": [],
       "boundaries": [],
       "connections": []
@@ -3692,7 +3692,7 @@
     {
       "decision": "Orquestación Jerárquica en 3 Niveles (`Orquestador -> Especialista -> Ejecutor`) con presets por agente y gobernanza en `.project-suite/orchestration.json`",
       "alternative": "Ejecución plana en una sola sesión o subagentes sin especialización ni control de visibilidad",
-      "rationale": "Separa estrategia (N1) de implementación por dominio (N2) y ejecución ligera efímera (N3); optimiza cuotas de tokens con presets calibrados (`fable/opus->sonnet->haiku`, `sol->terra->luna`, `argon->flash->flash_lite`) y garantiza aislamiento en repos privados vs. distribución Orca en repos públicos"
+      "rationale": "Separa estrategia (N1) de implementación por dominio (N2) y ejecución ligera efímera (N3); optimiza cuotas de tokens con presets calibrados (`opus->sonnet->haiku`, `sol->terra->luna`, `neon->helium->flash`) y garantiza aislamiento en repos privados vs. distribución Orca en repos públicos"
     },
     {
       "decision": "Auditoría en Frío (Zero-Context Review) con Ejecutores de Nivel 3 para specs, planes y diffs",
@@ -3798,6 +3798,11 @@
       "decision": "Fase 27 v1.15.0: inspector CDP 0-deps `browser_check.mjs` y gate visual diferencial en `verificar_dod.py`",
       "alternative": "`@playwright/mcp` como oferta de inspección por defecto y evidencia visual en toda tarea",
       "rationale": "CDP bajo demanda evita ~5.082 tokens de schema por sesión; la evidencia visual se exige solo si el diff modifica UI, manteniendo `npx playwright test` para suites E2E propias"
+    },
+    {
+      "decision": "v1.19.0: resolver scripts del repo y, si faltan, los del plugin; \"sin comprobar\" como tercer resultado visible",
+      "alternative": "Copiar los scripts a cada repo consumidor, o seguir omitiendo en silencio lo que no se puede mirar",
+      "rationale": "Las copias envejecen por separado; un PASS que no miró el tablero da confianza falsa"
     }
   ],
   "search_index": [
@@ -3858,7 +3863,7 @@
     {
       "id": "comp-HOOKSCC",
       "title": "hooks/hooks.json",
-      "subtitle": "(SessionStart, UserPromptSubmit, · PreToolUse, PostToolUse, Stop) · C4 Contenedor",
+      "subtitle": "(SessionStart, SubagentStart, UserPromptSubmit, · PreToolUse, PostToolUse, Stop) · C4 Contenedor",
       "category": "componente",
       "targetViewId": "c4-contenedor",
       "nodeId": "HOOKSCC"
@@ -4787,7 +4792,7 @@
     {
       "id": "adr-Orquestación Jerárquica en 3 N",
       "title": "Orquestación Jerárquica en 3 Niveles (`Orquestador -> Especialista -> Ejecutor`) con presets por agente y gobernanza en `.project-suite/orchestration.json`",
-      "subtitle": "Separa estrategia (N1) de implementación por dominio (N2) y ejecución ligera efímera (N3); optimiza cuotas de tokens con presets calibrados (`fable/opus->sonnet->haiku`, `sol->terra->luna`, `argon->flash->flash_lite`) y garantiza aislamiento en repos privados vs. distribución Orca en repos públicos",
+      "subtitle": "Separa estrategia (N1) de implementación por dominio (N2) y ejecución ligera efímera (N3); optimiza cuotas de tokens con presets calibrados (`opus->sonnet->haiku`, `sol->terra->luna`, `neon->helium->flash`) y garantiza aislamiento en repos privados vs. distribución Orca en repos públicos",
       "category": "adr",
       "targetViewId": "adrs"
     },
@@ -4935,6 +4940,13 @@
       "id": "adr-Fase 27 v1.15.0: inspector CDP",
       "title": "Fase 27 v1.15.0: inspector CDP 0-deps `browser_check.mjs` y gate visual diferencial en `verificar_dod.py`",
       "subtitle": "CDP bajo demanda evita ~5.082 tokens de schema por sesión; la evidencia visual se exige solo si el diff modifica UI, manteniendo `npx playwright test` para suites E2E propias",
+      "category": "adr",
+      "targetViewId": "adrs"
+    },
+    {
+      "id": "adr-v1.19.0: resolver scripts del ",
+      "title": "v1.19.0: resolver scripts del repo y, si faltan, los del plugin; \"sin comprobar\" como tercer resultado visible",
+      "subtitle": "Las copias envejecen por separado; un PASS que no miró el tablero da confianza falsa",
       "category": "adr",
       "targetViewId": "adrs"
     }

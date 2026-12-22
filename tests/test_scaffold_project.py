@@ -509,7 +509,7 @@ class TestScaffoldProject(unittest.TestCase):
             },
             "antigravity": {
                 "orchestrator": "neon",
-                "specialist": "hydrogen",
+                "specialist": "helium",
                 "executor": "flash",
             },
             "opencode": {

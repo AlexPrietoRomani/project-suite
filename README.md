@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.18.0-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.19.0-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837×style=flat-square" alt="npm package">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20opencode%20%7C%20Antigravity%20%7C%20Codex-111111?style=flat-square" alt="Works with Claude Code, opencode, Antigravity and Codex">
   <img src="https://img.shields.io/badge/skills-25-111111?style=flat-square" alt="25 skills">
@@ -73,13 +73,29 @@ Since **1.12.0**, one deterministic Node engine (`hooks/project-suite-guardrails
 
 - **`SessionStart`:** injects the ambient mode reminder at session start (shared engine, adapted per harness).
 - **`PreToolUse` — `protectSpecs`:** blocks edits to approved specs (`description_proyecto.md`, `architecture.md`, `diseno_db.md`) once a plan exists; override with `PROJECT_SUITE_ALLOW_SPEC_EDIT=1`.
-- **`PostToolUse` — `postEditLint`:** runs `ruff check --no-fix` on `.py` and `cargo clippy` on `.rs`, skipping silently when the tool is not installed.
+- **`PostToolUse` — `postEditLint`:** runs `ruff check --no-fix` on `.py` (only findings new since `HEAD`) and `cargo clippy` on `.rs`, skipping silently when the tool is not installed.
 - **`Stop` — `stopGate`:** warns or blocks on a stale board or `architecture.html`; configured as `off` / `warn` / `block` in `.project-suite/config.json`, with anti-loop protection (`stop_hook_active` / `continuationActive`).
 
 - **Indexer honours `.gitignore` (1.15.1):** inside a git repo `code_graph.py` indexes only files git knows (`git ls-files -co --exclude-standard`), skipping gitignored folders and `.claude/worktrees/`; outside git it falls back to a directory walk.
 - **Git-aware walk extended (1.15.2):** the same git-aware traversal that respects `.gitignore` and excludes worktrees now extends to `repo_map.py`, `auditar_coherencia.py`, `memory_store.py` and `code_graph.py`; `architecture.html` is resynchronized.
 - **Full reindex (1.17.1):** `code_graph.py index --force` / `--rebuild` ignores `mtime`/`sha256` for a complete rebuild, and the indexer auto-reindexes fully when `extractor_version` in `meta` changes; calls inside template strings are now indexed, TypeScript generics are distinguished from `RENDERS` edges, and `ctx_graph action=find` ranks multi-word queries matching `snake_case`/`camelCase` sub-tokens.
 - **Prompt-graph hook timeout (1.17.2):** to activate the opt-in `UserPromptSubmit` hook, set `hooks.promptGraphContext: true` and `hooks.promptGraphContextTimeoutMs: 500` in `.project-suite/config.json`; the hook reads `.project-suite/codegraph-prompt-index.json` directly (no Python) and stops at that time cap.
+
+### 1.19.0 — works in repos that do not carry the plugin's scripts
+
+- **Honest close:** `verificar_dod.py` and the stop gate check the board with the repo's own tool (`boardTool`) or, if it has none, with the plugin's `tablero.py`. What cannot be checked is named (`PASS con N sin comprobar`), never counted as green. The receipt records commit, clean tree, command, test counts and duration.
+- **Reminder adapted to the repo:** it names only the documents that exist and says where the plugin's scripts are.
+- **Less noise:** post-edit `ruff` reports only findings your change adds over `HEAD`, and hooks ignore files outside the repo and repos without project-suite.
+- **Repo rules:** `.project-suite/reglas.md` reaches every session and, through the new `SubagentStart` hook (Claude Code), every subagent. `semantic-commit` obeys a written ban on co-authorship.
+- **Pending items:** open lines of `.project-suite/pendientes.md` (`- [ ] 2026-01-31 — text`) show at session start, overdue first.
+- **Backups:** plan and board files are copied to `.project-suite/respaldos/` before each edit (last 20 per file).
+- **Worktrees:** they inherit mode, config and rules; `tablero.py --cerrar-worktree` removes one only when nothing would be lost, and never deletes the branch.
+- **`locks.py --global`** gives one turn across every repo on the machine; `--status` says who holds it.
+- **`doctor.py`** diagnoses a repo; `--activar` turns project-suite on without creating documents.
+- **Memory search** falls back to partial matches, and says so, when no memory has every word.
+- **`delegacion-total`** lets the Orchestrator make small, clear changes of 1-2 files.
+
+- **Default models:** Claude uses `opus` (Opus 5.6) to orchestrate and `sonnet` (Sonnet 5.6) as specialist; the Antigravity specialist is now `helium` (`gemini-helium-medium`) instead of `hydrogen`.
 
 ### 1.18.0 — lessons and incidents live in global memory
 
@@ -176,6 +192,7 @@ Tracks **are** the directories under `docs/plan/` that contain a `plan_maestro.m
 | `--partir` | Migrates an existing monolithic board into `fases/`, leaving a `.bak`. |
 | `--worktree FNN[/SFx.y]` | Creates a branch and worktree for that Fase or Subfase, with bounded scope and isolated documents. |
 | `--sync` | Returns those documents to the main repo with automatic roll-up, without overwriting external changes. |
+| `--cerrar-worktree NAME` | Removes a worktree only when nothing would be lost; never deletes the branch. |
 
 ### Worktree per Fase
 
@@ -187,7 +204,7 @@ When each Sub fase closes, `construir` contrasts what was learned against the pe
 
 ## Deterministic CLI Suite & Governance
 
-`project-suite` does not rely solely on LLMs for mechanical invariants. It ships 25 deterministic, zero-dependency CLI tools (Python standard library only) under `scripts/` to govern the repository, enforce quality gates, and operate directly from the terminal or CI/CD pipelines — including the native graph/memory engine:
+`project-suite` does not rely solely on LLMs for mechanical invariants. It ships 26 deterministic, zero-dependency CLI tools (Python standard library only) under `scripts/` to govern the repository, enforce quality gates, and operate directly from the terminal or CI/CD pipelines — including the native graph/memory engine:
 
 | Script | Responsibility | Key Flags / Commands |
 |---|---|---|
@@ -195,6 +212,7 @@ When each Sub fase closes, `construir` contrasts what was learned against the pe
 | `scripts/code_graph.py` | Native code graph (SQLite WAL, stdlib only). | `index`, `callers`, `callees`, `impact`, `path`, `dead-code` |
 | `scripts/memory_store.py` | Graph-aware memory store (SQLite + FTS5, stdlib only); imports legacy `docs/logs/log.md`. | `search`, `detail`, `migrate`, `prune` |
 | `scripts/project_suite_mcp.py` | Optional lightweight MCP server `project-suite-ctx` (4 tools, `startup: "off"`). | stdio server, `--root .` |
+| `scripts/doctor.py` | Repo diagnosis and minimal activation without scaffolding. | `--activar [mode]` |
 | `scripts/scaffold_project.py` | Deterministic spec-driven project scaffolder. Generates templates, rules, and configuration. | `--visibility`, `--agent`, `--orchestration`, `--stack`, `--rules` |
 | `scripts/nueva_fase.py` | Deterministic new Fase generator. Scaffolds `fases/FNN-slug.md`, updates `plan_maestro.md`, and rebuilds the board index with zero drift. | `--title`, `--objetivo`, `--subfases` |
 | `scripts/verificar_dod.py` | Deterministic Definition of Done gate. Evaluates tests, coverage, DB drift, and emits auditable JSONL receipts. | `--fase`, `--subfase`, `--tarea`, `--json` (writes to `docs/logs/recibos/`) |
@@ -208,8 +226,8 @@ Project-suite coordinates execution across a 3-level hierarchy (`Orchestrator ->
 
 ```mermaid
 flowchart TD
-    N1["Level 1: Orchestrator\n(fable/opus | sol | neon)\nGlobal vision • Digests phases • No direct code"]
-    N2["Level 2: Specialists\n(sonnet | terra | hydrogen)\nfront • back • db • qa • docs • plugin\nPersistent session (reuse chat, -2 for concurrency)"]
+    N1["Level 1: Orchestrator\n(opus | sol | neon)\nGlobal vision • Digests phases • No direct code"]
+    N2["Level 2: Specialists\n(sonnet | terra | helium)\nfront • back • db • qa • docs • plugin\nPersistent session (reuse chat, -2 for concurrency)"]
     N3["Level 3: Executors\n(haiku | luna | flash)\nEphemeral subagents • 1 task • DoD • Reports • Cold Audit"]
 
     N1 -->|"delegates digested subphases"| N2
@@ -229,10 +247,10 @@ flowchart TD
 
 | Coding Harness | Level 1: Orchestrator | Level 2: Specialist (`front`, `back`...) | Level 3: Executor (Tasks / Reports / Cold Audit) |
 |---|---|---|---|
-| **Claude Code** | `fable` / `opus` | `sonnet` (Sonnet 5.5) | `haiku` (Haiku 5.5) *(fallback to `sonnet` for heavy reasoning)* |
+| **Claude Code** | `opus` (Opus 5.6; `fable` optional) | `sonnet` (Sonnet 5.6) | `haiku` *(fallback to `sonnet` for heavy reasoning)* |
 | **Codex** | `sol` | `terra` | `luna` |
-| **Antigravity** | `neon` (`gemini-4-neon-medium`) | `hydrogen` (`gemini-4-hydrogen-medium`, reused via `conversationId` or `agy -p --model`) | `flash` (ephemeral 1-task, or `invoke_subagent` `pro\|flash\|flash_lite`) |
-| **OpenCode** | Active provider (`opus` / `sol` / `neon` / `model`) | Domain model (`sonnet` / `terra` / `hydrogen` / `model`) | Lightweight model (`haiku` / `luna` / `flash` / `small_model`) |
+| **Antigravity** | `neon` (`gemini-4-neon-medium`) | `helium` (`gemini-helium-medium`, reused via `conversationId` or `agy -p --model`) | `flash` (ephemeral 1-task, or `invoke_subagent` `pro\|flash\|flash_lite`) |
+| **OpenCode** | Active provider (`opus` / `sol` / `neon` / `model`) | Domain model (`sonnet` / `terra` / `helium` / `model`) | Lightweight model (`haiku` / `luna` / `flash` / `small_model`) |
 
 ### Private vs. Public Repositories (`.project-suite/orchestration.json`)
 
@@ -348,7 +366,7 @@ Example `.codex-plugin/plugin.json`:
 ```json
 {
   "name": "project-suite",
-  "version": "1.18.0",
+  "version": "1.19.0",
   "description": "Spec-driven project scaffolder and governor",
   "skills": "./skills/",
   "commands": "./commands/",

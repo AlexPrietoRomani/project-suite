@@ -1,6 +1,8 @@
-# Arquitectura — project-suite (v1.18.0)
+# Arquitectura — project-suite (v1.19.0)
 
 > Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).
+>
+> **MINOR v1.19.0:** el plugin sirve en repos consumidores sin `scripts/` propios. `verificar_dod.py` y `stopGate` resuelven el tablero en este orden: `boardTool` del repo, `scripts/` del repo, script del plugin; `tablero.py --verificar` sale 3 cuando no hay nada que comprobar y eso se reporta como "sin comprobar". Recibo con commit, comando y conteo de tests. Recordatorio adaptado a lo que el repo tiene, reglas (`reglas.md`) y pendientes (`pendientes.md`) por repo, hook `SubagentStart`, respaldos del plan, `--cerrar-worktree`, `locks.py --global` y `doctor.py`.
 >
 > **MINOR v1.18.0:** las lecciones e incidentes se registran y consultan en la memoria global (skill `bitacora`, `memory_store.py`), ya no en `docs/logs/log.md`; `save --body-file`, el índice de búsqueda muestra `repo_id`, `migrate` reporta `unrecognized` y no archiva con entradas sin importar, y un proyecto nuevo ya no crea `log.md`.
 >
@@ -31,7 +33,7 @@ flowchart TB
         U1["👤 Desarrollador\n(Claude Code / opencode / Antigravity / Codex)"]
     end
 
-    subgraph Sistema["🖥️ project-suite v1.18.0"]
+    subgraph Sistema["🖥️ project-suite v1.19.0"]
         PLUGIN["Skills + Comandos + Hooks + Compiladores HTML"]
     end
 
@@ -61,7 +63,7 @@ flowchart TB
 ```mermaid
 flowchart LR
     subgraph CC["Claude Code"]
-        HOOKSCC["hooks/hooks.json\n(SessionStart, UserPromptSubmit,\nPreToolUse, PostToolUse, Stop)"]
+        HOOKSCC["hooks/hooks.json\n(SessionStart, SubagentStart, UserPromptSubmit,\nPreToolUse, PostToolUse, Stop)"]
     end
     subgraph AGY["Antigravity"]
         HOOKSAGY["hooks.json (raíz)\n(project-suite-session, spec-guard,\npost-lint, stop-gate)"]
@@ -125,8 +127,8 @@ La arquitectura de ejecución y gobernanza de `project-suite` organiza el trabaj
 
 ```mermaid
 flowchart TD
-    N1["Nivel 1: Orquestador\n(fable/opus | sol | neon)\nVisión global • Digiere fases • Cero código directo"]
-    N2["Nivel 2: Especialistas\n(sonnet | terra | hydrogen)\nfront • back • db • qa • docs • plugin\nSesión persistente y reutilizable (sufijo -2 para paralelismo)"]
+    N1["Nivel 1: Orquestador\n(opus | sol | neon)\nVisión global • Digiere fases • Cero código directo"]
+    N2["Nivel 2: Especialistas\n(sonnet | terra | helium)\nfront • back • db • qa • docs • plugin\nSesión persistente y reutilizable (sufijo -2 para paralelismo)"]
     N3["Nivel 3: Ejecutores\n(haiku | luna | flash)\nSubagentes efímeros (1 tarea) • DoD • Reportes • Auditoría en Frío"]
 
     N1 -->|"delega Sub fases digeridas"| N2
@@ -148,10 +150,10 @@ flowchart TD
 
 | Agente de Código | Nivel 1: Orquestador | Nivel 2: Especialista (`front`, `back`...) | Nivel 3: Ejecutor (Tareas / Reportes / Auditoría en Frío) |
 |---|---|---|---|
-| **Claude Code** | `fable` / `opus` | `sonnet` (Sonnet 5.5) | `haiku` (Haiku 5.5) *(fallback a `sonnet` solo si requiere razonamiento pesado)* |
+| **Claude Code** | `opus` (Opus 5.6; `fable` opcional) | `sonnet` (Sonnet 5.6) | `haiku` *(fallback a `sonnet` solo si requiere razonamiento pesado)* |
 | **Codex** | `sol` | `terra` | `luna` |
-| **Antigravity** | `neon` (`gemini-4-neon-medium`) | `hydrogen` (`gemini-4-hydrogen-medium`, reutilizado por `conversationId` o `agy -p --model`) | `flash` (efímero de 1 tarea, o `invoke_subagent` `pro\|flash\|flash_lite`) |
-| **OpenCode** | Según proveedor activo (`opus` / `sol` / `neon` / `model`) | Modelo especialista (`sonnet` / `terra` / `hydrogen` / `model`) | Modelo ejecutor (`haiku` / `luna` / `flash` / `small_model`) |
+| **Antigravity** | `neon` (`gemini-4-neon-medium`) | `helium` (`gemini-helium-medium`, reutilizado por `conversationId` o `agy -p --model`) | `flash` (efímero de 1 tarea, o `invoke_subagent` `pro\|flash\|flash_lite`) |
+| **OpenCode** | Según proveedor activo (`opus` / `sol` / `neon` / `model`) | Modelo especialista (`sonnet` / `terra` / `helium` / `model`) | Modelo ejecutor (`haiku` / `luna` / `flash` / `small_model`) |
 
 La skill **`orquestador`** (23ª skill) permite activar explícitamente en la sesión el **Modo Orquestador** (por defecto, delega y verifica) o el **Modo Directo/Simple** (ejecución directa en el mismo chat manteniendo `testear`, `verificar-dod` y `semantic-commit`).
 
@@ -190,8 +192,8 @@ Desde **1.12.0** un único motor Node stdlib (`hooks/project-suite-guardrails.js
 
 | Evento | Guarda (`project-suite-guardrails.js`) | Claude Code (`hooks/hooks.json`) | Antigravity (`hooks.json` raíz) | OpenCode v1/v2 (`.opencode/plugins/project-suite.mjs`) |
 |---|---|---|---|---|
-| `PreToolUse` | `checkSpecWriteGuard` — bloquea escrituras a `docs/description_proyecto.md`, `docs/architecture/architecture.md` y `docs/db/diseno_db.md` cuando ya existe plan (override `PROJECT_SUITE_ALLOW_SPEC_EDIT=1`) | `project-suite-pretool.js` (`matcher: Edit\|Write`) | `project-suite-spec-guard` (`write_to_file\|replace_file_content\|multi_replace_file_content`) | `tool.execute.before` |
-| `PostToolUse` | `runPostEditLint` — `ruff check --no-fix` para `.py` y `cargo clippy` para `.rs`; degrada a skip si la herramienta no está instalada | `project-suite-posttool.js` | `project-suite-post-lint` | `tool.execute.after` |
+| `PreToolUse` | `checkSpecWriteGuard` — bloquea escrituras a `docs/description_proyecto.md`, `docs/architecture/architecture.md` y `docs/db/diseno_db.md` cuando ya existe plan (override `PROJECT_SUITE_ALLOW_SPEC_EDIT=1`); `backupPlanFile` — copia plan y tablero a `.project-suite/respaldos/` antes de editarlos | `project-suite-pretool.js` (`matcher: Edit\|Write`) | `project-suite-spec-guard` (`write_to_file\|replace_file_content\|multi_replace_file_content`) | `tool.execute.before` |
+| `PostToolUse` | `runPostEditLint` — `ruff check --no-fix` para `.py` (solo hallazgos nuevos respecto de `HEAD`) y `cargo clippy` para `.rs`; degrada a skip si la herramienta no está instalada | `project-suite-posttool.js` | `project-suite-post-lint` | `tool.execute.after` |
 | `Stop` | `evaluateStopGate` — drift de tablero/`architecture.html` con `off` / `warn` / `block` | `project-suite-stop.js` (`stop_hook_active`) | `project-suite-stop-gate` (`continuationActive`) | V2 `session.idle`: log `warn` y 1 turno sintético en `block` con `alreadyContinued` por sesión; V1 hook event `event.type === 'session.idle'` |
 
 - **Configuración única:** `.project-suite/config.json` → `hooks: { protectSpecs, postEditLint, stopGate }`; el mismo bloque lo lee `getToolsConfig()` en los tres arneses.
@@ -280,7 +282,8 @@ Scripts: `hooks/project-suite-activate.js` (SessionStart), `hooks/project-suite-
 - **OpenCode v2:** `setup(ctx)` registra `ctx.session.hook('context')` y `ctx.session.hook('compaction')`, que inyectan el recordatorio en el system prompt de cada turno (el hook de compactación garantiza que el resumen no pierda el ruleset).
 - **OpenCode v1:** `server()` retorna los hooks equivalentes para el binario anterior.
 - La persistencia de `/modo <nivel>` en v2 es determinista: el `execute` de la transformación de comandos detecta la invocación de `modo` y persiste por código via `persistMode()`, sin depender del modelo.
-- **Prefijo estable (Fase 17):** cada modo emite un texto 100% estático (`ESTRICTO_TEXT` / `RELAJADO_TEXT` / `DELEGACION_TOTAL_TEXT`); el estado de sesión (track, `pythonBin`, `boardTool`) solo aparece en un bloque final `---\nEstado de sesión: ...`. Así el prefijo nunca cambia entre turnos y el prompt cache del proveedor acierta.
+- **Texto adaptado al repo (v1.19.0):** `buildSessionText()` (`project-suite-runtime.js`) arma el recordatorio con lo que el repo tiene de verdad y añade la ruta de los scripts del plugin, `.project-suite/reglas.md` (tope 4000 caracteres) y los pendientes abiertos. En una worktree sin esos archivos los lee del repo principal. `project-suite-subagent.js` (`SubagentStart`, solo Claude Code) entrega a cada subagente las reglas y la ruta de los scripts, no el modo.
+- **Prefijo estable (Fase 17):** sin datos del repo, cada modo emite un texto 100% estático (`ESTRICTO_TEXT` / `RELAJADO_TEXT` / `DELEGACION_TOTAL_TEXT`); el estado de sesión (track, `pythonBin`, `boardTool`) solo aparece en un bloque final `---\nEstado de sesión: ...`. Así el prefijo nunca cambia entre turnos y el prompt cache del proveedor acierta.
 - **Hooks híbridos (Fase 18):** además del recordatorio, `PreToolUse` protege las specs aprobadas, `PostToolUse` corre lint rápido y `Stop` evalúa el gate de cierre en los tres arneses (ver §2.5).
 
 ### 5.1 Diagrama — resolución de modo y persistencia
@@ -418,7 +421,7 @@ flowchart LR
 | Contrato dual en el plugin opencode (`{ id, setup(ctx), server() }` en un único default export) | Dos archivos de plugin separados, uno por versión de la API, o elegir solo v2 | Sin saber qué binario `opencode` tiene el usuario, v2 lee `id`+`setup(ctx)` (transforms de skill/command y hooks de sesión `context`/`compaction`) y v1 llama `server()` — un solo artefacto checked-in sirve a ambos sin branching en el registro |
 | Autodiscovery v2 vía `.opencode/plugins/index.js` (reexport del default) | Registrar la ruta del plugin también en la config global del usuario | OpenCode v2 por convención descubre plugins locales buscando `index.js`; el reexport hace que instalar `.opencode/` a `~/.config/opencode/` funcione sin editar ningún JSON |
 | Parser frontmatter CJS desacoplado (`project-suite-frontmatter.cjs`) | Inline yaml-ish parsing dentro del `.mjs` con imports de segundo export | Un único export por defecto en el `.mjs` carga limpio en el module loader de Node; el parser tolera CRLF y block scalars `>`/`|` que el frontmatter real de comandos/skills contiene (Windows) |
-| Orquestación Jerárquica en 3 Niveles (`Orquestador -> Especialista -> Ejecutor`) con presets por agente y gobernanza en `.project-suite/orchestration.json` | Ejecución plana en una sola sesión o subagentes sin especialización ni control de visibilidad | Separa estrategia (N1) de implementación por dominio (N2) y ejecución ligera efímera (N3); optimiza cuotas de tokens con presets calibrados (`fable/opus->sonnet->haiku`, `sol->terra->luna`, `argon->flash->flash_lite`) y garantiza aislamiento en repos privados vs. distribución Orca en repos públicos |
+| Orquestación Jerárquica en 3 Niveles (`Orquestador -> Especialista -> Ejecutor`) con presets por agente y gobernanza en `.project-suite/orchestration.json` | Ejecución plana en una sola sesión o subagentes sin especialización ni control de visibilidad | Separa estrategia (N1) de implementación por dominio (N2) y ejecución ligera efímera (N3); optimiza cuotas de tokens con presets calibrados (`opus->sonnet->haiku`, `sol->terra->luna`, `neon->helium->flash`) y garantiza aislamiento en repos privados vs. distribución Orca en repos públicos |
 | Auditoría en Frío (Zero-Context Review) con Ejecutores de Nivel 3 para specs, planes y diffs | Autorevisión en la misma sesión cargada de contexto previo | Elimina el sesgo de autor evaluando documentos y diffs con agentes limpios bajo 3 lentes (`zoom-out`, `comprehension`, `design-critic`) con matriz de triage determinista (`fix-now`, `fix-in-fase`, `descartar`) |
 | Soporte nativo para OpenAI Codex vía `.codex-plugin/plugin.json` y `.agents/plugins/marketplace.json` | Relegar Codex a reglas pasivas en `AGENTS.md` o depender de adaptadores externos | Otorga paridad total a Codex para cargar skills, comandos y `.mcp.json` nativamente, validado por la suite de scripts y eliminando la duplicación de `"plugin"` en `opencode.json` |
 | Recordatorio ambiental liviano (texto estático por modo) | Escanear git diff/tareas.md en cada turno | Más barato, y la verificación real ya vive en `verificar-dod`/`auditar-coherencia`/`testear` |
@@ -440,3 +443,4 @@ flowchart LR
 | Fase 20 v1.13.1: skill `frontend-design` (25ª skill) con vocabulario compacto `pbakaus/impeccable` (Apache-2.0) y referencias progresivas para UI y reportes HTML | Extender `frontend-standards` con el vocabulario completo o copiar la implementación de Impeccable | Un vocabulario corto y accionable (critique/polish/distill) con referencias bajo demanda mejora el diseño sin inflar la superficie always-on (`always_on_chars <= 15500`) ni arrastrar código ajeno más allá de la atribución Apache-2.0 |
 | Fase 21 v1.14.0: motor unificado nativo CodeGraph (`code_graph.py`) + memoria graph-aware (`memory_store.py`, `memory migrate` desde `docs/logs/log.md`) CLI-primero vía `suite.py graph/memory`, MCP ligero propio `project_suite_mcp.py` (`project-suite-ctx`, 4 tools *progressive disclosure*, `startup: off`) y scopes `memory.scope`/`graphScope` en `.project-suite/config.json` | Depender de `codegraphcontext` (uvx/kuzu, ~250 MB RSS) y de `engram` externos como MCP siempre residentes | Un solo motor stdlib propio elimina procesos residentes y tokens fijos por turno (0 MB RAM, 0 tokens), reutiliza la bitácora versionada como fuente de verdad migrable y deja `playwright` como único MCP externo opt-in para web/UI |
 | Fase 27 v1.15.0: inspector CDP 0-deps `browser_check.mjs` y gate visual diferencial en `verificar_dod.py` | `@playwright/mcp` como oferta de inspección por defecto y evidencia visual en toda tarea | CDP bajo demanda evita ~5.082 tokens de schema por sesión; la evidencia visual se exige solo si el diff modifica UI, manteniendo `npx playwright test` para suites E2E propias |
+| v1.19.0: resolver scripts del repo y, si faltan, los del plugin; "sin comprobar" como tercer resultado visible | Copiar los scripts a cada repo consumidor, o seguir omitiendo en silencio lo que no se puede mirar | Las copias envejecen por separado; un PASS que no miró el tablero da confianza falsa |

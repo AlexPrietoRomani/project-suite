@@ -215,7 +215,7 @@ test('getToolsConfig: executorExterno es opt-in, exige ruta absoluta y vigencia'
     fs.mkdirSync(path.dirname(getToolsConfigPath(repo)), { recursive: true });
     fs.writeFileSync(getToolsConfigPath(repo), JSON.stringify({ executorExterno: v }));
   };
-  const ok = { cli: 'agy', modelo: 'gemini-4-hydrogen-medium', ruta: 'C:/bin/agy.exe', vigenteHasta: '2999-01-01' };
+  const ok = { cli: 'agy', modelo: 'gemini-helium-medium', ruta: 'C:/bin/agy.exe', vigenteHasta: '2999-01-01' };
   assert.equal(getToolsConfig(repo).executorExterno, null);
   write(ok);
   assert.deepEqual(getToolsConfig(repo).executorExterno, ok);

@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.18.0-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.19.0-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837×style=flat-square" alt="paquete npm">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20opencode%20%7C%20Antigravity%20%7C%20Codex-111111?style=flat-square" alt="Works with Claude Code, opencode, Antigravity and Codex">
   <img src="https://img.shields.io/badge/skills-25-111111?style=flat-square" alt="25 skills">
@@ -73,13 +73,29 @@ Desde **1.12.0**, un único motor Node determinista (`hooks/project-suite-guardr
 
 - **`SessionStart`:** inyecta el recordatorio ambiental de modo al iniciar la sesión (motor compartido, adaptado por harness).
 - **`PreToolUse` — `protectSpecs`:** bloquea escrituras a las specs aprobadas (`description_proyecto.md`, `architecture.md`, `diseno_db.md`) cuando ya existe plan; override con `PROJECT_SUITE_ALLOW_SPEC_EDIT=1`.
-- **`PostToolUse` — `postEditLint`:** corre `ruff check --no-fix` sobre `.py` y `cargo clippy` sobre `.rs`, omitiéndose en silencio si la herramienta no está instalada.
+- **`PostToolUse` — `postEditLint`:** corre `ruff check --no-fix` sobre `.py` (solo lo nuevo respecto de `HEAD`) y `cargo clippy` sobre `.rs`, omitiéndose en silencio si la herramienta no está instalada.
 - **`Stop` — `stopGate`:** avisa o bloquea ante tablero o `architecture.html` desactualizados; se configura como `off` / `warn` / `block` en `.project-suite/config.json`, con protección anti-bucle (`stop_hook_active` / `continuationActive`).
 
 - **El indexador respeta `.gitignore` (1.15.1):** dentro de un repo git, `code_graph.py` indexa solo lo que git conoce (`git ls-files -co --exclude-standard`), omitiendo carpetas ignoradas y `.claude/worktrees/`; fuera de git recorre el disco como antes.
 - **Recorrido git-aware extendido (1.15.2):** el mismo recorrido git-aware que respeta `.gitignore` y excluye worktrees se extiende ahora a `repo_map.py`, `auditar_coherencia.py`, `memory_store.py` y `code_graph.py`; se resincroniza `architecture.html`.
 - **Reindexado completo (1.17.1):** `code_graph.py index --force` / `--rebuild` ignora `mtime`/`sha256` para reconstruir todo, y el indexador se reindexa automáticamente por completo cuando cambia `extractor_version` en `meta`; ahora se indexan las llamadas dentro de template strings, los genéricos de TypeScript se distinguen de las aristas `RENDERS`, y `ctx_graph action=find` ordena por ranking consultas multi-palabra que coinciden con sub-tokens `snake_case`/`camelCase`.
 - **Tope de tiempo del hook de contexto por prompt (1.17.2):** para activar el hook opt-in `UserPromptSubmit`, pon `hooks.promptGraphContext: true` y `hooks.promptGraphContextTimeoutMs: 500` en `.project-suite/config.json`; el hook lee directamente `.project-suite/codegraph-prompt-index.json` (sin Python) y se detiene en ese tope de tiempo.
+
+### 1.19.0 — funciona en repos que no llevan los scripts del plugin
+
+- **Cierre honesto:** `verificar_dod.py` y el gate de cierre comprueban el tablero con la herramienta del repo (`boardTool`) o, si no tiene, con el `tablero.py` del plugin. Lo que no se puede comprobar se nombra (`PASS con N sin comprobar`), nunca cuenta como verde. El recibo guarda commit, árbol limpio, comando, conteo de tests y duración.
+- **Recordatorio adaptado al repo:** solo nombra los documentos que existen y dice dónde están los scripts del plugin.
+- **Menos ruido:** `ruff` tras editar solo reporta lo que tu cambio añade sobre `HEAD`, y los hooks ignoran archivos de fuera del repo y repos sin project-suite.
+- **Reglas del repo:** `.project-suite/reglas.md` llega a cada sesión y, con el hook nuevo `SubagentStart` (Claude Code), a cada subagente. `semantic-commit` obedece una prohibición escrita de coautoría.
+- **Pendientes:** las líneas abiertas de `.project-suite/pendientes.md` (`- [ ] 2026-01-31 — texto`) salen al abrir sesión, primero las vencidas.
+- **Respaldos:** el plan y el tablero se copian a `.project-suite/respaldos/` antes de cada edición (las últimas 20 por archivo).
+- **Worktrees:** heredan modo, configuración y reglas; `tablero.py --cerrar-worktree` quita una solo si no se pierde nada, y nunca borra la rama.
+- **`locks.py --global`** da un solo turno a todos los repos de la máquina; `--status` dice quién lo tiene.
+- **`doctor.py`** diagnostica un repo; `--activar` enciende project-suite sin crear documentos.
+- **La búsqueda en memoria** pasa a coincidencias parciales, y lo dice, cuando ninguna memoria tiene todas las palabras.
+- **`delegacion-total`** deja al Orquestador hacer cambios pequeños y claros de 1 o 2 archivos.
+
+- **Modelos por defecto:** Claude orquesta con `opus` (Opus 5.6) y usa `sonnet` (Sonnet 5.6) como especialista; el especialista de Antigravity pasa de `hydrogen` a `helium` (`gemini-helium-medium`).
 
 ### 1.18.0 — lecciones e incidentes en la memoria global
 
@@ -180,6 +196,7 @@ y dos sesiones que lo editan se pisan. `scripts/tablero.py` mantiene la estructu
 | `--partir` | Migra un tablero monolítico existente a `fases/`, dejando un `.bak`. |
 | `--worktree FNN[/SFx.y]` | Crea rama y worktree para esa Fase o Subfase, con scope acotado y documentos aislados. |
 | `--sync` | Devuelve esos documentos al repo principal con roll-up automático, sin pisar cambios externos. |
+| `--cerrar-worktree NOMBRE` | Quita una worktree solo si no se pierde nada; nunca borra la rama. |
 
 ### Worktree por Fase
 
@@ -198,7 +215,7 @@ entregable global de la Fase.
 
 ## Motor CLI Determinista y Gobernanza
 
-`project-suite` no delega las invariantes mecánicas exclusivamente en el criterio del LLM. Incluye 25 herramientas CLI deterministas y sin dependencias externas (100% Python stdlib) bajo `scripts/` para gobernar el repositorio, validar gates de calidad y operar desde la terminal o CI/CD — incluyendo el motor nativo de grafo/memoria:
+`project-suite` no delega las invariantes mecánicas exclusivamente en el criterio del LLM. Incluye 26 herramientas CLI deterministas y sin dependencias externas (100% Python stdlib) bajo `scripts/` para gobernar el repositorio, validar gates de calidad y operar desde la terminal o CI/CD — incluyendo el motor nativo de grafo/memoria:
 
 | Script | Responsabilidad | Comandos / Flags Clave |
 |---|---|---|
@@ -206,6 +223,7 @@ entregable global de la Fase.
 | `scripts/code_graph.py` | Grafo de código nativo (SQLite WAL, solo stdlib). | `index`, `callers`, `callees`, `impact`, `path`, `dead-code` |
 | `scripts/memory_store.py` | Almacén de memoria graph-aware (SQLite + FTS5, solo stdlib); importa un `docs/logs/log.md` heredado. | `search`, `detail`, `migrate`, `prune` |
 | `scripts/project_suite_mcp.py` | Server MCP ligero opcional `project-suite-ctx` (4 tools, `startup: "off"`). | server stdio, `--root .` |
+| `scripts/doctor.py` | Diagnóstico del repo y activación mínima sin scaffolding. | `--activar [modo]` |
 | `scripts/scaffold_project.py` | Scaffolder determinista de proyectos spec-driven. Genera plantillas, reglas y configuración. | `--visibility`, `--agent`, `--orchestration`, `--stack`, `--rules` |
 | `scripts/nueva_fase.py` | Generador determinista de nuevas Fases. Crea `fases/FNN-slug.md`, actualiza `plan_maestro.md` y regenera el índice sin drift. | `--title`, `--objetivo`, `--subfases` |
 | `scripts/verificar_dod.py` | Gate determinista de Definition of Done. Evalúa tests, cobertura, drift de DB y emite recibos JSONL auditables. | `--fase`, `--subfase`, `--tarea`, `--json` (emite en `docs/logs/recibos/`) |
@@ -219,8 +237,8 @@ Project-suite coordina la ejecución mediante una jerarquía de 3 niveles (`Orqu
 
 ```mermaid
 flowchart TD
-    N1["Nivel 1: Orquestador\n(fable/opus | sol | neon)\nVisión global • Digiere fases • Cero código directo"]
-    N2["Nivel 2: Especialistas\n(sonnet | terra | hydrogen)\nfront • back • db • qa • docs • plugin\nSesión persistente (reutilizar chat, -2 para concurrencia)"]
+    N1["Nivel 1: Orquestador\n(opus | sol | neon)\nVisión global • Digiere fases • Cero código directo"]
+    N2["Nivel 2: Especialistas\n(sonnet | terra | helium)\nfront • back • db • qa • docs • plugin\nSesión persistente (reutilizar chat, -2 para concurrencia)"]
     N3["Nivel 3: Ejecutores\n(haiku | luna | flash)\nSubagentes efímeros • 1 tarea • DoD • Reportes • Auditoría en Frío"]
 
     N1 -->|"delega Sub fases digeridas"| N2
@@ -240,10 +258,10 @@ flowchart TD
 
 | Agente de Código | Nivel 1: Orquestador | Nivel 2: Especialista (`front`, `back`...) | Nivel 3: Ejecutor (Tareas / Reportes / Auditoría en Frío) |
 |---|---|---|---|
-| **Claude Code** | `fable` / `opus` | `sonnet` (Sonnet 5.5) | `haiku` (Haiku 5.5) *(fallback a `sonnet` para razonamiento pesado)* |
+| **Claude Code** | `opus` (Opus 5.6; `fable` opcional) | `sonnet` (Sonnet 5.6) | `haiku` *(fallback a `sonnet` para razonamiento pesado)* |
 | **Codex** | `sol` | `terra` | `luna` |
-| **Antigravity** | `neon` (`gemini-4-neon-medium`) | `hydrogen` (`gemini-4-hydrogen-medium`, reutilizado por `conversationId` o `agy -p --model`) | `flash` (efímero de 1 tarea, o `invoke_subagent` `pro\|flash\|flash_lite`) |
-| **OpenCode** | Proveedor activo (`opus` / `sol` / `neon` / `model`) | Modelo de dominio (`sonnet` / `terra` / `hydrogen` / `model`) | Modelo ligero (`haiku` / `luna` / `flash` / `small_model`) |
+| **Antigravity** | `neon` (`gemini-4-neon-medium`) | `helium` (`gemini-helium-medium`, reutilizado por `conversationId` o `agy -p --model`) | `flash` (efímero de 1 tarea, o `invoke_subagent` `pro\|flash\|flash_lite`) |
+| **OpenCode** | Proveedor activo (`opus` / `sol` / `neon` / `model`) | Modelo de dominio (`sonnet` / `terra` / `helium` / `model`) | Modelo ligero (`haiku` / `luna` / `flash` / `small_model`) |
 
 ### Repositorios Privados vs. Públicos (`.project-suite/orchestration.json`)
 
@@ -359,7 +377,7 @@ Estructura de `.codex-plugin/plugin.json`:
 ```json
 {
   "name": "project-suite",
-  "version": "1.18.0",
+  "version": "1.19.0",
   "description": "Spec-driven project scaffolder and governor",
   "skills": "./skills/",
   "commands": "./commands/",
