@@ -1,29 +1,40 @@
 ---
 name: bitacora
-description: Registra incidentes/bugs/refactors en docs/logs/log.md con formato forense (sintoma -> hipotesis -> causa raiz -> resolucion -> verificacion -> lecciones). CARGA cuando se resuelve un error, se documenta un incidente, o antes de depurar (consultar el log primero).
+description: Registra y consulta incidentes/bugs/refactors en la memoria global con formato forense (sintoma -> hipotesis -> causa raiz -> resolucion -> verificacion -> lecciones). CARGA al resolver un error, documentar un incidente o antes de depurar (consultar primero).
 when_to_use: Ante cualquier bug/bloqueo resuelto, o para consultar incidentes previos.
-allowed-tools: Read Grep Glob Write Edit Bash(python scripts/log_index.py *)
+allowed-tools: Read Grep Glob Write Bash(python scripts/memory_store.py *) Bash(git rev-parse *)
 ---
 
 # Bitácora de Incidencias
 
-Mantiene `docs/logs/log.md`: un registro forense y cronológico de bugs, bloqueos y refactors resueltos. Es memoria del proyecto para no reincidir en el mismo error y para acelerar el diagnóstico consultando incidentes previos antes de depurar de cero.
+Registra bugs, bloqueos y refactors resueltos en la memoria global de project-suite (`~/.project-suite/memory.db`), para no reincidir y para consultar incidentes previos antes de depurar de cero. `scripts/` es la carpeta del plugin project-suite.
+
+**`--root` es siempre el checkout principal**, también desde una worktree: el id del repo se calcula a partir de esa ruta, y con la ruta de la worktree la entrada quedaría etiquetada con otro repo (y `prune` del repo principal nunca la revisaría). El checkout principal es la carpeta que contiene la ruta de `git rev-parse --path-format=absolute --git-common-dir`.
 
 ## Flujo
 
-1. **Asegura el archivo.** Comprueba si existe `docs/logs/log.md` (`Glob`/`Read`). Si no existe, créalo copiando literalmente `templates/plantilla_log.md` como semilla (con su bloque "[Plantilla Vacía - Copiar para Nuevas Entradas]" y el ejemplo de referencia) y reemplaza `[Nombre del Proyecto]` en el título por el nombre real del proyecto. Si el directorio `docs/logs/` no existe, créalo al escribir el archivo.
+1. **Consulta primero (obligatorio ante un error).** Antes de diagnosticar, busca con 3 o 4 palabras clave y lee la entrada candidata completa:
 
-2. **Consulta primero (obligatorio ante un error).** Antes de diagnosticar un bug nuevo, consulta el **Índice de Cues por Dominio** en la cabecera de `docs/logs/log.md` o ejecuta `python scripts/log_index.py --query "<síntoma o componente>"` para localizar experiencias previas transferibles (`Read` de las entradas candidatas o `Grep` sobre síntomas/logs). Si encuentras una coincidencia, parte de su causa raíz, su señal de disparo (`Cue`) y sus lecciones aprendidas en lugar de empezar de cero, y dilo explícitamente al usuario.
+   ```bash
+   python scripts/memory_store.py search "<3 o 4 palabras clave>" --root <checkout principal> --scope global --read-only
+   python scripts/memory_store.py detail <id> --root <checkout principal> --scope global
+   ```
 
-3. **Redacta la entrada nueva.** Reúne la evidencia real del incidente resuelto (síntoma observado, hipótesis validadas/descartadas, causa raíz técnica, cambios aplicados con archivos tocados, verificación con pruebas/mediciones, y lecciones accionables). Usa fecha absoluta `YYYY-MM-DD` (hoy) en el encabezado, junto al título corto del incidente y los componentes afectados.
+   La búsqueda exige todas las palabras: una frase larga puede no devolver nada; reintenta con menos. Cada línea indica el repo de origen. Si hay coincidencia, parte de su causa raíz, su `Cue` y sus lecciones, y dilo al usuario.
 
-4. **Inserta al principio y actualiza el índice.** Agrega la entrada al **inicio** de la sección de incidentes (orden cronológico inverso: lo más reciente primero), justo antes de las entradas ya existentes. Usa `Edit` para insertar sin borrar el bloque de plantilla vacía, el ejemplo de referencia ni las entradas anteriores. Tras insertar la entrada, ejecuta `python scripts/log_index.py` para regenerar y sincronizar automáticamente el bloque `<!-- indice-cues:inicio --> ... <!-- indice-cues:fin -->` en la cabecera de `docs/logs/log.md`.
+2. **Redacta la entrada.** Con la evidencia real del incidente resuelto, escribe el cuerpo (formato de abajo) en un archivo temporal UTF-8, fuera del repo.
 
-5. **Cierra.** Confirma la ruta de la entrada escrita y, si la causa raíz revela un cambio de contrato (DB/API/arquitectura), sugiere actualizar los docs con `especificar` o correr `auditar-coherencia`.
+3. **Guarda.**
+
+   ```bash
+   python scripts/memory_store.py save --kind incident --title "YYYY-MM-DD — <título corto> — <componentes>" --body-file <ruta> --cue "<señal de disparo>" --scope global --scope-class <INV|DOM> --root <checkout principal>
+   ```
+
+4. **Cierra.** Informa el `id` devuelto y la lección clave. Si la causa raíz revela un cambio de contrato (DB/API/arquitectura), sugiere `especificar` o `auditar-coherencia`.
 
 ## Reglas / Salida
 
-- **Formato forense fijo.** Toda entrada usa las 6 secciones del template `templates/plantilla_log.md`, en este orden y con estos títulos:
+- **Formato forense fijo del cuerpo.** 6 secciones, en este orden y con estos títulos:
   1. `### 1. Síntoma Observado / Reporte` — qué falló, entorno (Local/Staging/Producción) y traza de error o payload fallido en bloque de código.
   2. `### 2. Hipótesis de Diagnóstico` — teorías numeradas, cada una con su resultado (Descartada porque… / Confirmada mediante…).
   3. `### 3. Causa Raíz` — explicación técnica **real** del porqué (condición de carrera, desalineación de contrato de API, concurrencia en DB, timeout en llamada síncrona, etc.). Nunca una causa genérica ni especulativa cuando ya se resolvió.
@@ -36,9 +47,8 @@ Mantiene `docs/logs/log.md`: un registro forense y cronológico de bugs, bloqueo
      - `* **Confianza:**` `alta`, `media` o `baja`.
      - `* **Lección accionable:**` regla concreta para no reincidir (invariantes, validaciones, reintentos con backoff, circuit breakers).
      - `* **Evidencia:**` métrica o prueba que valida la efectividad del guardarraíl.
-- **Encabezado de entrada:** `## YYYY-MM-DD — [Título corto] — [Componentes Afectados]` con fecha absoluta (nunca "hoy"/"ayer" ni relativa).
-- **Consulta antes de diagnosticar:** ante un error, primero se busca en el log; solo si no hay coincidencia se diagnostica desde cero.
-- **No borra historia:** las entradas se acumulan; nunca se sobrescriben ni se reordena el archivo salvo para insertar la nueva entrada al principio. Se conservan el bloque de plantilla vacía y el ejemplo de referencia del template.
-- **Sin secciones en blanco ni placeholders:** cada una de las 6 secciones debe tener contenido real del incidente; nada de "TBD"/"TODO"/marcadores del template sin rellenar.
-- **Convivencia con memoria episódica opcional (Engram):** si el proyecto declara el servidor MCP `engram` (`"x-project-suite": {"startup": "off"}`), úsalo solo como memoria episódica complementaria entre sesiones. `docs/logs/log.md` sigue siendo la fuente de verdad determinista versionada en Git: toda lección transferible se escribe aquí con `bitacora`, y la estructura del código se consulta con `python scripts/suite.py map` o Codegraph. `project-suite` funciona al 100% sin Engram.
-- **Salida:** el archivo `docs/logs/log.md` actualizado (o creado desde `templates/plantilla_log.md`) con la nueva entrada al principio, más un resumen breve al usuario de qué se registró y qué lección clave quedó anotada.
+- **Fecha absoluta** `YYYY-MM-DD` en el título (nunca "hoy"/"ayer" ni relativa).
+- **Sin secciones en blanco ni placeholders:** cada sección con contenido real del incidente; nada de "TBD"/"TODO".
+- **Nunca guardar credenciales:** ni contraseñas, tokens, claves o cadenas de conexión, tampoco dentro de trazas o diffs. Redáctalas antes de guardar; la memoria global se comparte entre repos.
+- **`docs/logs/log.md` antiguo:** historial de solo lectura; no se escribe ni se borra. Se importa con `python scripts/memory_store.py migrate --scope global --root <checkout principal>` (sin `--archive`); revisa `unrecognized` y `unrecognized_titles` antes de confiar en la importación.
+- **Engram (opcional):** solo memoria episódica complementaria; la estructura del código se consulta con `python scripts/suite.py map` o Codegraph. `project-suite` funciona al 100% sin Engram.

@@ -6,13 +6,13 @@ Autor: Antigravity
 Descripción:
 Compilador y generador determinista de scaffolding para proyectos spec-driven.
 Crea la estructura física de directorios (docs/, .project-suite/), copia e interpola
-las 7 plantillas documentales canónicas, genera los archivos de reglas operativas
+las 6 plantillas documentales canónicas, genera los archivos de reglas operativas
 (CLAUDE.md y/o AGENTS.md), configura .gitignore con base en el stack técnico y la
 política de versionado de artefactos de trabajo, y compila los visores HTML interactivos
 compañeros (architecture.html, diseno_db.html) e índices de bitácora y tablero.
 
 Acciones Principales:
-    - `copy_doc_templates`: Crea carpetas canónicas e instancia las 7 plantillas Markdown.
+    - `copy_doc_templates`: Crea carpetas canónicas e instancia las 6 plantillas Markdown.
     - `render_rules_files`: Genera CLAUDE.md y/o AGENTS.md sustituyendo metadatos de autoría.
     - `build_gitignore_content`: Ensambla reglas .gitignore para stack y artefactos locales.
     - `scaffold_project`: Orquestador integral de inicialización y compilación de companions.
@@ -28,16 +28,16 @@ Estructura Interna:
 Entradas / Dependencias:
     - Plantillas Markdown en `templates/` y `templates/generated/rules-body.tmpl.md`.
     - Plantillas HTML de visores en `templates/html/`.
-    - Módulos auxiliares: `render_db_html`, `render_arch_html`, `log_index`, `tablero`.
+    - Módulos auxiliares: `render_db_html`, `render_arch_html`, `tablero`.
     - Biblioteca estándar de Python: `argparse`, `json`, `pathlib`, `re`, `sys`, `typing`.
 
 Salidas / Efectos:
-    - Estructura `docs/` poblada con las 7 especificaciones iniciales.
+    - Estructura `docs/` poblada con las 6 especificaciones iniciales.
     - Archivos de reglas `CLAUDE.md` y/o `AGENTS.md`.
     - Archivo de configuración de disciplina `.project-suite/mode`.
     - Archivo de exclusiones `.gitignore`.
     - Visores HTML interactivos `diseno_db.html` y `architecture.html`.
-    - Sincronización de índices en `docs/logs/log.md` y `docs/task/tareas.md`.
+    - Sincronización del índice en `docs/task/tareas.md`.
 
 Ejecución:
     python scripts/scaffold_project.py --target <dir> --name <nombre> [opciones]
@@ -65,7 +65,6 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-import log_index  # noqa: E402
 import render_arch_html  # noqa: E402
 import render_db_html  # noqa: E402
 import tablero  # noqa: E402
@@ -88,7 +87,6 @@ TEMPLATE_MAPPING: dict[str, str] = {
     "plantilla_plan.md": "plan/plan_maestro.md",
     "plantilla_tareas.md": "task/tareas.md",
     "plantilla_ejecucion.md": "ejecucion.md",
-    "plantilla_log.md": "logs/log.md",
 }
 
 STACK_IGNORES: dict[str, list[str]] = {
@@ -346,7 +344,7 @@ def copy_doc_templates(
     overwrite: bool = False,
 ) -> list[Path]:
     """
-    Crea la estructura de carpetas y copia las 7 plantillas base de documentación.
+    Crea la estructura de carpetas y copia las 6 plantillas base de documentación.
 
     Args:
         target_dir (Path): Directorio destino del proyecto.
@@ -687,11 +685,6 @@ def scaffold_project(
             )
             arch_html_file.write_text(rendered_arch, encoding="utf-8")
             companions_created.append(arch_html_file)
-
-        # Sincronización del índice de lecciones transferibles en log.md
-        log_md_file = resolved_target / "docs" / "logs" / "log.md"
-        if log_md_file.exists():
-            log_index.update_log_index(log_md_file, check_only=False)
 
         # Inicialización del índice de tablero en tareas.md para sincronía inmediata
         plan_file = resolved_target / "docs" / "plan" / "plan_maestro.md"

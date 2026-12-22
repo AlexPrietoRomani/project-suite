@@ -89,7 +89,7 @@ def _tool_definitions() -> list[dict]:
             "name": "ctx_search",
             "description": (
                 "Busca memorias por texto (FTS5) y devuelve un indice compacto "
-                "`id | score | kind | hops | title`, sin el cuerpo completo."
+                "`id | score | kind | hops | repo_id | title`, sin el cuerpo completo."
             ),
             "inputSchema": {
                 "type": "object",
@@ -361,7 +361,7 @@ def call_tool(name: str, arguments: dict, config: dict) -> dict:
             formatter = getattr(store, "format_search_compact", None)
             text = formatter(rows) if callable(formatter) else "\n".join(
                 f"{row.get('id')} | {row.get('score', 0)} | {row.get('kind', '')} | "
-                f"{row.get('hops') if row.get('hops') is not None else '-'} | {row.get('title', '')}"
+                f"{row.get('hops') if row.get('hops') is not None else '-'} | {row.get('repo_id', '')} | {row.get('title', '')}"
                 for row in rows
             )
             return {"content": [{"type": "text", "text": text}]}

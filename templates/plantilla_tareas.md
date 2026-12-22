@@ -6,8 +6,8 @@
 > - Diseño de Base de Datos: [`docs/db/diseno_db.md`](../db/diseno_db.md) (o equivalente, basado en `plantilla_db.md`).
 >
 > **Persistencia y Aprendizaje de Errores (Bitácora de Incidentes):**
-> - **Consulta Obligatoria:** Ante cualquier complicación, error recurrente o bloqueo durante el desarrollo de una tarea, el desarrollador (o agente de IA) debe revisar obligatoriamente [`docs/log.md`](../log.md) (basado en `plantilla_log.md`) para verificar si el incidente ya fue resuelto previamente.
-> - **Mapeo de Nuevos Errores:** Si el error no ha sido documentado, se debe abrir un apartado en `docs/log.md` describiendo detalladamente los síntomas y el contexto.
+> - **Consulta Obligatoria:** Ante cualquier complicación, error recurrente o bloqueo durante el desarrollo de una tarea, el desarrollador (o agente de IA) debe consultar obligatoriamente la memoria global (skill `bitacora`) para verificar si el incidente ya fue resuelto previamente.
+> - **Mapeo de Nuevos Errores:** Si el error no ha sido documentado, se registra con `bitacora` describiendo detalladamente los síntomas y el contexto.
 > - **Registro de Solución:** Una vez resuelto, se debe registrar el diagnóstico de causa raíz y la solución implementada para consolidar el conocimiento y evitar reincidir en el mismo error.
 >
 > **Convenciones de Checkboxes:**
