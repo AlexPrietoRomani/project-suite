@@ -3,7 +3,7 @@
 > This repo IS the project-suite plugin. These rules are for an agent helping maintain/extend it — not the rules `init` generates for a TARGET project (those live in `templates/generated/rules-body.tmpl.md`).
 
 ## Before doing anything
-1. Read `docs/description_proyecto.md`, `docs/architecture/architecture.md`, `VERSIONING.md`, and the active track's plan and split board (`python scripts/tablero.py --rutas` → `plan_maestro.md`, cover `tareas.md`, and `fases/FNN-*.md`).
+1. Read `docs/description_proyecto.md`, `docs/architecture/architecture.md`, `VERSIONING.md`, and, if this checkout has them (they are gitignored), the active track's plan and split board (`python scripts/tablero.py --rutas` → `plan_maestro.md`, cover `tareas.md`, and `fases/FNN-*.md`).
 
 ## Versioning (strict)
 2. Any new skill, command, agent, MCP server, or dependency → bump MINOR in `.claude-plugin/plugin.json`. Any fix → bump PATCH. See `VERSIONING.md`. The `check-version-bump` pre-commit hook enforces this — don't bypass it with `--no-verify` unless the heuristic is genuinely wrong.
@@ -15,7 +15,7 @@
 
 ## Multi-Agent Orchestration
 Three-level hierarchy (`Orchestrator -> Specialist -> Executor`):
-- **Level 1 — Orchestrator:** coordinates, digests Fases/Sub fases, and validates; does not directly write code. Dispatches **Executors** for reports, validations, or Cold Audits without filling its own context.
+- **Level 1 — Orchestrator:** coordinates, digests Fases/Sub fases, and validates; does not write code beyond a small, clear 1-2 file change. Dispatches **Executors** for reports, validations, or Cold Audits without filling its own context.
 - **Level 2 — Specialists (`front`, `back`, `db`, `qa`, `docs`, `plugin`):** receive digested Fases/Sub fases. Always reuse the specialist's session; only create `{specialist}-2` when parallelizing concurrent tasks within the same domain.
 - **Level 3 — Executors:** fast subagents dispatched by the Specialist (small Tareas) or by the Orchestrator (reports/audits).
 - **Active Verification (Zero Blind Trust / Cero Confianza Ciega):** the Orchestrator never accepts verbal reports; it inspects `git diff --stat`, real files, and tests/DoD, and enforces a **mandatory Cold Audit** (`Auditoría en Frío`) on every `/nueva-fase`, `planificar`, `especificar`, and Sub fase/Fase close.
@@ -24,7 +24,7 @@ Three-level hierarchy (`Orchestrator -> Specialist -> Executor`):
 - **Private vs. Public (`.project-suite/orchestration.json`):** private repos default to `single-agent`; public repos with Orca enable `multi-agent-orca` (specialists in `opencode2`/`claude`/`codex` via `orca`). Configurable at `/init` or in-session with `/modo orquestacion`.
 
 ## Keeping the plugin coherent
-6. After changing `skills/`, `commands/`, `agents/` (research-suite only), or `.mcp.json`: run `python scripts/sync_opencode.py`.
+6. After changing `skills/`, `commands/`, or `.mcp.json`: run `python scripts/sync_opencode.py`.
 7. Before committing: run `python scripts/validate_plugin.py` — must print `OK`.
 8. After changing hook logic (`hooks/*.js`): run `npm test` — must be all-green.
 9. After changing `scripts/tablero.py`: run `python scripts/test_tablero.py` — must be all-green.

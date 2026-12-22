@@ -1,6 +1,6 @@
-# Plantilla — Diseño de Bases de Datos (app_estaciones_chile)
+# Plantilla — Diseño de Bases de Datos — [Nombre del Proyecto]
 
-> **Uso:** copia este archivo a `docs/db/` con el nombre apropiado, completa los placeholders `[...]` y elimina las instrucciones en cursiva. El modelo canónico completo es [`docs/db/diseno_db.md`](../db/diseno_db.md) — úsalo como referencia y ejemplo vivo.
+> **Uso:** copia este archivo a `docs/db/` con el nombre apropiado, completa los placeholders `[...]` y elimina las instrucciones en cursiva.
 >
 > **Visor interactivo compañero:** compila y verifica este documento con `python scripts/render_db_html.py docs/db/diseno_db.md -o docs/db/diseno_db.html` (o usa `--check` para auditar sincronía). El archivo `.html` resultante es un visor interactivo offline inspirado en drawDB para explorar entidades, relaciones ER, políticas de escritura y matrices CRUD.
 >
@@ -41,7 +41,7 @@
 - ¿La PK es técnica (autoincremento) o natural (código de estación, fecha)?
 - ¿El mismo campo tiene significados distintos en bases distintas?
 
-> *Ejemplo: `CodigoNacional` es código MeteoChile en DMC, código virtual lat/lon en Open-Meteo, y `productor_id` en las bases de consumo — tres significados, mismo nombre.*
+> *Ejemplo: `station_id` es un código oficial en una fuente, un código generado a partir de lat/lon en otra y un id de cliente en las bases de consumo — tres significados, mismo nombre.*
 
 ### ¿Qué columnas existen en todas las bases pero pueden ser NULL en algunas?
 
@@ -51,7 +51,7 @@
 ### ¿Qué bases se despliegan y cuáles no?
 
 - ¿Cuál es el tamaño de cada base?
-- ¿Qué se excluye del deploy (datos brutos, tablas intermedias, ema_obs)?
+- ¿Qué se excluye del deploy (datos brutos, tablas intermedias, tabla_hechos)?
 - ¿Qué se incluye (solo resumen_*, metadatos, catálogos)?
 
 ---
@@ -146,7 +146,7 @@ erDiagram
 |---|---|---|
 | `[base_1.sqlite]` | [descripción precisa] | `INTEGER` / `TEXT` |
 | `[base_2.sqlite]` | [descripción precisa] | `INTEGER` / `TEXT` |
-| `[consumo.sqlite]` | [descripción: clave de negocio, id de productor, etc.] | `INTEGER` |
+| `[consumo.sqlite]` | [descripción: clave de negocio, id de cliente, etc.] | `INTEGER` |
 
 ---
 
@@ -191,17 +191,17 @@ erDiagram
 
 > *Si varias bases de consumo tienen la misma estructura, documéntalas en una sola sección. Si difieren significativamente, una sección por base.*
 >
-> **Cuándo una base es "de consumo":** cuando su contenido es una re-proyección (re-keying, selección de columnas, cambio de clave de negocio) de las bases brutas para optimizar la lectura de la app. Solo `resumen_*` y metadatos; sin `ema_obs` / datos crudos.
+> **Cuándo una base es "de consumo":** cuando su contenido es una re-proyección (re-keying, selección de columnas, cambio de clave de negocio) de las bases brutas para optimizar la lectura de la app. Solo `resumen_*` y metadatos; sin `tabla_hechos` / datos crudos.
 
 ### N.1 Diagrama ER — base de consumo
 
-> *Si la base de consumo tiene un modelo de datos distinto (p. ej. tablas de mapeo productor ↔ estación), inclúyelo aquí con su ER específico.*
+> *Si la base de consumo tiene un modelo de datos distinto (p. ej. tablas de mapeo cliente ↔ estación), inclúyelo aquí con su ER específico.*
 
 ```mermaid
 erDiagram
     entidad_negocio ||--o{ tabla_mapeo : "candidatos"
     entidad_negocio ||--|| tabla_principal : "1:1 re-keyed"
-    tabla_principal ||--o{ resumen_A : "CodigoNacional = id_negocio"
+    tabla_principal ||--o{ resumen_A : "codigo_fuente = id_negocio"
     resumen_A ||--o{ resumen_B : "agrupa"
 
     entidad_negocio {
@@ -212,12 +212,12 @@ erDiagram
     tabla_mapeo {
         INTEGER id_negocio FK
         TEXT fuente "FUENTE_A | FUENTE_B"
-        INTEGER codigo_en_bruta "CodigoNacional en la base bruta"
+        INTEGER codigo_en_bruta "codigo_fuente en la base bruta"
         REAL distancia_km
         INTEGER is_chosen "1 = elegida"
     }
     tabla_principal {
-        INTEGER id_negocio PK "= CodigoNacional en esta base"
+        INTEGER id_negocio PK "= codigo_fuente en esta base"
         TEXT nombre
         REAL latitud
         REAL longitud

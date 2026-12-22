@@ -89,7 +89,8 @@ def _tool_definitions() -> list[dict]:
             "name": "ctx_search",
             "description": (
                 "Busca memorias por texto (FTS5) y devuelve un indice compacto "
-                "`id | score | kind | hops | repo_id | title`, sin el cuerpo completo."
+                "`id | score | kind | hops | repo_id | title`, sin el cuerpo. Úsala ante un error o antes de "
+                "decidir algo ya discutido; luego lee con ctx_detail los IDs que sirvan."
             ),
             "inputSchema": {
                 "type": "object",
@@ -99,16 +100,16 @@ def _tool_definitions() -> list[dict]:
                         "type": "string",
                         "description": "Simbolo o archivo para el boost de proximidad del grafo.",
                     },
-                    "scope": {"type": "string", "enum": list(MEMORY_SCOPES), "default": "both"},
-                    "limit": {"type": "integer", "default": 8},
-                    "include_stale": {"type": "boolean", "default": False},
+                    "scope": {"type": "string", "enum": list(MEMORY_SCOPES), "default": "both", "description": "Memoria de este repo (`local`), la compartida (`global`) o ambas."},
+                    "limit": {"type": "integer", "default": 8, "description": "Máximo de resultados."},
+                    "include_stale": {"type": "boolean", "default": False, "description": "Incluye memorias marcadas obsoletas porque su código ya no existe."},
                 },
                 "required": ["query"],
             },
         },
         {
             "name": "ctx_detail",
-            "description": "Recupera el detalle completo (incluido el cuerpo) de memorias por ID.",
+            "description": "Recupera el cuerpo completo de memorias por ID. Pide solo los IDs relevantes que dio ctx_search o ctx_graph.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -117,7 +118,7 @@ def _tool_definitions() -> list[dict]:
                         "items": {"type": "integer"},
                         "description": "IDs de memoria pedidos.",
                     },
-                    "scope": {"type": "string", "enum": list(MEMORY_SCOPES), "default": "both"},
+                    "scope": {"type": "string", "enum": list(MEMORY_SCOPES), "default": "both", "description": "Usa el mismo scope con el que ctx_search dio los IDs."},
                 },
                 "required": ["ids"],
             },
@@ -127,7 +128,8 @@ def _tool_definitions() -> list[dict]:
             "description": (
                 "Consulta el grafo de codigo (callers/callees/impact/dead_code/path/find) "
                 "y devuelve el subgrafo compacto mas los IDs de memorias activas "
-                "ancladas al objetivo. `find` busca simbolos por texto o nombre."
+                "ancladas al objetivo. Úsala para ubicar un símbolo o medir el impacto de un cambio antes "
+                "de buscar con grep. `find` busca simbolos por texto o nombre; para texto literal, usa grep."
             ),
             "inputSchema": {
                 "type": "object",
@@ -153,7 +155,7 @@ def _tool_definitions() -> list[dict]:
                         "type": "integer",
                         "description": "default 1 for callers/callees, 2 for impact, 5 for path",
                     },
-                    "scope": {"type": "string", "enum": list(GRAPH_SCOPES), "default": "local"},
+                    "scope": {"type": "string", "enum": list(GRAPH_SCOPES), "default": "local", "description": "Grafo de este repo (`local`) o el global."},
                     "full": {
                         "type": "boolean",
                         "default": False,
@@ -166,23 +168,24 @@ def _tool_definitions() -> list[dict]:
         {
             "name": "ctx_remember",
             "description": (
-                "Guarda una memoria con dedup idempotente. Devuelve "
+                "Guarda una lección para sesiones futuras: un error resuelto, una decisión o un patrón. "
+                "No la uses para notas de la tarea en curso. Repetir la misma no la duplica. Devuelve "
                 "`{id, deduplicated, scope}`."
             ),
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "kind": {"type": "string", "enum": list(MEMORY_KINDS)},
-                    "title": {"type": "string"},
-                    "body": {"type": "string"},
+                    "kind": {"type": "string", "enum": list(MEMORY_KINDS), "description": "incident = error resuelto; decision = elección con su motivo; pattern = práctica reutilizable; preference = gusto del usuario."},
+                    "title": {"type": "string", "description": "Resumen de una línea; es lo que muestra ctx_search."},
+                    "body": {"type": "string", "description": "Contenido completo: qué pasó, causa, solución y cómo se verificó. Sin credenciales."},
                     "cue": {"type": "string", "description": "Senal de disparo para recuperar la memoria."},
                     "anchors": {
                         "type": "array",
                         "items": {"type": "string"},
                         "description": "Anclajes `ruta` o `ruta::simbolo`.",
                     },
-                    "scope_class": {"type": "string", "enum": list(SCOPE_CLASSES), "default": "INV"},
-                    "scope": {"type": "string", "enum": list(MEMORY_SCOPES), "default": "both"},
+                    "scope_class": {"type": "string", "enum": list(SCOPE_CLASSES), "default": "INV", "description": "INV = lección técnica reutilizable en otros repos; DOM = propia de este proyecto, no sale de él con scope `both`."},
+                    "scope": {"type": "string", "enum": list(MEMORY_SCOPES), "default": "both", "description": "Dónde guardar: `both` = este repo y, si es INV, también la global; `local` o `global` = solo ahí."},
                 },
                 "required": ["kind", "title", "body"],
             },

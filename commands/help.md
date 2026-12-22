@@ -27,9 +27,9 @@ Muestra la lista de comandos y skills disponibles, con una linea de que hace cad
 
 **Loop de calidad:** `construir`, `testear`, `verificar-dod`, `auditar-coherencia`
 
-**Estándares:** `python-standards`, `ts-standards`, `rust-standards`, `astro-standards`, `sql-standards`, `r-standards`, `webapp-standards`
+**Estándares:** `python-standards`, `ts-standards`, `rust-standards`, `astro-standards`, `sql-standards`, `r-standards`, `webapp-standards`, `backend-standards`, `frontend-standards`, `frontend-design`
 
-**Empaquetadas:** `generar-diagramas`, `semantic-commit`, `pull-request`, `triage-repo`, `caveman`, `visualizar-datos`
+**Empaquetadas:** `generar-diagramas`, `semantic-commit`, `pull-request`, `triage-repo`, `caveman`, `visualizar-datos`, `orquestador`
 
 ## Flujo tipico
 

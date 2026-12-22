@@ -153,7 +153,7 @@ def check_visual_gate(root: Path, visual_evidence: str | None = None) -> dict[st
         "status": "FAIL",
         "message": (
             f"El diff toca UI ({', '.join(ui_files)}) pero falta evidencia visual/DOM: "
-            "corre `node scripts/browser_check.mjs <url> inspect --out-json <archivo>` "
+            "corre `node scripts/browser_check.mjs inspect <url> --out-json <archivo>` "
             "y pásalo con --visual-evidence <archivo>."
         ),
         "ui_files": ui_files,

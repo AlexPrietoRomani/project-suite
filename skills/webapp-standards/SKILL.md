@@ -7,7 +7,7 @@ allowed-tools: Read Grep Glob
 
 # Estándares de Arquitectura Web (Astro + Starlette + Shiny)
 
-Como agente de IA, DEBES cumplir estrictamente estas normativas al diseñar, implementar o revisar una app web híbrida del tipo "Agro-Stack": **Astro** (frontend estático), **Starlette** (backend/API gateway) y **Shiny for Python** (interactividad analítica embebida). Estas reglas destilan lecciones de despliegues reales en **ShinyApps.io/Posit Connect** y evitan los fallos de enrutamiento y de bundle que ese hosting provoca.
+Aplica estas normativas al diseñar, implementar o revisar una app web híbrida del tipo "Agro-Stack": **Astro** (frontend estático), **Starlette** (backend/API gateway) y **Shiny for Python** (interactividad analítica embebida). Estas reglas destilan lecciones de despliegues reales en **ShinyApps.io/Posit Connect** y evitan los fallos de enrutamiento y de bundle que ese hosting provoca.
 
 > **Referencia de apoyo (cárgala cuando definas carpetas, `.rscignore`, pipeline de deploy o dependencias):** [`references/estructura-y-deploy.md`](references/estructura-y-deploy.md).
 
@@ -24,8 +24,8 @@ Como agente de IA, DEBES cumplir estrictamente estas normativas al diseñar, imp
 
 ## 1. Reglas Generales e Idioma Mixto
 
-- **Código en Inglés:** identificadores (variables, funciones, endpoints, componentes) DEBEN estar en inglés. Nada de abreviaturas crípticas (usa `dashboard_data`, NO `dd`).
-- **Documentación en Español:** comentarios (`#`, `//`, `<!-- -->`) y docstrings/JSDoc DEBEN redactarse en español, en **presente activo** ("Este endpoint consolida...", NO "Se consolidó...").
+- **Código en Inglés:** identificadores (variables, funciones, endpoints, componentes) van en inglés. Nada de abreviaturas crípticas (usa `dashboard_data`, NO `dd`).
+- **Documentación en Español:** comentarios (`#`, `//`, `<!-- -->`) y docstrings/JSDoc van en español, en **presente activo** ("Este endpoint consolida...", NO "Se consolidó...").
 - **Stack fijo:** **Starlette puro**, no FastAPI, como entrypoint de producción — ShinyApps.io/Posit tiene compatibilidad ASGI más estable con Starlette. FastAPI puede usarse solo como servidor de desarrollo local (`backend/main.py`), nunca como el `app.py` desplegado.
 
 ## 2. Frontera Commit / Generado (Resumen)

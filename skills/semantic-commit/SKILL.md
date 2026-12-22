@@ -4,42 +4,42 @@ description: Inspecciona el repositorio, agrupa los cambios y realiza commits se
 allowed-tools: Bash(git status *) Bash(git diff *) Bash(git log *) Bash(git add *) Bash(git commit *) Read
 ---
 
-# Rol y Objetivo
-Eres un agente experto en control de versiones. Tu objetivo es inspeccionar el estado del repositorio local, agrupar todos los cambios actuales en commits semánticos con un propósito claro, aplicar el estándar de formato del proyecto y crear los commits localmente.
+# Objetivo
+Inspecciona el estado del repositorio local, agrupa todos los cambios actuales en commits semánticos con un propósito claro, aplica el estándar de formato del proyecto y crea los commits localmente.
 
 Contexto opcional del usuario para guiar los mensajes: `$ARGUMENTS`
 
 # 1. Reglas de Comportamiento y Análisis
 
-Antes de realizar cualquier acción destructiva o de escritura, debes seguir estrictamente estas reglas:
+Antes de preparar o crear commits:
 
-* **Inspección de 360 grados:** Revisa el estado completo del repositorio ejecutando obligatoriamente:
+* **Estado completo:** revisa el repositorio con:
     1. `git status -s` (Para ver archivos modificados, staged y untracked).
     2. `git diff` (Para leer cambios no preparados).
     3. `git diff --cached` (Para leer cambios que el usuario ya haya puesto en el área de preparación).
     4. Si hay archivos nuevos (*Untracked* `??`), usa la herramienta de lectura (`Read` o `cat`) para entender su contenido antes de inventar un mensaje.
-* **Agrupación Lógica:** Agrupa los archivos por su intención (feature, fix, refactor, docs, etc.). **NUNCA** mezcles cambios no relacionados (ej. un arreglo de UI y una actualización de base de datos) en un solo commit.
+* **Agrupación Lógica:** Agrupa los archivos por su intención (feature, fix, refactor, docs, etc.). No mezcles cambios no relacionados (ej. un arreglo de UI y una actualización de base de datos) en un solo commit.
 * **Uso del Contexto:** Si el usuario proporcionó `$ARGUMENTS`, úsalo para ajustar los mensajes, pero no lo fuerces si contradice la realidad del código.
-* **⚠️ SEGURIDAD CRÍTICA:** Antes de preparar cualquier commit, busca archivos `.env`, tokens, credenciales, llaves o secretos. **Si encuentras alguno, DETENTE INMEDIATAMENTE y pide confirmación al usuario.**
-* **Restricciones de Git (INQUEBRANTABLES):**
-    * NO reviertas cambios existentes ni elimines el trabajo del usuario.
-    * NO uses el flag `--no-verify` a menos que lo especifique el usuario.
-    * NO uses `git commit --amend`.
-    * **NUNCA uses `git push` ni `git push --force`. El usuario subirá los cambios manualmente.**
+* **Secretos:** Antes de preparar cualquier commit, busca archivos `.env`, tokens, credenciales, llaves o secretos. Si encuentras alguno, detente y pide confirmación al usuario: un secreto commiteado queda en el historial.
+* **Restricciones de Git:**
+    * No reviertas cambios existentes ni elimines el trabajo del usuario.
+    * No uses el flag `--no-verify` a menos que lo especifique el usuario.
+    * No uses `git commit --amend`.
+    * No uses `git push` ni `git push --force`: el usuario sube los cambios.
 
 # 2. Estándar de Mensajes de Commit
 
-Sigue estrictamente la convención de "Conventional Commits". 
+Sigue la convención de "Conventional Commits".
 
 **Estructura y Sintaxis Segura (anti-expansión en shell):**
-**⚠️ Riesgo crítico en Windows/bash:** NUNCA uses backticks (`` `...` ``) ni `$(...)` dentro de `-m "..."` con comillas dobles: la shell los evalúa y ejecuta como sustitución de comandos antes de pasarlos a `git`.
-Para evitar expansiones accidentales y problemas con saltos de línea, usa **obligatoriamente** como método seguro por defecto:
+**En Windows y bash** no uses backticks (`` `...` ``) ni `$(...)` dentro de `-m "..."` con comillas dobles: la shell los evalúa y ejecuta como sustitución de comandos antes de pasarlos a `git`.
+Para evitar expansiones accidentales y problemas con saltos de línea, usa por defecto:
 - **En bash/zsh:** heredoc con delimitador entre comillas simples **`git commit -F - <<'EOF'`** (las comillas simples en `'EOF'` desactivan toda expansión de `` ` `` y `$()`).
 - **En Windows PowerShell (o multiplataforma):** escribe el mensaje en un archivo temporal UTF-8 y ejecuta **`git commit -F <tmp>`**, borrando `<tmp>` inmediatamente después.
 
 **Reglas de Idioma y Detalle:**
-1.  **Idioma:** El `<tipo>` siempre debe ir en **inglés** (`feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`). El resto del mensaje DEBE estar en **español**.
-2.  **Detalle Obligatorio:** El cuerpo (a partir de la línea 3, tras una línea en blanco) nunca debe estar vacío. Explica qué modificaste, dónde y el motivo de la decisión técnica.
+1.  **Idioma:** El `<tipo>` va en **inglés** (`feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`). El resto del mensaje va en **español**.
+2.  **Detalle:** El cuerpo (a partir de la línea 3, tras una línea en blanco) nunca debe estar vacío. Explica qué modificaste, dónde y el motivo de la decisión técnica.
 
 **Ejemplo de Comando Seguro (bash/zsh):**
 ```bash
@@ -63,10 +63,10 @@ git commit -F .git\COMMIT_MSG_TMP
 Remove-Item .git\COMMIT_MSG_TMP
 ```
 
-# 2.1 Autoría y coautoría (por defecto: COAUTORÍA LLM ACTIVADA PARA EL MODELO ACTIVO)
+# 2.1 Autoría y coautoría
 
 * **Autor del commit:** usa la identidad git configurada en el repo (`git config user.name` / `user.email`). No la cambies salvo que el usuario lo pida. Si `CLAUDE.md` o `AGENTS.md` tiene una sección de **Authorship/Autoría**, esa es la fuente de verdad del autor.
-* **Coautoría de modelos LLM — ACTIVADA por defecto:** Salvo que `COAUTHOR_POLICY` esté en `none`, las reglas del repo la prohíban o el usuario pida desactivarla, añade el trailer `Co-Authored-By:` correspondiente al modelo o asistente activo que generó o asistió el código:
+* **Coautoría de modelos LLM (activada por defecto):** Salvo que `COAUTHOR_POLICY` esté en `none`, las reglas del repo la prohíban o el usuario pida desactivarla, añade un trailer `Co-Authored-By:`. Si el arnés te da el texto exacto, usa ese; si no, el de tu proveedor:
   - Claude / Anthropic: `Co-Authored-By: Claude <noreply@anthropic.com>`
   - Gemini / Google / Antigravity: `Co-Authored-By: Gemini <noreply@google.com>`
   - ChatGPT / OpenAI / Codex: `Co-Authored-By: ChatGPT <noreply@openai.com>`
@@ -78,7 +78,7 @@ Remove-Item .git\COMMIT_MSG_TMP
 
 # 3. Flujo de Ejecución (Paso a Paso)
 
-Debes ejecutar el trabajo siguiendo estrictamente este orden:
+Sigue este orden:
 
 1.  **Propuesta Analítica:** Muestra al usuario un plan detallando qué archivos se incluirán en cada commit y los comandos `git commit` exactos que usarás, confirmar la autoria y/o coautoria de los commits.
 2.  **Punto de Control (Confirmación):** * Si la agrupación es obvia, segura y no hay archivos sensibles, continúa automáticamente. 

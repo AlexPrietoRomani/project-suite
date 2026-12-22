@@ -381,7 +381,6 @@ def copy_doc_templates(
         raw_content = src_path.read_text(encoding="utf-8")
         # Sustituye marcador genérico de nombre del proyecto en títulos y cuerpo
         interpolated = re.sub(r"\[Nombre del [Pp]royecto\]", project_name, raw_content)
-        interpolated = re.sub(r"\(app_estaciones_chile\)", f"({project_name})", interpolated)
         dest_path.write_text(interpolated, encoding="utf-8")
         created_paths.append(dest_path)
 

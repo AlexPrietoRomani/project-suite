@@ -51,4 +51,4 @@ Registra bugs, bloqueos y refactors resueltos en la memoria global de project-su
 - **Sin secciones en blanco ni placeholders:** cada sección con contenido real del incidente; nada de "TBD"/"TODO".
 - **Nunca guardar credenciales:** ni contraseñas, tokens, claves o cadenas de conexión, tampoco dentro de trazas o diffs. Redáctalas antes de guardar; la memoria global se comparte entre repos.
 - **`docs/logs/log.md` antiguo:** historial de solo lectura; no se escribe ni se borra. Se importa con `python scripts/memory_store.py migrate --scope global --root <checkout principal>` (sin `--archive`); revisa `unrecognized` y `unrecognized_titles` antes de confiar en la importación.
-- **Engram (opcional):** solo memoria episódica complementaria; la estructura del código se consulta con `python scripts/suite.py map` o Codegraph. `project-suite` funciona al 100% sin Engram.
+- **Engram (opcional):** solo memoria episódica complementaria; la estructura del código se consulta con `python scripts/suite.py map` (mapa) o `python scripts/suite.py graph` (llamadores e impacto). `project-suite` funciona al 100% sin Engram.

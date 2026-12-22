@@ -7,11 +7,11 @@ allowed-tools: Read Grep Glob
 
 # Estándares de Arquitectura y Código Rust
 
-Como agente de IA, DEBES cumplir estrictamente estas normativas de calidad (basadas en las **Rust API Guidelines**, `rustfmt` y `clippy`) al trabajar con archivos Rust (`.rs`) y con `Cargo.toml`.
+Aplica estas normativas de calidad (basadas en las **Rust API Guidelines**, `rustfmt` y `clippy`) al trabajar con archivos Rust (`.rs`) y con `Cargo.toml`.
 
 ## 1. Reglas Generales e Idioma Mixto
-- **Código en Inglés:** Identificadores (variables, funciones, structs, enums, traits, módulos, constantes) DEBEN estar estrictamente en inglés. No uses abreviaturas crípticas (ej. usa `filtered_records`, NO `fr`).
-- **Documentación en Español:** Todos los comentarios internos (`//`) y los doc comments (`///`, `//!`) DEBEN redactarse en español.
+- **Código en Inglés:** Identificadores (variables, funciones, structs, enums, traits, módulos, constantes) van en inglés. No uses abreviaturas crípticas (ej. usa `filtered_records`, NO `fr`).
+- **Documentación en Español:** Todos los comentarios internos (`//`) y los doc comments (`///`, `//!`) van en español.
 - **Tiempos Verbales:** Documenta siempre en **presente activo** (ej. "Esta función calcula...", NO "Se calculó...").
 
 ## 2. Nomenclatura Estricta (Rust API Guidelines)

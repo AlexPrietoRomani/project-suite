@@ -7,7 +7,7 @@ allowed-tools: Read Grep Glob Write Edit Skill
 
 # Planificar — Plan Maestro y tablero de Tareas
 
-Convierte la especificación técnica del proyecto en un plan de construcción accionable: un **Plan Maestro** por Fases → Sub fases → Tareas (`docs/plan/plan_maestro.md`) y un **tablero de tareas** ejecutable con checkboxes y ejemplos de código (`docs/task/tareas.md`).
+Convierte la especificación técnica del proyecto en un plan de construcción accionable: un **Plan Maestro** por Fases → Sub fases → Tareas (`docs/plan/plan_maestro.md`) y un **tablero de tareas** ejecutable con checkboxes y ejemplos de código (portada `docs/task/tareas.md` y una Fase por archivo en `docs/task/fases/`).
 
 ## Flujo
 
@@ -35,7 +35,7 @@ Convierte la especificación técnica del proyecto en un plan de construcción a
      - **Test Unitario:** lógica aislada del sistema.
      - **Test de Simulación de Usuario:** comportamiento/E2E/integración que valide el flujo desde la perspectiva del usuario final.
      - **Invariantes críticos verificables (estilo Microsoft PDD-Kit):** para lógica de auth, permisos, dinero o integridad, separa los invariantes verificables por propiedades o `scripts/mutar.py` de los tests de simulación/E2E.
-   Deriva las Fases de los flujos de `architecture.md` (incluye siempre una Fase de setup/tooling y una Fase de Base de Datos y Persistencia derivada de `db/diseno_db.md`, tal como indica §5 de la plantilla). **El Plan Maestro solo baja hasta el nivel de Tarea**: las Acciones atómicas NO se escriben aquí, viven en `tareas.md`.
+   Deriva las Fases de los flujos de `architecture.md` (incluye siempre una Fase de setup/tooling y una Fase de Base de Datos y Persistencia derivada de `db/diseno_db.md`, tal como indica §5 de la plantilla). **El Plan Maestro solo baja hasta el nivel de Tarea**: las Acciones atómicas NO se escriben aquí, viven en `fases/FNN-*.md`.
 
 5. **Deriva el tablero, partido en un archivo por Fase.** Pide las rutas con `python scripts/tablero.py --rutas` (en un repo de un solo plan son `docs/task/tareas.md` y `docs/task/fases/`; en un repo con varios planes, las del track activo). Escribe la **portada** en `tareas.md` —convenciones, fuentes de contexto obligatorias, bitácora y el par de marcadores `<!-- indice-tareas:inicio -->` / `<!-- indice-tareas:fin -->` donde va el índice— y **cada Fase completa en su propio archivo** `fases/FNN-slug.md`. El nombre lo da el script, no lo inventes. Al terminar, regenera el índice con `python scripts/tablero.py --indice`. Todo lo demás sigue `templates/plantilla_tareas.md`:
    - Reproduce el bloque de **Fuentes de contexto obligatorias**, la nota de **Bitácora de Incidentes** (memoria global vía `bitacora`) y las **Convenciones de Checkboxes** (`[ ]` pendiente, `[/]` en progreso, `[X]` completado).

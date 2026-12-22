@@ -7,11 +7,11 @@ allowed-tools: Read Grep
 
 # Estándares de Arquitectura y Código R
 
-Como agente de IA, DEBES cumplir estrictamente estas normativas de calidad (basadas en el **tidyverse style guide** y **roxygen2**) al trabajar con archivos R (`.R`, `.r`, `.Rmd`).
+Aplica estas normativas de calidad (basadas en el **tidyverse style guide** y **roxygen2**) al trabajar con archivos R (`.R`, `.r`, `.Rmd`).
 
 ## 1. Reglas Generales e Idioma Mixto
-- **Código en Inglés:** Identificadores (variables, funciones, argumentos, constantes) DEBEN estar estrictamente en inglés. No uses abreviaturas crípticas (ej. usa `filtered_data`, NO `fd`).
-- **Documentación en Español:** Todos los comentarios (`#`) y bloques roxygen2 (`#'`) DEBEN redactarse en español.
+- **Código en Inglés:** Identificadores (variables, funciones, argumentos, constantes) van en inglés. No uses abreviaturas crípticas (ej. usa `filtered_data`, NO `fd`).
+- **Documentación en Español:** Todos los comentarios (`#`) y bloques roxygen2 (`#'`) van en español.
 - **Tiempos Verbales:** Documenta siempre en **presente activo** (ej. "Esta función calcula...", NO "Se calculó...").
 
 ## 2. Nomenclatura Estricta (tidyverse)

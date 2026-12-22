@@ -20,7 +20,7 @@ Revisa los cambios recientes (diff) del repo contra el plan vigente y la spec de
    Si alguno no existe, salta ese punto de referencia y avisa.
 
 3. **Analizar el diff contra el contrato.** Para cada archivo modificado en el diff, clasifica el cambio:
-   - **OK** — el cambio cae dentro de una Tarea marcada `[X]` en tareas.md y respeta architecture.md/diseno_db.md.
+   - **OK** — el cambio cae dentro de una Tarea del tablero, en curso (`[ ]` o `[/]`) o cerrada (`[X]`), y respeta architecture.md/diseno_db.md.
    - **SIN PLAN** — el cambio implementa algo que no esta en ninguna Tarea abierta ni cerrada.
    - **FUERA DE FASE** — el cambio pertenece a una Fase distinta de la que se esta trabajando.
    - **CONTRADICCION** — el cambio contradice una decision documentada en architecture.md o diseno_db.md (ej: cambio de esquema de DB sin actualizar diseno_db.md, o end-point nuevo sin actualizar architecture.md).
