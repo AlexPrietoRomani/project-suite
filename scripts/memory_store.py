@@ -423,6 +423,36 @@ def _sanitize_fts_query(query: str) -> str:
     return " ".join(f'"{t.replace(chr(34), "")}"' for t in tokens)
 
 
+#: Palabras que no distinguen una memoria de otra al relajar la busqueda.
+_VACIAS = frozenset(
+    "como cual cuando donde para pero porque que con sin por los las del una uno unos unas este esta estos "
+    "estas eso ese esa desde hasta sobre entre hay the and for with from this that what when where how".split()
+)
+
+
+def _relaxed_fts_query(query: str) -> str:
+    """Version OR de la consulta, sin palabras vacias ni de menos de 3 letras."""
+    tokens = [t for t in _sanitize_fts_query(query).split() if len(t) > 4 and t.strip('"').lower() not in _VACIAS]
+    return " OR ".join(tokens)
+
+
+def _fts_has_match(path: Path, fts_query: str, include_stale: bool) -> bool:
+    """True si alguna memoria visible cumple la consulta exacta."""
+    if not path.exists():
+        return False
+    conn = _connect(path)
+    try:
+        return conn.execute(
+            "SELECT 1 FROM memories_fts JOIN memories m ON m.id=memories_fts.rowid "
+            "WHERE memories_fts MATCH ? AND (? OR m.status <> 'stale') LIMIT 1",
+            (fts_query, include_stale),
+        ).fetchone() is not None
+    except sqlite3.OperationalError:
+        return False
+    finally:
+        conn.close()
+
+
 def search_memories(root: Path, query: str, *, target: str | None = None, scope: str = "both",
                     limit: int = 8, include_stale: bool = False, graph_scope: str = "local",
                     db_path: Path | None = None, graph_db_path: Path | None = None,
@@ -449,6 +479,12 @@ def search_memories(root: Path, query: str, *, target: str | None = None, scope:
             neighborhood = {}
 
     fts_query = _sanitize_fts_query(query or "")
+    partial = False
+    if fts_query:
+        paths = [p for _label, p in _db_paths_for_read(root, scope, db_path, local_db_path, global_db_path)]
+        relaxed = _relaxed_fts_query(query)
+        if relaxed and not any(_fts_has_match(p, fts_query, include_stale) for p in paths):
+            fts_query, partial = relaxed, True
     results: list[dict] = []
     now = datetime.now(timezone.utc)
 
@@ -516,6 +552,7 @@ def search_memories(root: Path, query: str, *, target: str | None = None, scope:
             result["score"] = score
             result["bm25"] = raw_score
             result["hops"] = hops
+            result["partial"] = partial
             results.append(result)
 
     # Dedup entre DBs por (repo_id, content_hash), conservando el mayor puntaje.
@@ -1043,6 +1080,8 @@ def export_memories_md(root: Path, *, scope: str = "both", include_stale: bool =
 def format_search_compact(rows: list[dict]) -> str:
     """Formatea resultados de búsqueda en una línea por resultado."""
     lines: list[str] = []
+    if any(row.get("partial") for row in rows):
+        lines.append("(ninguna memoria tiene todas las palabras: coincidencias parciales, de mejor a peor)")
     for row in rows:
         hops_value = row.get("hops")
         hops_text = "-" if hops_value is None else str(hops_value)

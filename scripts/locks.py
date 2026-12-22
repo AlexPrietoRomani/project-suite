@@ -133,6 +133,42 @@ def atomic_write_text(
     return target
 
 
+MAX_RESPALDOS = 20
+
+
+def respaldar(raiz: Path | str, archivo: Path | str) -> Path | None:
+    """Copia `archivo` a .project-suite/respaldos/ antes de reescribirlo.
+
+    Plan y tablero suelen estar fuera de git, asi que esta es su unica historia. No repite
+    una copia identica a la ultima y conserva las MAX_RESPALDOS mas recientes por archivo.
+    El hook PreToolUse (hooks/project-suite-guardrails.js) usa el mismo esquema de nombres.
+    """
+    try:
+        return _respaldar(Path(raiz).resolve(), Path(archivo).resolve())
+    except (OSError, ValueError) as exc:  # un respaldo fallido nunca impide guardar
+        print(f"AVISO: no se pudo respaldar {archivo}: {exc}", file=sys.stderr)
+        return None
+
+
+def _respaldar(raiz: Path, archivo: Path) -> Path | None:
+    if not archivo.is_file():
+        return None
+    carpeta = raiz / ".project-suite" / "respaldos" / archivo.relative_to(raiz).as_posix().replace("/", "__")
+    carpeta.mkdir(parents=True, exist_ok=True)
+    ignorar = carpeta.parent / ".gitignore"  # hay repos que versionan .project-suite/
+    if not ignorar.exists():
+        ignorar.write_text("*\n", encoding="utf-8")
+    previos = sorted(carpeta.glob("*.bak"))
+    contenido = archivo.read_bytes()
+    if previos and previos[-1].read_bytes() == contenido:
+        return previos[-1]
+    destino = carpeta / f"{time.time_ns() // 1_000_000}.bak"
+    destino.write_bytes(contenido)
+    for viejo in previos[: max(0, len(previos) + 1 - MAX_RESPALDOS)]:
+        viejo.unlink(missing_ok=True)
+    return destino
+
+
 class FileLock:
     """Context manager de lock cooperativo atomico sobre disco."""
 
@@ -261,7 +297,15 @@ def build_cli_parser() -> argparse.ArgumentParser:
     wait_group.add_argument("--timeout", type=float, default=60.0, help="Segundos maximos de espera (default: 60).")
     wait_group.add_argument("--no-wait", action="store_true", help="Falla inmediatamente con codigo 2 si esta ocupado.")
     parser.add_argument("--owner", default="", help="Identificador opcional del propietario del lock.")
-    parser.add_argument("--run", required=True, help="Comando a ejecutar mientras se mantiene el lock.")
+    parser.add_argument(
+        "--global",
+        dest="machine",
+        action="store_true",
+        help="Lock comun a todos los repos de esta maquina (~/.project-suite/locks). El comando corre en --root.",
+    )
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument("--run", help="Comando a ejecutar mientras se mantiene el lock.")
+    action.add_argument("--status", action="store_true", help="Dice quien tiene el lock, sin tomarlo ni liberarlo.")
     return parser
 
 
@@ -272,9 +316,17 @@ def main(argv: list[str] | None = None) -> int:
 
     root_path = Path(args.root).resolve()
     timeout_s = 0.0 if args.no_wait else args.timeout
+    lock_root = Path.home() if args.machine else root_path
+    if args.status:
+        info = FileLock(root=lock_root, name=args.name)._read_lock_info()
+        if info and is_pid_alive(info.get("pid")):
+            print(f"OCUPADO por {info.get('owner')} (PID {info.get('pid')}) desde {info.get('acquired_at')}: {info.get('cmd')}")
+        else:
+            print("LIBRE")
+        return 0
     try:
         with FileLock(
-            root=root_path,
+            root=lock_root,
             name=args.name,
             timeout_s=timeout_s,
             owner=args.owner,

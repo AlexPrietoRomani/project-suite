@@ -11,6 +11,7 @@ import argparse
 from datetime import datetime
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -22,10 +23,10 @@ if str(CURRENT_DIR) not in sys.path:
     sys.path.insert(0, str(CURRENT_DIR))
 
 try:
-    from scripts.locks import FileLock, atomic_write_text  # type: ignore[import-not-found]
+    from scripts.locks import FileLock, atomic_write_text, respaldar  # type: ignore[import-not-found]
 except ImportError:
     try:
-        from locks import FileLock, atomic_write_text  # type: ignore[no-redef]
+        from locks import FileLock, atomic_write_text, respaldar  # type: ignore[no-redef]
     except ImportError:
         from contextlib import nullcontext
 
@@ -37,6 +38,9 @@ except ImportError:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(text, encoding=encoding)
             return target
+
+        def respaldar(raiz, archivo):  # type: ignore[misc]
+            return None
 
 ARCHIVO_TRACK = Path(".project-suite") / "track"
 ORIGEN = ".project-suite-origen.json"
@@ -116,6 +120,9 @@ def resolver_track(raiz: Path, pedido: str = None) -> str:
     if (raiz / "docs" / "plan" / "plan_maestro.md").is_file():
         return None
     if not disponibles:
+        # Hay repos que solo llevan docs/task/: el tablero sirve igual sin plan maestro.
+        if (raiz / "docs" / "task" / "tareas.md").is_file() or (raiz / "docs" / "task" / "fases").is_dir():
+            return None
         raise SystemExit(
             "no hay plan: falta docs/plan/plan_maestro.md o docs/plan/<track>/plan_maestro.md")
     try:
@@ -285,7 +292,7 @@ def parse_and_rollup_texto(contenido: str) -> str:
     return cuerpo.rstrip() + "\n"
 
 
-def _actualizar_rollup_unlocked(fase_path: Path) -> bool:
+def _actualizar_rollup_unlocked(fase_path: Path, raiz: Path) -> bool:
     """Aplica roll-up al archivo de fase sin adquirir lock (uso interno bajo FileLock)."""
     if not fase_path.is_file():
         return False
@@ -293,6 +300,7 @@ def _actualizar_rollup_unlocked(fase_path: Path) -> bool:
     texto_original = fase_path.read_text(encoding="utf-8")
     texto_nuevo = parse_and_rollup_texto(texto_original)
     if texto_nuevo != texto_original:
+        respaldar(raiz, fase_path)
         atomic_write_text(fase_path, texto_nuevo, encoding="utf-8", expected_sha256=expected_hash)
         return True
     return False
@@ -304,7 +312,7 @@ def actualizar_rollup(fase_path: Path) -> bool:
         return False
     raiz = raiz_repo(fase_path.parent)
     with FileLock(raiz, "board", timeout_s=15.0, owner="tablero", cmd="actualizar_rollup"):
-        return _actualizar_rollup_unlocked(fase_path)
+        return _actualizar_rollup_unlocked(fase_path, raiz)
 
 
 def entradas_de_las_fases(carpeta: Path) -> list:
@@ -372,7 +380,7 @@ def escribir_indice(r: dict) -> bool:
         cambios_fases = False
         if r["fases"].is_dir():
             for f in sorted(r["fases"].glob("F*.md")):
-                if _actualizar_rollup_unlocked(f):
+                if _actualizar_rollup_unlocked(f, r["raiz"]):
                     cambios_fases = True
 
         expected_hash = sha256(r["tablero"])
@@ -380,6 +388,7 @@ def escribir_indice(r: dict) -> bool:
         nuevo = _reemplazar_bloque(actual, bloque_markdown(entradas_de_las_fases(r["fases"])))
         if nuevo == actual:
             return cambios_fases
+        respaldar(r["raiz"], r["tablero"])
         atomic_write_text(r["tablero"], nuevo, encoding="utf-8", expected_sha256=expected_hash)
         return True
 
@@ -487,6 +496,15 @@ def copiar_a_worktree(r: dict, worktree: Path, pedido: str) -> list:
         destino.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(r["raiz"] / rel, destino)
 
+    # El estado del repo tampoco viaja con git: sin esto la worktree nace sin modo ni reglas.
+    estado = {}
+    for nombre in ("mode", "config.json", "orchestration.json", "track", "reglas.md"):
+        rel = f".project-suite/{nombre}"
+        if (r["raiz"] / rel).is_file() and not (worktree / rel).exists():
+            (worktree / ".project-suite").mkdir(exist_ok=True)
+            shutil.copy2(r["raiz"] / rel, worktree / rel)
+            estado[rel] = sha256(worktree / rel)
+
     (worktree / ORIGEN).write_text(json.dumps({
         "track": r["track"],
         "raiz": str(r["raiz"]),
@@ -496,8 +514,174 @@ def copiar_a_worktree(r: dict, worktree: Path, pedido: str) -> list:
             "archivo": archivo.name,
         },
         "archivos": {rel.as_posix(): sha256(r["raiz"] / rel) for rel in relativos},
+        "estado": estado,  # aparte de `archivos`: --sync no lo devuelve
     }, indent=2, ensure_ascii=False), encoding="utf-8")
     return relativos
+
+
+def devolver_recibos(worktree: Path, raiz: Path) -> int:
+    """Anade al repo principal los recibos de DoD que solo estan en la worktree. Es idempotente.
+
+    Si git versiona el archivo no hace nada: esos recibos viajan con la rama.
+    """
+    origen, destino = worktree / RECIBOS, raiz / RECIBOS
+    if not origen.is_file() or _git(worktree, "ls-files", "--", RECIBOS).stdout.strip():
+        return 0
+    with FileLock(raiz, "recibos", timeout_s=15.0, owner="tablero", cmd="devolver_recibos"):
+        previo = destino.read_text(encoding="utf-8") if destino.is_file() else ""
+        ya = set(previo.splitlines())
+        nuevos = [l for l in origen.read_text(encoding="utf-8").splitlines() if l.strip() and l not in ya]
+        if nuevos:
+            destino.parent.mkdir(parents=True, exist_ok=True)
+            with destino.open("a", encoding="utf-8") as f:
+                f.write(("\n" if previo and not previo.endswith("\n") else "") + "\n".join(nuevos) + "\n")
+    return len(nuevos)
+
+
+def faltantes_en_worktree(raiz: Path, worktree: Path) -> list:
+    """Rutas de `worktreeRequiere` (config.json: datos, .env...) que la worktree no tiene."""
+    try:
+        config = json.loads((raiz / ".project-suite" / "config.json").read_text(encoding="utf-8-sig"))
+        requeridas = config.get("worktreeRequiere") or []
+    except (OSError, ValueError, AttributeError):
+        return []
+    return [rel for rel in requeridas if isinstance(rel, str) and not (worktree / rel).exists()]
+
+
+#: Lo que se regenera solo: no cuenta como trabajo que se pierda al cerrar una worktree.
+REGENERABLES = {"node_modules", "__pycache__", ".venv", "venv", ".pytest_cache", ".ruff_cache",
+                ".mypy_cache", ".astro"}
+#: Dentro de .project-suite/: cache, candados y estado de la sesion. Los recibos y la memoria si cuentan.
+RECIBOS = "docs/logs/recibos/dod-receipts.jsonl"
+#: Historial: ni --descartar-ignorados permite perderlo.
+HISTORIAL = ("docs/logs/", ".project-suite/memory")
+ESTADO_DESCARTABLE = ("codegraph", "locks", "respaldos", "mode", "track")
+
+
+def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True,
+                          encoding="utf-8", errors="replace")
+
+
+def _es_enlace(ruta: str) -> bool:
+    """True para symlinks y junctions de Windows (st_reparse_tag; os.path.isjunction es 3.12+)."""
+    try:
+        info = os.lstat(ruta)
+    except OSError:
+        return False
+    return os.path.islink(ruta) or getattr(info, "st_reparse_tag", 0) == 0xA0000003
+
+
+def motivos_para_no_cerrar(raiz: Path, worktree: Path, descartar_ignorados: bool = False) -> list:
+    """Todo lo que se perderia (o romperia) al borrar la worktree. Vacio = se puede cerrar."""
+    motivos = []
+    estado = _git(worktree, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all")
+    if estado.returncode != 0:
+        return [f"git status fallo: {estado.stderr.strip()}"]
+    cambios = [(l[:2], l[3:]) for l in estado.stdout.split("\0") if l]
+    del_plugin = [rel for marca, rel in cambios if marca == "??" and rel.startswith(".project-suite/")]
+    sucios = [rel for _, rel in cambios if rel != ORIGEN and rel not in del_plugin]
+    if sucios:
+        motivos.append(f"{len(sucios)} cambios sin commitear: {', '.join(sucios[:5])}")
+
+    if _git(worktree, "symbolic-ref", "-q", "HEAD").returncode != 0:
+        if not _git(worktree, "for-each-ref", "--contains", "HEAD", "refs/heads", "refs/remotes").stdout.strip():
+            motivos.append("HEAD suelto con commits que no estan en ninguna rama")
+
+    enlaces, solo_aqui = [], []
+    candidatos = [worktree / rel for rel in del_plugin]
+    ignorados = _git(worktree, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
+    if ignorados.returncode != 0:
+        return motivos + [f"git ls-files fallo: {ignorados.stderr.strip()}"]
+    for base, dirs, _ in os.walk(worktree):
+        for d in list(dirs):
+            if _es_enlace(os.path.join(base, d)):
+                dirs.remove(d)
+                # Los enlaces internos (pnpm los usa en node_modules) no llevan a nada ajeno.
+                if worktree.resolve() not in Path(base, d).resolve().parents:
+                    enlaces.append(Path(base, d).relative_to(worktree).as_posix())
+    if enlaces:
+        motivos.append(f"carpetas enlazadas a otro sitio (quita el enlace antes): {', '.join(enlaces[:5])}")
+
+    try:
+        registro = json.loads((worktree / ORIGEN).read_text(encoding="utf-8"))
+        copiados = {**registro.get("estado", {}), **registro.get("archivos", {})}
+    except (OSError, ValueError):
+        copiados = {}
+    for rel in filter(None, ignorados.stdout.split("\0")):
+        ruta = worktree / rel
+        if ruta.is_dir() and not _es_enlace(str(ruta)):
+            for base, dirs, archivos in os.walk(ruta):
+                dirs[:] = [d for d in dirs if d not in REGENERABLES and not _es_enlace(os.path.join(base, d))]
+                if not REGENERABLES.intersection(Path(base).relative_to(worktree).parts):
+                    candidatos += [Path(base, a) for a in archivos]
+        elif ruta.is_file():
+            candidatos.append(ruta)
+    recibos_ya = set((raiz / RECIBOS).read_text(encoding="utf-8").splitlines()) if (raiz / RECIBOS).is_file() else set()
+    for ruta in candidatos:
+        rel = ruta.relative_to(worktree)
+        if rel.as_posix() == ORIGEN or ruta.suffix == ".pyc":
+            continue
+        if rel.parts[0] == ".project-suite" and rel.parts[1].startswith(ESTADO_DESCARTABLE):
+            continue
+        if rel.as_posix() == RECIBOS and recibos_ya.issuperset(ruta.read_text(encoding="utf-8").splitlines()):
+            continue
+        hash_aqui = sha256(ruta)  # vacio = ilegible: ante la duda, cuenta como unico
+        if not hash_aqui or hash_aqui not in (sha256(raiz / rel), copiados.get(rel.as_posix())):
+            solo_aqui.append(rel.as_posix())
+    historial = [rel for rel in solo_aqui if rel.startswith(HISTORIAL)]
+    otros = [rel for rel in solo_aqui if rel not in historial]
+    lista = "\n      "
+    if historial:
+        motivos.append("historial que solo esta aqui; copialo al repo principal, no se descarta:"
+                       + lista + lista.join(historial))
+    if otros and not descartar_ignorados:
+        motivos.append(
+            f"{len(otros)} archivos ignorados por git que no estan igual en el repo principal. "
+            "Copialos (o corre --sync) o repite con --descartar-ignorados para perderlos:" + lista + lista.join(otros))
+    return motivos
+
+
+def cerrar_worktree(raiz: Path, pedido: str, descartar_ignorados: bool = False) -> int:
+    """Quita una worktree solo si no se pierde nada. Nunca fuerza ni borra la rama."""
+    comun = _git(raiz, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()
+    principal = Path(comun).parent.resolve()
+    registradas = [Path(l[9:]).resolve() for l in _git(principal, "worktree", "list", "--porcelain").stdout.splitlines()
+                   if l.startswith("worktree ")]
+    directa = Path(pedido).resolve()
+    destino = directa if directa in registradas else (principal / ".claude" / "worktrees" / pedido).resolve()
+    if destino not in registradas or destino == principal:
+        print(f"no es una worktree de este repo: {pedido}", file=sys.stderr)
+        return 1
+    actual = Path.cwd().resolve()
+    if actual == destino or destino in actual.parents:
+        print("estas dentro de esa worktree: sal de ella antes de cerrarla.", file=sys.stderr)
+        return 1
+
+    devolver_recibos(destino, principal)
+    motivos = motivos_para_no_cerrar(principal, destino, descartar_ignorados)
+    if motivos:
+        print(f"NO se cerro {destino.name}:", file=sys.stderr)
+        for m in motivos:
+            print(f"  - {m}", file=sys.stderr)
+        return 1
+
+    # Los docs copiados y el registro no estan en git; sin ellos git acepta borrar sin --force.
+    rama = _git(destino, "branch", "--show-current").stdout.strip()
+    registro = (destino / ORIGEN).read_bytes() if (destino / ORIGEN).is_file() else None
+    (destino / ORIGEN).unlink(missing_ok=True)
+    if not _git(destino, "ls-files", "--", ".project-suite").stdout.strip():
+        shutil.rmtree(destino / ".project-suite", ignore_errors=True)
+    res = _git(principal, "-c", "core.longpaths=true", "worktree", "remove", str(destino))
+    if res.returncode != 0:
+        if registro is not None and destino.is_dir():
+            (destino / ORIGEN).write_bytes(registro)
+        print(f"git no pudo quitarla: {res.stderr.strip()}\n"
+              "Suele ser un proceso con archivos abiertos ahi (servidor, watcher, terminal): cierralo y repite.",
+              file=sys.stderr)
+        return 1
+    print(f"worktree {destino.name} cerrada. La rama {rama or '(ninguna)'} sigue existiendo.")
+    return 0
 
 
 def sincronizar(worktree: Path, raiz: Path = None) -> tuple:
@@ -540,6 +724,7 @@ def sincronizar(worktree: Path, raiz: Path = None) -> tuple:
                 divergentes.append(rel)
                 continue
             destino.parent.mkdir(parents=True, exist_ok=True)
+            respaldar(raiz, destino)
             atomic_write_text(
                 destino,
                 origen.read_text(encoding="utf-8"),
@@ -547,8 +732,10 @@ def sincronizar(worktree: Path, raiz: Path = None) -> tuple:
                 expected_sha256=hash_actual,
             )
             if destino.name.endswith(".md") and "fases" in destino.parts:
-                _actualizar_rollup_unlocked(destino)
+                _actualizar_rollup_unlocked(destino, raiz)
             registro["archivos"][rel] = sha256(destino)
+            if sha256(origen) != registro["archivos"][rel]:  # el roll-up vuelve a la worktree
+                shutil.copy2(destino, origen)
             aplicados.append(rel)
 
         atomic_write_text(
@@ -556,7 +743,8 @@ def sincronizar(worktree: Path, raiz: Path = None) -> tuple:
             json.dumps(registro, indent=2, ensure_ascii=False),
             encoding="utf-8",
         )
-        return aplicados, divergentes
+    devolver_recibos(worktree, raiz)
+    return aplicados, divergentes
 
 
 def crear_worktree(r: dict, pedido: str) -> Path:
@@ -578,6 +766,8 @@ def crear_worktree(r: dict, pedido: str) -> Path:
     subprocess.run(["git", "worktree", "add", "-b", f"fase/{nombre}", str(destino), "HEAD"],
                    cwd=r["raiz"], check=True)
     copiar_a_worktree(r, destino, pedido)
+    for rel in faltantes_en_worktree(r["raiz"], destino):
+        print(f"AVISO: falta en la worktree '{rel}' (worktreeRequiere en .project-suite/config.json).")
     return destino
 
 
@@ -1128,6 +1318,7 @@ def agregar_nota_tarea(r: dict, tarea_id: str, mensaje: str, timestamp: str = No
                 lineas.insert(insert_idx, "- **Notas de ejecución:**")
 
             nuevo_texto = "\n".join(lineas).rstrip() + "\n"
+            respaldar(r["raiz"], archivo)
             atomic_write_text(archivo, nuevo_texto, encoding="utf-8", expected_sha256=expected_hash)
             return archivo
 
@@ -1137,11 +1328,16 @@ def agregar_nota_tarea(r: dict, tarea_id: str, mensaje: str, timestamp: str = No
 # --- CLI ---------------------------------------------------------------------------
 
 def main(argv=None) -> int:
+    for flujo in (sys.stdout, sys.stderr):  # En Windows cp1252 no imprime los titulos con emoji.
+        if hasattr(flujo, "reconfigure"):
+            flujo.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description="Tablero de project-suite: track, indice, rollup, dependencias y worktree.")
     ap.add_argument("--track", help="track a usar; por defecto, el activo")
     ap.add_argument("--json", action="store_true", help="emite salida en JSON (para --next, --complejidad y --validar-deps)")
     ap.add_argument("--fase", metavar="FNN", help="filtra por Fase (ej. F12) en --next o --complejidad")
     ap.add_argument("--umbral", type=int, default=8, help="umbral de complejidad para recomendar dividir (default: 8)")
+    ap.add_argument("--descartar-ignorados", action="store_true",
+                    help="con --cerrar-worktree: acepta perder los archivos ignorados que solo estan ahi")
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--rutas", action="store_true", help="imprime las rutas resueltas en JSON")
     g.add_argument("--tracks", action="store_true", help="lista los tracks del repo")
@@ -1150,6 +1346,7 @@ def main(argv=None) -> int:
     g.add_argument("--verificar", action="store_true", help="sale 1 si el indice o roll-up quedo viejo")
     g.add_argument("--partir", action="store_true", help="migra un tablero monolitico a fases/")
     g.add_argument("--worktree", metavar="FNN[/SFx.y]", help="crea rama y worktree para esa Fase o Subfase")
+    g.add_argument("--cerrar-worktree", metavar="RUTA|NOMBRE", help="quita una worktree solo si no se pierde nada; no borra la rama")
     g.add_argument("--sync", action="store_true", help="copia worktree -> repo principal con roll-up")
     g.add_argument("--validar-deps", action="store_true", help="valida el DAG de dependencias y reporta ciclos o refs rotas")
     g.add_argument("--next", action="store_true", help="lista Tareas pendientes listas para ejecutar segun dependencias")
@@ -1169,6 +1366,23 @@ def main(argv=None) -> int:
         return 1 if divergentes else 0
 
     raiz = raiz_repo()
+    if a.cerrar_worktree:
+        return cerrar_worktree(raiz, a.cerrar_worktree, a.descartar_ignorados)
+    if a.verificar:
+        # 0 al dia, 1 viejo, 3 no se puede comprobar (sin plan, sin marcadores, sin track activo).
+        try:
+            r = rutas(raiz, resolver_track(raiz, a.track))
+            if not r["tablero"].is_file():
+                raise SystemExit(f"no existe {r['tablero'].relative_to(raiz).as_posix()}: no hay indice que comprobar")
+            al_dia = verificar_indice(r)
+        except SystemExit as exc:
+            print(exc)
+            return 3
+        if al_dia:
+            print("OK: indice al dia")
+            return 0
+        print(f"el indice de {r['tablero']} o sus fases quedaron viejos. Corre: python \"{Path(__file__).resolve()}\" --indice")
+        return 1
     if a.tracks:
         for t in tracks(raiz) or ["(layout plano: un solo plan)"]:
             print(t)
@@ -1189,14 +1403,10 @@ def main(argv=None) -> int:
         print(f"Rollup completo: {modificados} archivos actualizados.")
         return 0
     if a.indice:
+        if not r["tablero"].is_file():
+            raise SystemExit(f"no existe {r['tablero'].relative_to(raiz).as_posix()}: crealo desde templates/plantilla_tareas.md")
         print("indice actualizado" if escribir_indice(r) else "indice ya estaba al dia")
         return 0
-    if a.verificar:
-        if verificar_indice(r):
-            print("OK: indice al dia")
-            return 0
-        print(f"el indice de {r['tablero']} o sus fases quedaron viejos. Corre: python scripts/tablero.py --indice")
-        return 1
     if a.partir:
         creados = partir(r)
         for p in creados:

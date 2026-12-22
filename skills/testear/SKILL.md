@@ -25,7 +25,7 @@ Escribe y ejecuta los **dos niveles de test obligatorios** de una Tarea o Sub fa
    - Test de integración → `tests/integration/`.
    - Test de Simulación de Usuario / E2E → `tests/e2e/` (Playwright para web; para no-web, un test de comportamiento que emule el flujo del usuario final).
    Nombra y estructura los archivos según la convención de cada stack; respeta los `*-standards` del lenguaje al escribir el código de test.
-6. **Corre los tests** con el comando del runner detectado vía `Bash` (ej. `pytest -q`, `pnpm vitest run`, `node scripts/browser_check.mjs`, `npx playwright test` (solo suite E2E propia), `Rscript -e 'testthat::test_dir("tests")'`, `cargo test`). En sesiones paralelas, usa el candado compartido (`python scripts/locks.py --name test-runner --run "<cmd>"` o vía `verificar_dod.py`) para evitar corridas concurrentes de `pytest` sobre el mismo repositorio.
+6. **Corre los tests** con el comando del runner detectado vía `Bash` (ej. `pytest -q`, `pnpm vitest run`, `node scripts/browser_check.mjs`, `npx playwright test` (solo suite E2E propia), `Rscript -e 'testthat::test_dir("tests")'`, `cargo test`). En sesiones paralelas, usa el candado compartido (`python scripts/locks.py --name test-runner --run "<cmd>"` o vía `verificar_dod.py`) para evitar corridas concurrentes de `pytest` sobre el mismo repositorio. Si la suite satura la máquina y hay sesiones en otros repos, añade `--global` (un solo turno para todos); `--status` en vez de `--run` dice quién lo tiene.
 7. **Reporta pass/fail mapeado a cada AC** de la Tarea (ver Salida).
 
 ## Reglas / Salida

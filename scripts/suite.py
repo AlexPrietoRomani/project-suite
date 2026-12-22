@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # Mapa canónico de subcomandos delegados a scripts independientes
 SUBCOMMAND_SCRIPTS: dict[str, str] = {
     "init": "scaffold_project.py",
+    "doctor": "doctor.py",
     "nueva-fase": "nueva_fase.py",
     "board": "tablero.py",
     "dod": "verificar_dod.py",
@@ -351,7 +352,8 @@ def dispatch_subcommand(subcommand: str, extra_args: list[str], root: Path = ROO
             return 1
         cmd = (["node", str(script_path), *extra_args]
                if subcommand == "browser" else [sys.executable, str(script_path), *extra_args])
-        proc = subprocess.run(cmd, cwd=str(root))
+        # Desde el CLI manda el cwd del que llama: el repo consumidor, no el plugin.
+        proc = subprocess.run(cmd, cwd=None if root == ROOT else str(root))
         return proc.returncode
 
     print(
@@ -369,6 +371,7 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""Subcomandos disponibles:
   init         Scaffolding determinista de proyectos spec-driven (scaffold_project.py)
+  doctor       Diagnóstico del repo y activación mínima sin crear docs (doctor.py)
   nueva-fase   Crea una nueva Fase y sincroniza el plan maestro (nueva_fase.py)
   board        Gestión e índice del tablero de tareas (tablero.py)
   dod          Verificación de Definition of Done (verificar_dod.py)

@@ -10,7 +10,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { isProjectSuiteRepo } = require('./project-suite-config');
+const { isProjectSuiteRepo, mainCheckout } = require('./project-suite-config');
 
 const PROTECTED_SPECS = [
   'docs/description_proyecto.md',
@@ -51,6 +51,84 @@ function checkSpecWriteGuard(repoRoot, filePath, config, env = process.env) {
     return { allowed: false, reason: SPEC_GUARD_REASON };
   }
   return { allowed: true };
+}
+
+const PLAN_FILE_RE = /(?:^|\/)docs\/(?:plan|task)\/.+\.md$/;
+const MAX_BACKUPS = 20;
+
+// Plan and board are usually gitignored, so an edit would erase their only copy.
+// Same layout as respaldar() in scripts/locks.py. Never blocks the edit.
+function backupPlanFile(repoRoot, filePath) {
+  try {
+    if (!repoRoot || !filePath || !isProjectSuiteRepo(repoRoot)) return null;
+    const relative = toRelativePosix(repoRoot, filePath);
+    const absolute = path.resolve(repoRoot, filePath);
+    if (!isInside(repoRoot, filePath) || !PLAN_FILE_RE.test(relative) || !fs.existsSync(absolute)) return null;
+    const dir = path.join(repoRoot, '.project-suite', 'respaldos', relative.replace(/\//g, '__'));
+    fs.mkdirSync(dir, { recursive: true });
+    const ignore = path.join(dir, '..', '.gitignore'); // some repos version .project-suite/
+    if (!fs.existsSync(ignore)) fs.writeFileSync(ignore, '*\n');
+    const previous = fs.readdirSync(dir).filter((name) => name.endsWith('.bak')).sort();
+    const content = fs.readFileSync(absolute);
+    const last = previous.length ? path.join(dir, previous[previous.length - 1]) : null;
+    if (last && fs.readFileSync(last).equals(content)) return last;
+    const target = path.join(dir, `${Date.now()}.bak`);
+    fs.writeFileSync(target, content);
+    for (const old of previous.slice(0, Math.max(0, previous.length + 1 - MAX_BACKUPS))) {
+      fs.unlinkSync(path.join(dir, old));
+    }
+    return target;
+  } catch (e) {
+    process.stderr.write(`project-suite: no se pudo respaldar ${filePath}: ${String((e && e.message) || e)}\n`);
+    return null;
+  }
+}
+
+function isInside(repoRoot, filePath) {
+  const relative = path.relative(repoRoot, path.resolve(repoRoot, filePath));
+  return Boolean(relative) && !relative.startsWith('..') && !path.isAbsolute(relative);
+}
+
+function ruffFindings(args, options) {
+  const result = spawnSync('ruff', ['check', '--no-fix', '--output-format=json', ...args], {
+    timeout: 5000, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, ...options,
+  });
+  if (result.error && result.error.code === 'ENOENT') return { skipped: true };
+  if (result.error) return { error: String(result.error.message || result.error) };
+  try {
+    return { items: JSON.parse(result.stdout) };
+  } catch (e) {
+    return { error: `${result.stdout || ''}${result.stderr || ''}`.trim() || `exit ${result.status}` };
+  }
+}
+
+// Reports only what this change introduced: findings of the file on disk minus
+// those the committed version already had. Without a committed version, all of them.
+function runRuffOnChange(absolute, repoRoot) {
+  const now = ruffFindings([absolute], { cwd: repoRoot });
+  if (now.skipped) return { ok: true, skipped: true };
+  if (now.error) return { ok: false, tool: 'ruff', output: now.error.slice(0, 1500) };
+  if (now.items.length === 0) return { ok: true };
+
+  const key = (item) => `${item.code}|${item.message}`;
+  const known = new Map();
+  const committed = spawnSync('git', ['show', `HEAD:./${path.basename(absolute)}`], {
+    cwd: path.dirname(absolute), timeout: 5000, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
+  });
+  if (!committed.error && committed.status === 0) {
+    const before = ruffFindings(['--stdin-filename', absolute, '-'], { cwd: repoRoot, input: committed.stdout });
+    for (const item of before.items || []) known.set(key(item), (known.get(key(item)) || 0) + 1);
+  }
+  const fresh = now.items.filter((item) => {
+    const left = known.get(key(item)) || 0;
+    if (left > 0) known.set(key(item), left - 1);
+    return left === 0;
+  });
+  if (fresh.length === 0) return { ok: true };
+  const output = fresh
+    .map((item) => `${path.basename(absolute)}:${item.location ? item.location.row : '?'} ${item.code || 'sintaxis'} ${item.message}`)
+    .join('\n');
+  return { ok: false, tool: 'ruff', output: output.slice(0, 1500) };
 }
 
 function runLinter(command, args, cwd, timeout) {
@@ -121,6 +199,11 @@ function runPostEditGraphSync(repoRoot, filePath, config, runner) {
 }
 
 function runPostEditLint(repoRoot, filePath, config, runner) {
+  // Fuera del repo, o en un repo que no usa project-suite, no hay nada que vigilar.
+  if (!repoRoot || !filePath || !isInside(repoRoot, filePath)) return { ok: true, skipped: true };
+  const main = mainCheckout(repoRoot);
+  if (!isProjectSuiteRepo(repoRoot) && !(main && isProjectSuiteRepo(main))) return { ok: true, skipped: true };
+
   // Grafo vivo: independiente del lint (su opt-in es la db); nunca rompe el hook.
   try {
     runPostEditGraphSync(repoRoot, filePath, config, runner);
@@ -130,14 +213,13 @@ function runPostEditLint(repoRoot, filePath, config, runner) {
   if (!config || !config.hooks || config.hooks.postEditLint === false) {
     return { ok: true, skipped: true };
   }
-  if (!filePath) return { ok: true, skipped: true };
 
   const absolute = path.isAbsolute(filePath) ? filePath : path.resolve(repoRoot, filePath);
   if (!fs.existsSync(absolute)) return { ok: true, skipped: true };
 
   const ext = path.extname(absolute).toLowerCase();
   if (ext === '.py') {
-    return runLinter('ruff', ['check', '--no-fix', absolute], repoRoot, 5000);
+    return runRuffOnChange(absolute, repoRoot);
   }
   if (ext === '.rs' && fs.existsSync(path.join(repoRoot, 'Cargo.toml'))) {
     return runLinter('cargo', ['clippy', '--message-format=short', '--quiet'], repoRoot, 8000);
@@ -145,9 +227,30 @@ function runPostEditLint(repoRoot, filePath, config, runner) {
   return { ok: true, skipped: true };
 }
 
-function runPython(repoRoot, config, script, args, timeout) {
+const PLUGIN_SCRIPTS = path.join(__dirname, '..', 'scripts');
+
+// The repo's own copy of a script, else the plugin's; null when neither ships it
+// (the npm package has no scripts/).
+function resolveScript(repoRoot, name) {
+  return [path.join(repoRoot, 'scripts', name), path.join(PLUGIN_SCRIPTS, name)]
+    .find((candidate) => fs.existsSync(candidate)) || null;
+}
+
+// How to call the board here: { args, custom } or null. `boardTool` wins when it
+// points at something real; a stale default path falls through to the plugin.
+function resolveBoardTool(repoRoot, config) {
+  const tool = ((config && config.boardTool) || '').trim();
+  if (tool.startsWith('-m ')) return { args: tool.split(/\s+/), custom: true };
+  if (tool && fs.existsSync(path.resolve(repoRoot, tool))) {
+    return { args: [path.resolve(repoRoot, tool)], custom: path.basename(tool) !== 'tablero.py' };
+  }
+  const script = resolveScript(repoRoot, 'tablero.py');
+  return script ? { args: [script], custom: false } : null;
+}
+
+function runPython(repoRoot, config, args, timeout) {
   const pythonBin = resolvePythonBin(config);
-  return spawnSync(pythonBin, [script, ...args], {
+  return spawnSync(pythonBin, args, {
     cwd: repoRoot,
     timeout,
     encoding: 'utf8',
@@ -161,19 +264,24 @@ function evaluateStopGate(repoRoot, config, alreadyContinued = false) {
 
   const reasons = [];
 
-  const boardScript = path.join(repoRoot, 'scripts', 'tablero.py');
-  if (fs.existsSync(boardScript)) {
-    const result = runPython(repoRoot, config, 'scripts/tablero.py', ['--verificar'], 3000);
-    if (!result.error && result.status !== 0) {
-      reasons.push('tablero.py --verificar reporta el indice desactualizado (corre tablero.py --indice).');
+  const board = resolveBoardTool(repoRoot, config);
+  const hasBoard = fs.existsSync(path.join(repoRoot, 'docs', 'task')) ||
+    fs.existsSync(path.join(repoRoot, 'scripts', 'tablero.py'));
+  if (board && hasBoard) {
+    const result = runPython(repoRoot, config, [...board.args, '--verificar'], 3000);
+    // 3 = nothing to verify; 2 = a custom boardTool without --verificar.
+    if (!result.error && result.status !== null && ![0, 2, 3].includes(result.status)) {
+      reasons.push(board.custom
+        ? `${board.args.join(' ')} --verificar reporta el indice desactualizado.`
+        : 'tablero.py --verificar reporta el indice desactualizado (corre tablero.py --indice).');
     }
   }
 
-  const archScript = path.join(repoRoot, 'scripts', 'render_arch_html.py');
+  const archScript = resolveScript(repoRoot, 'render_arch_html.py');
   const archMd = path.join(repoRoot, 'docs', 'architecture', 'architecture.md');
   const archHtml = path.join(repoRoot, 'docs', 'architecture', 'architecture.html');
-  if (fs.existsSync(archScript) && fs.existsSync(archMd) && fs.existsSync(archHtml)) {
-    const result = runPython(repoRoot, config, 'scripts/render_arch_html.py', ['--check'], 3000);
+  if (archScript && fs.existsSync(archMd) && fs.existsSync(archHtml)) {
+    const result = runPython(repoRoot, config, [archScript, archMd, '-o', archHtml, '--check'], 3000);
     if (!result.error && result.status !== 0) {
       reasons.push('architecture.html esta desincronizado respecto a architecture.md (corre render_arch_html.py).');
     }
@@ -203,6 +311,9 @@ const PROMPT_FILE_EXTS = ['.py', '.tsx', '.ts', '.astro', '.js'];
 
 function extractPromptIdentifiers(promptText) {
   if (typeof promptText !== 'string' || !promptText) return [];
+  // Messages from other sessions and app events are not the user asking about code.
+  if (/<(?:cross-session-message|side-sessions-event|task-notification|ci-monitor-event)\b/.test(promptText)) return [];
+  promptText = promptText.replace(/<system-reminder\b[\s\S]*?<\/system-reminder[^>]*>/g, ' ');
   const found = [];
   const seen = new Set();
   const push = (id) => {
@@ -228,7 +339,8 @@ function extractPromptIdentifiers(promptText) {
     const isPascal = /^[A-Z][a-z]/.test(token) && /[a-z][A-Z]|[A-Z][a-z]/.test(token.slice(1))
       && !/^[A-Z]+$/.test(token);
     const rest = promptText.slice(m.index + token.length);
-    const isCall = /^\s*\(/.test(rest);
+    // Attached parenthesis only: "listo (ver PR)" is prose, and so is "archivo(s)".
+    const isCall = /^\((?!(?:s|es|a|as|n)\))/.test(rest);
     if (isSnake || isCamel || isPascal || isCall) push(token);
   }
   return found.slice(0, 12);
@@ -303,7 +415,8 @@ function buildPromptGraphContext(repoRoot, promptText, config) {
   // Prefix search only if exact matches did not fill the budget.
   if (rows.length < 5) {
     const keys = Object.keys(byName);
-    const lowers = ids.map((id) => String(id).toLowerCase());
+    // Short names match half the repo by prefix ("uso" -> usoDe, usoTotal...).
+    const lowers = ids.map((id) => String(id).toLowerCase()).filter((id) => id.length >= 6);
     for (let i = 0; i < keys.length && rows.length < 5; i++) {
       if (i % 256 === 0 && timedOut()) {
         return fail(`timeout (${timeoutMs} ms) buscando por prefijo en codegraph-prompt-index.json`);
@@ -337,6 +450,9 @@ module.exports = {
   PROTECTED_SPECS,
   readStdinJson,
   checkSpecWriteGuard,
+  backupPlanFile,
+  resolveScript,
+  resolveBoardTool,
   runPostEditLint,
   runPostEditGraphSync,
   evaluateStopGate,

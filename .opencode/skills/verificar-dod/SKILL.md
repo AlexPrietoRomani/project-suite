@@ -46,7 +46,13 @@ Ejecuta el Definition of Done (DoD) de una Tarea del Plan Maestro y reporta pass
        "db_env": "OK",
        "tablero": "OK"
      },
-     "agente": "<modelo_activo>"
+     "agente": "<modelo_activo>",
+     "commit": "<sha de HEAD>",
+     "arbol_limpio": false,
+     "comando": "<comando de tests>",
+     "tests": {"corridos": 42, "fallidos": 0, "omitidos": 1},
+     "duracion_s": 12.3,
+     "sin_comprobar": []
    }
    ```
 
@@ -57,6 +63,7 @@ Para validación de UI/frontend sin Playwright MCP, usa `node scripts/browser_ch
 ## Reglas / Salida
 
 - **Tablero limpio:** El tablero (`tareas.md`) y el archivo de la fase (`fases/FNN-*.md`) solo mantienen checkboxes limpios y concisos. Toda la evidencia detallada de auditoría se guarda en `docs/logs/recibos/dod-receipts.jsonl`.
+- **"Sin comprobar" no es verde.** Si el veredicto dice `PASS con N sin comprobar (…)`, repítelo tal cual al reportar y comprueba a mano lo que falte antes de marcar `[X]`.
 - **Reporta pass/fail por cada item del DoD**: los 5 del Apéndice A del plan, más los del tablero (índice al día, plan sincronizado y emisión de recibo), con evidencia concreta: comando ejecutado, salida relevante, porcentaje de cobertura vs umbral, y ruta del doc actualizado. Nada de "todo OK" genérico.
 - **Si cualquier item falla, NO habilita el `[X]`** de la Tarea y enumera exactamente qué falta para pasar el gate (ej. "cobertura 71% < umbral 80%", "3 warnings de ruff en `src/logic/pricing.py`", "columna `orders.discount_pct` no está en `diseno_db.md`").
 - **No commitea.** El commit es responsabilidad de la skill `semantic-commit`; `verificar-dod` es el gate previo. Tampoco marca checkboxes: el `[X]` lo aplica `construir` (o el usuario) **solo** tras un veredicto verde.

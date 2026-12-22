@@ -10,9 +10,9 @@
 - Puede lanzar directamente subagentes de **Nivel 3 (Ejecutores)** para reportes rápidos, ejecución de comandos, validaciones de DoD o **Auditorías en Frío** (ver `skills/especificar/references/auditoria-en-frio.md`), sin ensuciar su propio contexto. Excepcionalmente lanza un Nivel 2 si la tarea requiere razonamiento pesado.
 - **Directo `N1 -> N3` en tarea simple:** si la Tarea ya está digerida y toca 1-2 archivos, N1 despacha directo a un Ejecutor N3 (o worker único) sin crear N2 — pasar por N2 suma ~55% de sobrecosto sin coordinar nada. `N1 -> N2 -> N3` rige para Fases/Sub fases grandes, multi-archivo o con `executorExterno` económico.
 
-#### Modo `delegacion-total` (Orquestador sin edición directa)
+#### Modo `delegacion-total` (el Orquestador casi no edita)
 
-Con `.project-suite/mode = delegacion-total` (activado con `/modo delegacion-total`) el Orquestador **no edita código de aplicación, tests ni documentación**: delega el **100%** de esas mutaciones a un Especialista (Nivel 2) o Ejecutor (Nivel 3). Su trabajo se limita a investigar, decidir arquitectura, digerir Fases/Sub fases, aplicar la **Verificación Activa** (§4), despachar la **Auditoría en Frío** y ejecutar los commits (`semantic-commit`) y PRs (`pull-request`). El gate sigue intacto: ninguna Tarea se marca `[X]` sin `verificar-dod` en verde, y `auditar-coherencia` corre antes del commit si el cambio toca `architecture.md` o `diseno_db.md`. Los otros niveles (`estricto`, `relajado`, `off`) no cambian.
+Con `.project-suite/mode = delegacion-total` (activado con `/modo delegacion-total`) el Orquestador **no edita código de aplicación, tests ni documentación**, salvo un cambio pequeño y ya claro de 1 o 2 archivos (con su test si hay lógica). Delega el resto, el **100%** de esas mutaciones, a un Especialista (Nivel 2) o Ejecutor (Nivel 3). Su trabajo se limita a investigar, decidir arquitectura, digerir Fases/Sub fases, aplicar la **Verificación Activa** (§4), despachar la **Auditoría en Frío** y ejecutar los commits (`semantic-commit`) y PRs (`pull-request`). El gate sigue intacto: ninguna Tarea se marca `[X]` sin `verificar-dod` en verde, y `auditar-coherencia` corre antes del commit si el cambio toca `architecture.md` o `diseno_db.md`. Los otros niveles (`estricto`, `relajado`, `off`) no cambian.
 
 ### Nivel 2 — Especialista (`front`, `back`, `db`, `qa`, `docs`, `plugin`)
 
@@ -36,12 +36,12 @@ Con `.project-suite/mode = delegacion-total` (activado con `/modo delegacion-tot
 
 | Agente de Código | Nivel 1: Orquestador | Nivel 2: Especialista (`front`, `back`...) | Nivel 3: Ejecutor (Tareas / Reportes / Auditoría en Frío) |
 | :--- | :--- | :--- | :--- |
-| **Claude Code** | `fable` / `opus` | `sonnet` (Sonnet 5.5) | `haiku` (Haiku 5.5) *(fallback a `sonnet` solo si requiere razonamiento pesado)* |
+| **Claude Code** | `opus` (Opus 5.6; `fable` opcional) | `sonnet` (Sonnet 5.6) | `haiku` *(fallback a `sonnet` solo si requiere razonamiento pesado)* |
 | **Codex** | `sol` | `terra` | `luna` |
-| **Antigravity** | `neon` (`gemini-4-neon-medium`) | `hydrogen` (`gemini-4-hydrogen-medium`, reutilizado por `conversationId`) | `flash` (efímero de 1 tarea) |
-| **OpenCode** | Según proveedor activo (`opus` / `sol` / `neon` / `model`) | Modelo especialista (`sonnet` / `terra` / `hydrogen` / `model`) | Modelo ejecutor (`haiku` / `luna` / `flash` / `small_model`) |
+| **Antigravity** | `neon` (`gemini-4-neon-medium`) | `helium` (`gemini-helium-medium`, reutilizado por `conversationId`) | `flash` (efímero de 1 tarea) |
+| **OpenCode** | Según proveedor activo (`opus` / `sol` / `neon` / `model`) | Modelo especialista (`sonnet` / `terra` / `helium` / `model`) | Modelo ejecutor (`haiku` / `luna` / `flash` / `small_model`) |
 
-En **Antigravity (`agy`)** existen dos vías de despacho: (1) subagente nativo `invoke_subagent` (enum `Model`: `pro | flash | flash_lite`), y (2) despacho CLI cuando el usuario habilita ejecución fuera del sandbox — como **Especialista N2** con `--model "gemini-4-hydrogen-medium"`, pero como **`executorExterno` (N3)** con el modelo ligero `agy -p "<instrucción>" --model "gemini-4-flash" --dangerously-skip-permissions` (no el del N2). En OpenCode el preset se deriva del proveedor activo, o de los campos `model` (Nivel 1) y `small_model` (Nivel 3) de su configuración. Para alternar entre modo Orquestador y Directo en una sesión, usa la skill [`orquestador`](../../orquestador/SKILL.md).
+En **Antigravity (`agy`)** existen dos vías de despacho: (1) subagente nativo `invoke_subagent` (enum `Model`: `pro | flash | flash_lite`), y (2) despacho CLI cuando el usuario habilita ejecución fuera del sandbox — como **Especialista N2** con `--model "gemini-helium-medium"`, pero como **`executorExterno` (N3)** con el modelo ligero `agy -p "<instrucción>" --model "gemini-4-flash" --dangerously-skip-permissions` (no el del N2). En OpenCode el preset se deriva del proveedor activo, o de los campos `model` (Nivel 1) y `small_model` (Nivel 3) de su configuración. Para alternar entre modo Orquestador y Directo en una sesión, usa la skill [`orquestador`](../../orquestador/SKILL.md).
 
 ## 3. Política de Visibilidad y Topologías (`.project-suite/orchestration.json`)
 

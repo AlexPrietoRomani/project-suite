@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // project-suite — Claude Code PreToolUse hook.
-// Denies writes to the protected specs once planning exists.
+// Denies writes to the protected specs once planning exists, and backs up the plan
+// and board files (usually outside git) before they are edited.
 
 const { findRepoRoot, getToolsConfig } = require('./project-suite-config');
-const { readStdinJson, checkSpecWriteGuard } = require('./project-suite-guardrails');
+const { readStdinJson, checkSpecWriteGuard, backupPlanFile } = require('./project-suite-guardrails');
 
 const payload = readStdinJson();
 const input = payload.tool_input || {};
@@ -19,4 +20,6 @@ if (!result.allowed) {
       permissionDecisionReason: result.reason,
     },
   }));
+} else {
+  backupPlanFile(repoRoot, filePath);
 }

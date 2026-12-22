@@ -205,6 +205,7 @@ def append_phase_to_plan(plan_path: Path, section_markdown: str) -> bool:
     else:
         new_content = content.rstrip() + "\n\n---\n\n" + clean_section + "\n"
 
+    tablero.respaldar(tablero.raiz_repo(plan_path.parent), plan_path)
     plan_path.write_text(new_content, encoding="utf-8")
     return True
 
@@ -277,6 +278,9 @@ def create_new_phase(
 
 def main(argv: list[str] | None = None) -> int:
     """Punto de entrada CLI de nueva_fase.py."""
+    for flujo in (sys.stdout, sys.stderr):
+        if hasattr(flujo, "reconfigure"):
+            flujo.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(
         description="Generador CLI determinista de Fases para project-suite."
     )

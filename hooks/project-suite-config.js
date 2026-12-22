@@ -63,6 +63,36 @@ function isProjectSuiteRepo(repoRoot) {
     fs.existsSync(path.join(root, 'docs', 'plan', 'plan_maestro.md'));
 }
 
+// The checkout a linked worktree belongs to, or null when repoRoot is not one.
+// .project-suite/ is gitignored, so worktrees do not carry it.
+function mainCheckout(repoRoot) {
+  try {
+    const gitFile = path.join(repoRoot, '.git');
+    if (!fs.statSync(gitFile).isFile()) return null;
+    const match = fs.readFileSync(gitFile, 'utf8').match(/^gitdir:\s*(.+)$/m);
+    if (!match) return null;
+    const gitDir = path.resolve(repoRoot, match[1].trim());
+    const worktrees = path.dirname(gitDir);
+    if (path.basename(worktrees) !== 'worktrees' || path.basename(path.dirname(worktrees)) !== '.git') return null;
+    return path.dirname(path.dirname(worktrees));
+  } catch (e) {
+    return null;
+  }
+}
+
+// A .project-suite/ text file, falling back to the main checkout in a worktree.
+function readStateFile(repoRoot, name) {
+  for (const root of [repoRoot, mainCheckout(repoRoot)]) {
+    if (!root) continue;
+    try {
+      return fs.readFileSync(path.join(getModeDir(root), name), 'utf8').replace(/^\uFEFF/, '');
+    } catch (e) {
+      // missing here — try the next checkout
+    }
+  }
+  return '';
+}
+
 function getMode(repoRoot) {
   const envMode = normalizeMode(process.env.PROJECT_SUITE_MODE);
   if (envMode) return envMode;
@@ -112,7 +142,7 @@ const MODEL_PRESETS = {
   },
   antigravity: {
     orchestrator: 'neon',
-    specialist: 'hydrogen',
+    specialist: 'helium',
     executor: 'flash',
   },
   opencode: {
@@ -365,6 +395,8 @@ module.exports = {
   getTrackPath,
   getTrack,
   isProjectSuiteRepo,
+  mainCheckout,
+  readStateFile,
   getMode,
   setMode,
   VALID_VISIBILITIES,

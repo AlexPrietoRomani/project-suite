@@ -56,12 +56,14 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from typing import Any
 
 CURRENT_DIR = Path(__file__).resolve().parent
@@ -84,6 +86,26 @@ TDD_STATE_REL_PATH: Path = Path(".project-suite") / "tdd-state.json"
 
 # Extensiones consideradas UI a efectos del gate visual diferencial
 UI_VISUAL_EXTENSIONS: tuple[str, ...] = (".html", ".css", ".tsx", ".jsx", ".astro", ".vue", ".svelte")
+
+
+def script_de(root: Path, nombre: str) -> Path:
+    """La copia del repo si existe; si no, la del plugin (los repos consumidores no la tienen)."""
+    propio = root / "scripts" / nombre
+    return propio.resolve() if propio.is_file() else CURRENT_DIR / nombre
+
+
+def comando_tablero(root: Path) -> list[str]:
+    """Comando del tablero: el `boardTool` propio de config.json o el tablero.py que corresponda."""
+    try:
+        config = json.loads((root / ".project-suite" / "config.json").read_text(encoding="utf-8-sig"))
+        herramienta = str((config.get("tools") or {}).get("boardTool") or config.get("boardTool") or "").strip()
+    except (OSError, ValueError, AttributeError):
+        herramienta = ""
+    if herramienta.startswith("-m "):
+        return [sys.executable, *herramienta.split()]
+    if herramienta and (root / herramienta).is_file():
+        return [sys.executable, str((root / herramienta).resolve())]
+    return [sys.executable, str(script_de(root, "tablero.py"))]
 
 
 def check_visual_gate(root: Path, visual_evidence: str | None = None) -> dict[str, Any]:
@@ -196,8 +218,9 @@ def check_docs_sync(root: Path) -> dict[str, Any]:
 
     # 1. Verificación de diseño de base de datos
     db_md = root / "docs" / "db" / "diseno_db.md"
-    db_script = root / "scripts" / "render_db_html.py"
-    if db_md.exists() and db_script.exists():
+    db_propio = (root / "scripts" / "render_db_html.py").is_file()
+    db_script = script_de(root, "render_db_html.py")
+    if db_md.exists() and (db_propio or db_md.with_suffix(".html").exists()):
         cmd = [sys.executable, str(db_script.resolve()), str(db_md.resolve()), "--check"]
         res = subprocess.run(cmd, cwd=str(root), capture_output=True, text=True)
         if res.returncode == 0:
@@ -212,8 +235,9 @@ def check_docs_sync(root: Path) -> dict[str, Any]:
     # 2. Verificación de arquitectura
     arch_md = root / "docs" / "architecture" / "architecture.md"
     arch_html = root / "docs" / "architecture" / "architecture.html"
-    arch_script = root / "scripts" / "render_arch_html.py"
-    if arch_md.exists() and arch_script.exists():
+    arch_propio = (root / "scripts" / "render_arch_html.py").is_file()
+    arch_script = script_de(root, "render_arch_html.py")
+    if arch_md.exists() and (arch_propio or arch_html.exists()):
         cmd = [
             sys.executable,
             str(arch_script.resolve()),
@@ -266,25 +290,72 @@ def check_board_sync(root: Path, track: str | None = None) -> dict[str, Any]:
     Returns:
         dict[str, Any]: Diccionario con estado ('PASS', 'FAIL' o 'SKIP') y mensaje informativo.
     """
-    board_md = root / "docs" / "task" / "tareas.md"
-    board_script = root / "scripts" / "tablero.py"
-    if not (board_md.exists() and board_script.exists()):
-        return {
-            "status": "SKIP",
-            "message": "docs/task/tareas.md o scripts/tablero.py no existen en el root",
-        }
+    if not (root / "docs" / "task").is_dir():
+        return {"status": "SKIP", "message": "docs/task/ no existen en el root: no hay tablero"}
 
-    cmd = [sys.executable, str(board_script.resolve()), "--verificar"]
+    cmd = [*comando_tablero(root), "--verificar"]
     if track:
         cmd.extend(["--track", track])
 
-    res = subprocess.run(cmd, cwd=str(root), capture_output=True, text=True)
+    env = {**os.environ, "PYTHONUTF8": "1"}
+    res = subprocess.run(cmd, cwd=str(root), capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+    if res.returncode in (2, 3):  # 3 = tablero sin indice verificable; 2 = boardTool sin --verificar
+        msg = (res.stdout.strip() or res.stderr.strip() or "tablero no verificable").splitlines()[-1]
+        return {"status": "SKIP", "message": msg, "sin_comprobar": True}
     if res.returncode == 0:
         msg = res.stdout.strip() or "Tablero e índice sincronizados"
         return {"status": "PASS", "message": msg}
 
     msg = res.stderr.strip() or res.stdout.strip() or "Desincronización en el tablero"
     return {"status": "FAIL", "message": msg}
+
+
+def contar_tests(salida: str) -> dict[str, int] | None:
+    """Cuenta tests corridos/fallidos/omitidos segun el resumen de pytest, unittest o node --test.
+
+    Devuelve None si no reconoce el resumen: mejor sin dato que un cero falso.
+    """
+    limpia = re.sub(r"\x1b\[[0-9;]*m", "", salida)
+
+    unittest_ran = re.findall(r"^Ran (\d+) tests? in ", limpia, re.M)
+    if unittest_ran:
+        final = re.findall(r"^(?:OK|FAILED)(?: \((.*)\))?\s*$", limpia, re.M)
+        partes = {k: int(v) for k, v in re.findall(r"([a-z ]+)=(\d+)", final[-1] if final else "")}
+        partes = {k.strip(): v for k, v in partes.items()}
+        return {
+            "corridos": int(unittest_ran[-1]) - partes.get("skipped", 0),
+            "fallidos": partes.get("failures", 0) + partes.get("errors", 0),
+            "omitidos": partes.get("skipped", 0),
+        }
+
+    node = dict(re.findall(r"^(?:#|ℹ) (tests|fail|skipped) (\d+)\s*$", limpia, re.M))
+    if "tests" in node:
+        omitidos = int(node.get("skipped", 0))
+        return {"corridos": int(node["tests"]) - omitidos, "fallidos": int(node.get("fail", 0)), "omitidos": omitidos}
+
+    for linea in reversed(limpia.splitlines()):
+        if not re.search(r"\bin \d+(?:\.\d+)?s\b", linea):
+            continue
+        partes = {k: int(n) for n, k in re.findall(r"(\d+) (passed|failed|errors?|skipped|xfailed|xpassed)\b", linea)}
+        if partes:
+            fallidos = partes.get("failed", 0) + partes.get("error", 0) + partes.get("errors", 0)
+            corridos = partes.get("passed", 0) + partes.get("failed", 0) + partes.get("xfailed", 0) + partes.get("xpassed", 0)
+            return {"corridos": corridos, "fallidos": fallidos, "omitidos": partes.get("skipped", 0)}
+    return None
+
+
+def estado_git(root: Path) -> dict[str, Any]:
+    """Commit actual y si el arbol esta limpio; None en ambos fuera de git o sin commits."""
+    def git(*args: str) -> str | None:
+        try:
+            res = subprocess.run(["git", *args], cwd=str(root), capture_output=True, text=True, encoding="utf-8", errors="replace")
+        except OSError:
+            return None
+        return res.stdout.strip() if res.returncode == 0 else None
+
+    commit = git("rev-parse", "HEAD")
+    cambios = git("status", "--porcelain")
+    return {"commit": commit, "arbol_limpio": None if cambios is None else not cambios}
 
 
 def run_project_tests(
@@ -311,6 +382,8 @@ def run_project_tests(
                     cwd=str(root),
                     capture_output=True,
                     text=True,
+                    encoding="utf-8",
+                    errors="replace",
                 )
         except LockBusyError as exc:
             return {
@@ -327,6 +400,7 @@ def run_project_tests(
             "command": test_cmd,
             "returncode": res.returncode,
             "output_summary": summary,
+            "conteo": contar_tests(combined_output),
         }
 
     tests_dir = root / "tests"
@@ -348,6 +422,8 @@ def run_project_tests(
                 cwd=str(root),
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
             )
     except LockBusyError as exc:
         return {
@@ -364,6 +440,7 @@ def run_project_tests(
         "command": command_str,
         "returncode": res.returncode,
         "output_summary": summary,
+        "conteo": contar_tests(combined_output),
     }
 
 
@@ -698,6 +775,12 @@ def write_dod_receipt(
             "visual_gate": extract_status(items_dict.get("visual_gate"), "SKIP"),
         },
         "agente": agent_name,
+        "commit": report.get("commit"),
+        "arbol_limpio": report.get("arbol_limpio"),
+        "comando": (items_dict.get("tests") or {}).get("command") or None,
+        "tests": (items_dict.get("tests") or {}).get("conteo"),
+        "duracion_s": report.get("duracion_s"),
+        "sin_comprobar": report.get("sin_comprobar", []),
     }
 
     with open(receipt_file, "a", encoding="utf-8") as f:
@@ -738,6 +821,8 @@ def run_dod_verification(
     Returns:
         dict[str, Any]: Diccionario con tarea_id, overall_status, desglose de ítems y receipt_path.
     """
+    inicio = time.monotonic()
+    git_antes = estado_git(root)
     if skip_tests:
         tests_res = {
             "status": "SKIP",
@@ -775,9 +860,18 @@ def run_dod_verification(
     failed = any(res.get("status") == "FAIL" for res in checks_to_eval)
     overall_status = "FAIL" if failed else "PASS"
 
+    sin_comprobar = []
+    if tests_res["status"] == "SKIP":
+        sin_comprobar.append("pruebas")
+    if board_res.get("sin_comprobar"):
+        sin_comprobar.append("tablero")
+
     report: dict[str, Any] = {
         "tarea_id": tarea_id,
         "overall_status": overall_status,
+        "sin_comprobar": sin_comprobar,
+        **git_antes,
+        "duracion_s": round(time.monotonic() - inicio, 1),
         "items": items,
         "receipt_path": None,
     }
@@ -883,6 +977,10 @@ def main(argv: list[str] | None = None) -> int:
     Returns:
         int: Código de salida 0 si overall_status es 'PASS', o 1 si es 'FAIL'.
     """
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+
     parser = build_cli_parser()
     args = parser.parse_args(argv)
 
@@ -979,6 +1077,9 @@ def main(argv: list[str] | None = None) -> int:
 
         print(f"  [{board_info['status']}] Coherencia de tablero ({board_info.get('message', '')})")
         print(f"  [{tests_info['status']}] Suite de pruebas ({tests_info.get('command') or 'ninguno'})")
+        conteo = tests_info.get("conteo")
+        if conteo:
+            print(f"      * {conteo['corridos']} corridos, {conteo['fallidos']} fallidos, {conteo['omitidos']} omitidos")
         if "tdd_red_evidence" in items:
             tdd_info = items["tdd_red_evidence"]
             print(f"  [{tdd_info['status']}] Evidencia TDD RED ({tdd_info.get('message', '')})")
@@ -987,7 +1088,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  [{visual_info['status']}] Gate visual ({visual_info.get('message', '')})")
 
         print("-" * 70)
-        print(f"VEREDICTO FINAL: {report['overall_status']}")
+        pendientes = report["sin_comprobar"]
+        aviso = f" con {len(pendientes)} sin comprobar ({', '.join(pendientes)})" if pendientes else ""
+        print(f"VEREDICTO FINAL: {report['overall_status']}{aviso}")
         if report.get("receipt_path"):
             print(f"Recibo emitido: {report['receipt_path']}")
         else:

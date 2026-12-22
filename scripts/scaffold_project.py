@@ -164,7 +164,7 @@ MODEL_PRESETS: dict[str, dict[str, str]] = {
     },
     "antigravity": {
         "orchestrator": "neon",
-        "specialist": "hydrogen",
+        "specialist": "helium",
         "executor": "flash",
     },
     "opencode": {

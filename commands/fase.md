@@ -21,6 +21,8 @@ Ejecutar una Fase o Subfase en `master`/`main` ensucia la rama principal y hace 
    El script acepta tanto un ID de Fase (ej. `F7`, `F07`) como de Subfase (ej. `SF2.1`).
    - Crea la rama dedicada (`fase/FNN-slug` o `fase/FNN-slug-sf2-1`) y la worktree en `.claude/worktrees/`.
    - Copia adentro **únicamente** lo que esa unidad de trabajo necesita: la portada `tareas.md`, el archivo `fases/FNN-*.md` asignado (y `plan_maestro.md` si existe) — **nunca las otras Fases**.
+   - Copia también el estado local del repo: modo, `config.json`, `orchestration.json`, track y `reglas.md`.
+   - Avisa si falta algo que el trabajo necesita y git no lleva (datos, `.env`): decláralo una vez en `.project-suite/config.json` como `"worktreeRequiere": ["ruta/relativa"]`. El script solo avisa; no copia esos archivos.
    - Deja un `.project-suite-origen.json` registrando los hashes y el `scope` asignado.
 
 2. **Avisa si `.claude/worktrees/` no está ignorado.** El script lo verifica y lo reporta: son repos embebidos y nunca deben llegar al índice. Si aparece el aviso, agrégalo a `.gitignore` antes de commitear.
@@ -32,7 +34,7 @@ Ejecutar una Fase o Subfase en `master`/`main` ensucia la rama principal y hace 
    - **Bloqueo estricto de alcance:** La worktree **no tiene autorización** para modificar otras Fases (`F*.md`) ajenas a su scope. Si se detectan cambios no autorizados, `--sync` bloquea la sincronización avisando que esos cambios estructurales solo pueden realizarse desde `master`/`main`.
    - **Ante una divergencia** reportada por `--sync` (el archivo cambió en el repo principal desde el copiado): el script **no pisa**. Resuelve a mano y vuelve a correrlo.
    - **Antes del merge:** `--sync` una última vez, y `verificar-dod` para el gate de cierre.
-   - **Antes de borrar la worktree:** termina cualquier proceso en segundo plano que tenga archivos abiertos ahí (servidores de desarrollo, watchers), o el borrado falla en Windows.
+   - **Para cerrarla:** termina los procesos con archivos abiertos ahí (servidores, watchers) y, desde el repo principal, corre `python scripts/tablero.py --cerrar-worktree <nombre|ruta>`. Se niega, y dice por qué, si hay cambios sin commitear, commits sin rama, carpetas enlazadas afuera o archivos ignorados que solo existen ahí. Antes devuelve los recibos de DoD al repo principal. Nunca fuerza ni borra la rama. `--descartar-ignorados` acepta perder esos archivos (nunca `docs/logs/` ni la memoria): úsalo solo si el usuario lo confirma tras ver la lista.
 
 ## Reglas / Salida
 

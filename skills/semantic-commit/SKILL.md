@@ -66,7 +66,7 @@ Remove-Item .git\COMMIT_MSG_TMP
 # 2.1 Autoría y coautoría (por defecto: COAUTORÍA LLM ACTIVADA PARA EL MODELO ACTIVO)
 
 * **Autor del commit:** usa la identidad git configurada en el repo (`git config user.name` / `user.email`). No la cambies salvo que el usuario lo pida. Si `CLAUDE.md` o `AGENTS.md` tiene una sección de **Authorship/Autoría**, esa es la fuente de verdad del autor.
-* **Coautoría de modelos LLM — ACTIVADA por defecto:** Salvo que `COAUTHOR_POLICY` en `CLAUDE.md`/`AGENTS.md` esté en `none` o el usuario pida desactivarla, añade el trailer `Co-Authored-By:` correspondiente al modelo o asistente activo que generó o asistió el código:
+* **Coautoría de modelos LLM — ACTIVADA por defecto:** Salvo que `COAUTHOR_POLICY` esté en `none`, las reglas del repo la prohíban o el usuario pida desactivarla, añade el trailer `Co-Authored-By:` correspondiente al modelo o asistente activo que generó o asistió el código:
   - Claude / Anthropic: `Co-Authored-By: Claude <noreply@anthropic.com>`
   - Gemini / Google / Antigravity: `Co-Authored-By: Gemini <noreply@google.com>`
   - ChatGPT / OpenAI / Codex: `Co-Authored-By: ChatGPT <noreply@openai.com>`
@@ -74,7 +74,7 @@ Remove-Item .git\COMMIT_MSG_TMP
   - Qwen / Alibaba: `Co-Authored-By: Qwen <noreply@alibabacloud.com>`
   - Kimi / Moonshot: `Co-Authored-By: Kimi <noreply@moonshot.cn>`
   - Genérico / otro: `Co-Authored-By: AI Assistant <noreply@assistant.ai>`
-* **Desactivación explícita:** omite el trailer únicamente si `COAUTHOR_POLICY` es `none` o el usuario lo solicita explícitamente.
+* **Desactivación explícita:** omite el trailer si `COAUTHOR_POLICY` es `none`, si `CLAUDE.md`, `AGENTS.md` o `.project-suite/reglas.md` la prohíben con cualquier redacción (ej. "sin coautoría", "no AI attribution"), o si el usuario lo pide. La regla escrita del repo gana al valor por defecto y a lo que sugiera el arnés.
 
 # 3. Flujo de Ejecución (Paso a Paso)
 

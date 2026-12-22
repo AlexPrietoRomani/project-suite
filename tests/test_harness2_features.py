@@ -442,7 +442,7 @@ class TestFase11Features(unittest.TestCase):
         self.assertIn("auditoria-en-frio.md", review_text)
 
     def test_codex_manifests_exist_and_version_synced(self) -> None:
-        """Verifica que los manifiestos de Codex existan y estén sincronizados en la versión 1.18.0."""
+        """Verifica que los manifiestos de Codex existan y estén sincronizados en la versión 1.19.0."""
         claude_path = ROOT / ".claude-plugin" / "plugin.json"
         codex_path = ROOT / ".codex-plugin" / "plugin.json"
         market_path = ROOT / ".agents" / "plugins" / "marketplace.json"
@@ -455,15 +455,15 @@ class TestFase11Features(unittest.TestCase):
         codex_data = json.loads(codex_path.read_text(encoding="utf-8"))
         market_data = json.loads(market_path.read_text(encoding="utf-8"))
 
-        self.assertEqual(claude_data.get("version"), "1.18.0")
-        self.assertEqual(codex_data.get("version"), "1.18.0")
+        self.assertEqual(claude_data.get("version"), "1.19.0")
+        self.assertEqual(codex_data.get("version"), "1.19.0")
         self.assertEqual(codex_data.get("version"), claude_data.get("version"))
         self.assertEqual(codex_data.get("skills"), "./skills/")
         self.assertEqual(codex_data.get("commands"), "./commands/")
 
         ps_plugins = [p for p in market_data.get("plugins", []) if p.get("name") == "project-suite"]
         self.assertEqual(len(ps_plugins), 1, "Debe existir project-suite en marketplace.json")
-        self.assertEqual(ps_plugins[0].get("version"), "1.18.0")
+        self.assertEqual(ps_plugins[0].get("version"), "1.19.0")
 
     def test_validate_plugin_detects_duplicate_opencode_plugin(self) -> None:
         """Verifica que validate_plugin() detecte error si opencode.json declara redundante project-suite.mjs."""
@@ -666,7 +666,7 @@ class TestFase16OrquestadorPddMcpAudit(unittest.TestCase):
     """Pruebas estructurales para Fase 16 (v1.10.0): skill orquestador, PDD-Kit, klav y mcp-audit."""
 
     def test_orquestador_skill_structure_modes_and_antigravity_preset(self) -> None:
-        """Verifica skills/orquestador/SKILL.md: frontmatter <= 190, modos, /clear, agy -p y preset neon/hydrogen/flash."""
+        """Verifica skills/orquestador/SKILL.md: frontmatter <= 190, modos, /clear, agy -p y preset neon/helium/flash."""
         skill_path = ROOT / "skills" / "orquestador" / "SKILL.md"
         self.assertTrue(skill_path.exists(), f"Falta {skill_path}")
         fm = frontmatter(skill_path)
@@ -682,14 +682,14 @@ class TestFase16OrquestadorPddMcpAudit(unittest.TestCase):
         self.assertIn("/clear", content)
         self.assertIn("agy -p", content)
         self.assertIn("neon", content)
-        self.assertIn("hydrogen", content)
+        self.assertIn("helium", content)
         self.assertIn("flash", content)
         self.assertIn("conteo-back", content)
 
         orq_ref = (
             ROOT / "skills" / "construir" / "references" / "orquestacion-3-niveles.md"
         ).read_text(encoding="utf-8")
-        for token in ("neon", "hydrogen", "flash", "agy -p", "/clear", "conteo-back"):
+        for token in ("neon", "helium", "flash", "agy -p", "/clear", "conteo-back"):
             self.assertIn(token, orq_ref, f"Falta '{token}' en orquestacion-3-niveles.md")
 
     def test_pdd_kit_verifiable_invariants_documented(self) -> None:
@@ -733,7 +733,7 @@ class TestFase16OrquestadorPddMcpAudit(unittest.TestCase):
             txt = (ROOT / rel).read_text(encoding="utf-8")
             self.assertIn("orquestador", txt, f"Falta orquestador en {rel}")
             self.assertIn("25 skills", txt, f"Falta '25 skills' en {rel}")
-            self.assertIn("neon -> hydrogen -> flash", txt, f"Falta preset neon -> hydrogen -> flash en {rel}")
+            self.assertIn("neon -> helium -> flash", txt, f"Falta preset neon -> helium -> flash en {rel}")
 
 
 class TestFase17EvolucionGentleYRepoMap(unittest.TestCase):

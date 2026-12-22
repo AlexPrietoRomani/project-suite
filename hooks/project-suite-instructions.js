@@ -18,8 +18,9 @@ const RELAJADO_TEXT =
   'Revisa architecture.md/diseno_db.md periódicamente, no en cada commit.';
 
 const DELEGACION_TOTAL_TEXT =
-  'MODO DELEGACIÓN TOTAL (project-suite) — el Orquestador NO edita código, tests ni docs:\n' +
-  'delega el 100% de mutaciones a subagentes. Conserva investigación, arquitectura,\n' +
+  'MODO DELEGACIÓN TOTAL (project-suite) — el Orquestador NO edita código, tests ni docs, salvo\n' +
+  'un cambio pequeño y ya claro de 1 o 2 archivos (con su test si hay lógica): ese lo hace él.\n' +
+  'El resto, 100% de mutaciones a subagentes. Conserva investigación, arquitectura,\n' +
   'Verificación Activa, Auditoría en Frío, commits (semantic-commit) y PRs (pull-request).\n' +
   '[X] solo con verificar-dod en verde; al cerrar Sub fase, tablero.py --indice. Si toca\n' +
   'architecture.md/diseno_db.md, delega auditar-coherencia antes del commit. Bloqueo:\n' +
@@ -50,4 +51,4 @@ function getInstructions(mode, track, toolsConfig) {
   return base + buildStateBlock(track, toolsConfig);
 }
 
-module.exports = { ESTRICTO_TEXT, RELAJADO_TEXT, DELEGACION_TOTAL_TEXT, getInstructions };
+module.exports = { ESTRICTO_TEXT, RELAJADO_TEXT, DELEGACION_TOTAL_TEXT, getInstructions, buildStateBlock };
