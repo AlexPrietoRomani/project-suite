@@ -7,7 +7,7 @@ allowed-tools: Read Grep Glob
 
 # Estándares de Arquitectura y Código SQL
 
-Como agente de IA, DEBES cumplir estrictamente estas normativas de calidad al trabajar con archivos SQL (`.sql`): DDL de esquema, migraciones versionadas y consultas. El esquema real SIEMPRE debe reflejar el modelo documentado en `docs/db/diseno_db.md` (generado desde `templates/plantilla_db.md`): el documento es la fuente de la verdad y el SQL su materialización.
+Aplica estas normativas de calidad al trabajar con archivos SQL (`.sql`): DDL de esquema, migraciones versionadas y consultas. El esquema real debe reflejar el modelo documentado en `docs/db/diseno_db.md` (generado desde `templates/plantilla_db.md`): el documento es la fuente de la verdad y el SQL su materialización.
 
 ## Flujo
 
@@ -17,8 +17,8 @@ Como agente de IA, DEBES cumplir estrictamente estas normativas de calidad al tr
 4. Tras aplicar el cambio de esquema, actualiza `docs/db/diseno_db.md` (ER, diccionario, políticas de escritura, matriz CRUD) para que doc y código no divergan. La skill `auditar-coherencia` valida esta correspondencia.
 
 ## 1. Reglas Generales e Idioma Mixto
-- **Identificadores en inglés:** Nombres de tablas, columnas, constraints e índices DEBEN estar en inglés y sin abreviaturas crípticas (usa `created_at`, NO `crtd`). Deben coincidir exactamente con el diccionario de columnas de `diseno_db.md`.
-- **Documentación en español:** Todos los comentarios (`--`, `/* */`) DEBEN redactarse en español, en **presente activo** (ej. "Esta tabla registra...", NO "Se registró...").
+- **Identificadores en inglés:** Nombres de tablas, columnas, constraints e índices van en inglés y sin abreviaturas crípticas (usa `created_at`, NO `crtd`). Deben coincidir exactamente con el diccionario de columnas de `diseno_db.md`.
+- **Documentación en español:** Todos los comentarios (`--`, `/* */`) van en español, en **presente activo** (ej. "Esta tabla registra...", NO "Se registró...").
 - **Palabras clave en MAYÚSCULAS:** `SELECT`, `FROM`, `WHERE`, `CREATE TABLE`, `PRIMARY KEY`, etc., en MAYÚSCULAS; identificadores en minúsculas. Una cláusula por línea, indentada.
 - **Sin `SELECT *` en código productivo:** Enumera columnas explícitamente para que el esquema esperado sea evidente y estable ante cambios.
 

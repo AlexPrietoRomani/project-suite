@@ -7,7 +7,7 @@ allowed-tools: Read Grep Glob Write Edit
 
 # Estándares de Arquitectura e Ingeniería Backend
 
-Como agente de IA, DEBES cumplir estrictamente estas normativas al implementar servicios backend, APIs y lógica de servidor. El objetivo es garantizar sistemas desacoplados, deterministas, seguros y con contratos de entrada y salida rigurosamente tipados.
+Aplica estas normativas al implementar servicios backend, APIs y lógica de servidor. El objetivo es garantizar sistemas desacoplados, deterministas, seguros y con contratos de entrada y salida rigurosamente tipados.
 
 ## Flujo de Trabajo
 1. **Modelado y Contrato:** Define el esquema y los contratos de entrada/salida (OpenAPI/Swagger o esquemas tipados como Pydantic, Zod o Marshmallow) antes de codificar la lógica interna.
@@ -91,10 +91,7 @@ Como agente de IA, DEBES cumplir estrictamente estas normativas al implementar s
 
 - **obra/superpowers (Depuración Sistemática y TDD):**
   - Aplica depuración metódica basada en evidencia: 1) Reproducir el problema con un test automatizado determinista (rojo), 2) Aislar la causa raíz con trazas y pruebas de hipótesis, 3) Aplicar el cambio mínimo necesario, 4) Confirmar que el test pasa a verde sin regresiones.
-- **anthropics/courses (Evaluación Estructurada y Contratos Deterministas):**
-  - Define contratos de entrada/salida y evaluación formal de comportamiento sin ambigüedad en servicios y flujos asíncronos.
-- **modelcontextprotocol/servers (Introspección de Base de Datos y Core Tools):**
-  - Para inspección directa de esquemas, consultas exploratorias y verificación de migraciones, aprovecha los servidores MCP oficiales (PostgreSQL, SQLite, Filesystem) para evitar desincronización entre la base de datos y el código.
+- **Introspección de la base de datos:** inspecciona esquemas y verifica migraciones con el CLI del motor (`psql`, `sqlite3`) o la introspección del ORM. Usa un servidor MCP de base de datos solo si el proyecto ya lo tiene activado.
   - **Higiene y ahorro de tokens MCP:** audita periódicamente el costo `always-on` de servidores MCP con `python scripts/suite.py mcp-audit` y desactiva/activa servidores por demanda con `agy mcp disable <nombre>` / `agy mcp enable <nombre>`.
 - **prisma / ORM Introspection (Modelado y Cero Drift):**
   - Utiliza herramientas de introspección y generación de tipos para sincronizar el diseño de datos (`diseno_db.md`) con las entidades reales de la base de datos de forma reproducible.

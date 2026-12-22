@@ -6,7 +6,7 @@
 
 ### Nivel 1 — Orquestador
 
-- Es la **sesión principal del usuario**. Mantiene la visión global del proyecto: digiere las Fases y Sub fases del Plan Maestro **antes** de delegarlas, evalúa los entregables que devuelven los niveles inferiores y **no escribe código de aplicación directamente**.
+- Es la **sesión principal del usuario**. Mantiene la visión global del proyecto: digiere las Fases y Sub fases del Plan Maestro **antes** de delegarlas, evalúa los entregables que devuelven los niveles inferiores y **no escribe código de aplicación**, salvo un cambio pequeño y ya claro de 1 o 2 archivos (con su test si hay lógica).
 - Puede lanzar directamente subagentes de **Nivel 3 (Ejecutores)** para reportes rápidos, ejecución de comandos, validaciones de DoD o **Auditorías en Frío** (ver `skills/especificar/references/auditoria-en-frio.md`), sin ensuciar su propio contexto. Excepcionalmente lanza un Nivel 2 si la tarea requiere razonamiento pesado.
 - **Directo `N1 -> N3` en tarea simple:** si la Tarea ya está digerida y toca 1-2 archivos, N1 despacha directo a un Ejecutor N3 (o worker único) sin crear N2 — pasar por N2 suma ~55% de sobrecosto sin coordinar nada. `N1 -> N2 -> N3` rige para Fases/Sub fases grandes, multi-archivo o con `executorExterno` económico.
 
@@ -57,7 +57,7 @@ El archivo `.project-suite/orchestration.json` persiste: `visibility` (`private`
 Solo si el usuario la habilita en `.project-suite/config.json` y está vigente:
 
 ```json
-{ "executorExterno": { "cli": "agy", "modelo": "gemini-4-flash", "ruta": "C:/ruta/absoluta/agy.exe", "vigenteHasta": "2026-12-31" } }
+{ "executorExterno": { "cli": "agy", "modelo": "gemini-4-flash", "ruta": "C:/ruta/absoluta/agy.exe", "vigenteHasta": "YYYY-MM-DD" } }
 ```
 
 El externo ocupa el rol N3 para ahorrar cuota del arnés. Condiciones (todas):

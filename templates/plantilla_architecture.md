@@ -1,6 +1,6 @@
-# Plantilla — Documento de Arquitectura (app_estaciones_chile)
+# Plantilla — Documento de Arquitectura — [Nombre del Proyecto]
 
-> **Uso:** copia este archivo a `docs/architecture/` con el nombre apropiado, completa los placeholders `[...]` y elimina las instrucciones en cursiva. El modelo canónico completo es [`docs/architecture/architecture.md`](../architecture/architecture.md) — úsalo como referencia y ejemplo vivo.
+> **Uso:** copia este archivo a `docs/architecture/` con el nombre apropiado, completa los placeholders `[...]` y elimina las instrucciones en cursiva.
 >
 > **Visor interactivo compañero:** compila y verifica este documento con `python scripts/render_arch_html.py docs/architecture/architecture.md -o docs/architecture/architecture.html` (o usa `--check` para auditar sincronía). El archivo `.html` resultante es un explorador visual blueprint offline inspirado en Archify con navegación multi-vista, auto-layout jerárquico, drill-down entre flujos, trazado de rutas conexas, inspector de invariantes y buscador global (`Ctrl+K`).
 >
@@ -87,7 +87,7 @@ Un **Flujo** es una transformación que tiene entrada clara, proceso definido y 
 Para cada decisión tomada, pregunta: *"¿Cuestionaría esto un desarrollador nuevo?"*
 
 - ¿Por qué este motor de BD y no otro? (SQLite vs. Postgres, archivo local vs. servidor)
-- ¿Por qué este modelo de datos y no el más evidente? (CodigoNacional virtual, re-keying por productor, schema homogéneo con NULLs)
+- ¿Por qué este modelo de datos y no el más evidente? (codigo_fuente virtual, re-keying por cliente, schema homogéneo con NULLs)
 - ¿Por qué esta estrategia de actualización? (incremental vs. full-refresh, INSERT OR REPLACE vs. INSERT OR IGNORE)
 - ¿Por qué esta separación? (brutas vs. consumo, 3 fuentes → 2 fuentes en UI)
 - ¿Qué alternativas se descartaron y por qué?

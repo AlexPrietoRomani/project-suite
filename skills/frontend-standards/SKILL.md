@@ -7,7 +7,7 @@ allowed-tools: Read Grep Glob Write Edit
 
 # Estándares de Arquitectura e Ingeniería Frontend
 
-Como agente de IA, DEBES cumplir rigurosamente estos estándares de diseño e ingeniería frontend al construir, modificar o auditar interfaces de usuario. Se basan en principios de arquitectura limpia para el cliente, separación de responsabilidades, accesibilidad (a11y) y Core Web Vitals.
+Aplica estos estándares de diseño e ingeniería frontend al construir, modificar o auditar interfaces de usuario. Se basan en principios de arquitectura limpia para el cliente, separación de responsabilidades, accesibilidad (a11y) y Core Web Vitals.
 
 ## Flujo de Trabajo
 1. **Inspección de Contexto:** Antes de crear componentes, identifica el framework (React, Vue, Svelte, Astro, Solid), el motor de estilos (Tailwind, CSS Modules, Styled Components) y el gestor de estado remoto/local.
@@ -60,7 +60,7 @@ Ningún componente o pantalla que consuma datos asíncronos puede pasar a produc
 - **HTML Semántico Obligatorio:** Usa `<main>`, `<header>`, `<footer>`, `<nav>`, `<aside>`, `<section>`, `<article>`, `<button>` y `<input>` en lugar de construir botones o enlaces con `<div onClick="...">`.
 - **Navegación por Teclado:** Todo elemento interactivo debe ser alcanzable con `Tab`, operable con `Enter` y `Space`, y mantener un indicador de foco visible (`focus-visible`).
 - **Atributos ARIA:** Usa ARIA solo cuando el HTML nativo no proporcione la semántica requerida (`aria-expanded`, `aria-controls`, `aria-label`, `role="alert"`).
-- **Contraste y Escala:** Relación mínima de contraste de 4.5:1 para texto normal (WCAG AA). Los tamaños de fuente y targets táctiles deben ser de mínimo 44x44px en móviles.
+- **Contraste y Escala:** Relación mínima de contraste de 4.5:1 para texto normal (WCAG AA). Los targets táctiles miden al menos 44x44px en móviles.
 
 ---
 
@@ -76,7 +76,7 @@ Ningún componente o pantalla que consuma datos asíncronos puede pasar a produc
 ## 6. Convenciones de Nomenclatura y Archivos
 
 - **Componentes:** `PascalCase.tsx` / `PascalCase.vue` (ej. `UserProfileCard.tsx`).
-- **Hooks:** `usePascalCase.ts` o `useCamelCase.ts` (ej. `useDebounce.ts`, `useAuthSession.ts`).
+- **Hooks:** `useCamelCase.ts` (ej. `useDebounce.ts`, `useAuthSession.ts`).
 - **Utilidades y Servicios:** `kebab-case.ts` (ej. `format-currency.ts`, `api-client.ts`).
 - **Estilos:** Colocados junto al componente (`UserProfileCard.module.css`) o vía utilidades atómicas.
 
@@ -92,9 +92,7 @@ Ningún componente o pantalla que consuma datos asíncronos puede pasar a produc
   - Alternativa **opcional (opt-in)** a `shadcn/ui`/Radix para primitivas *headless* complejas o aplicaciones que requieran *Agent Bridge* (`createAgent` + WebMCP `document.modelContext`) en islas interactivas de Astro o componentes `'use client'` de Next.js.
   - Se pregunta en `/init` (default **no**, flag `--ui-sdk`); nunca se instala por defecto.
   - `npx playwright test` se reserva para suites E2E que el propio proyecto ya mantiene.
-- **awesome-cursorrules (Reglas de Diseño y Frameworks Modernos):**
-  - Aplica convenciones probadas de la comunidad para React/Vue/Svelte/Astro y Tailwind CSS: props inmutables, componentes puros y minimización de re-renders.
-- **Inspección de navegador (CDP, 0-deps):** usa `node scripts/browser_check.mjs <url> inspect|flow|screenshot` para validar navegación, formularios, estados y consola sin servidor MCP. `npx agent-browser diff screenshot` es opcional para comparar píxeles; `npx playwright test` queda para suites E2E propias del proyecto.
+- **Inspección de navegador (CDP, 0-deps):** usa `node scripts/browser_check.mjs inspect|flow|screenshot <url>` para validar navegación, formularios, estados y consola sin servidor MCP. `npx agent-browser diff screenshot` es opcional para comparar píxeles; `npx playwright test` queda para suites E2E propias del proyecto.
 
 ---
 

@@ -7,11 +7,11 @@ allowed-tools: Read Grep
 
 # Estándares de Arquitectura y Código Python
 
-Como agente de IA, DEBES cumplir estrictamente las siguientes normativas de calidad de software (basadas en PEP 8, PEP 257 y Google Style) al trabajar con archivos Python (`.py`).
+Aplica las siguientes normativas de calidad de software (basadas en PEP 8, PEP 257 y Google Style) al trabajar con archivos Python (`.py`).
 
 ## 1. Reglas Generales e Idioma Mixto
-- **Código en Inglés:** Identificadores (variables, funciones, clases, métodos, argumentos, constantes) DEBEN estar estrictamente en inglés. No uses abreviaturas crípticas (ej. usa `filtered_df`, NO `dff`).
-- **Documentación en Español:** Todos los comentarios internos (`#`) y cadenas de documentación (`""" """`) DEBEN redactarse en español.
+- **Código en Inglés:** Identificadores (variables, funciones, clases, métodos, argumentos, constantes) van en inglés. No uses abreviaturas crípticas (ej. usa `filtered_df`, NO `dff`).
+- **Documentación en Español:** Todos los comentarios internos (`#`) y cadenas de documentación (`""" """`) van en español.
 - **Tiempos Verbales:** Documenta siempre utilizando el **presente activo** (ej. "Esta función calcula...", NO "Se calculó...").
 
 ## 2. Nomenclatura Estricta (PEP 8)

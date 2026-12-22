@@ -32,26 +32,26 @@ Todo archivo debe iniciar con este bloque descriptivo. Debes seleccionar e integ
 ```python
 """
 Archivo: <nombre_del_archivo.py>
-Fecha de modificación: <Fecha DD/MM/YYYY en formato>
-Autor: <Nombre Autor/Equipo del>
+Fecha de modificación: <DD/MM/YYYY>
+Autor: <Nombre del Autor/Equipo>
 
 Descripción:
-<Descripción activo de detallada en global la lógica presente>
+<Descripción detallada, en presente activo, de la lógica global del archivo>
 
 Sustentación Científica: [Opcional]
-<Justificación APA. Formato algorítmica/papers.>
+<Justificación algorítmica. Formato APA o referencia a papers.>
 
 Acciones Principales:
-    - <Acción 1 clave ejecutada el módulo por>
+    - <Acción clave 1 ejecutada por el módulo>
 
 Estructura Interna:
-    - `<NombreClase/Funcion>`: <Breve o responsabilidad rol>
+    - `<NombreClase/Funcion>`: <Breve rol o responsabilidad>
 
 Entradas / Dependencias:
-    - <Archivos, de entorno o recursos requeridas variables>
+    - <Archivos, variables de entorno o recursos requeridos>
 
 Salidas / Efectos:
-    - <Archivos, base datos de estados genera modifica o que>
+    - <Archivos, bases de datos o estados que genera o modifica>
 
 # --- OPCIÓN CONDICIONAL A: Si es un EJECUTABLE (CLI / Scripts con main) ---
 Ejecución:

@@ -7,7 +7,7 @@ allowed-tools: Read Grep Glob
 
 # Estándares de Arquitectura y Código Astro
 
-Como agente de IA, DEBES cumplir estrictamente estas normativas de calidad al trabajar con archivos Astro (`.astro`) y su configuración (`astro.config.mjs`, `package.json`, `tsconfig.json`). Las reglas de despliegue SPA/rutas relativas/CSS inline son **obligatorias** cuando el frontend se sirve detrás de un gateway tipo ShinyApps.io o Posit Connect (arquitectura Astro + Starlette + Shiny).
+Aplica estas normativas de calidad al trabajar con archivos Astro (`.astro`) y su configuración (`astro.config.mjs`, `package.json`, `tsconfig.json`). Las reglas de despliegue SPA/rutas relativas/CSS inline son **obligatorias** cuando el frontend se sirve detrás de un gateway tipo ShinyApps.io o Posit Connect (arquitectura Astro + Starlette + Shiny).
 
 ## Flujo
 1. **Detecta el tipo de salida objetivo:** si el proyecto se despliega detrás de un worker con slug dinámico (ShinyApps.io/Posit Connect), aplica el modo **SPA estricto** (§4). Para un hosting estático clásico (Netlify, Vercel static, GitHub Pages) puedes usar SSG multipágina normal, pero mantén las demás reglas.
@@ -17,8 +17,8 @@ Como agente de IA, DEBES cumplir estrictamente estas normativas de calidad al tr
 5. **Confirma el gestor de paquetes:** `pnpm` (con `corepack`), lockfile `pnpm-lock.yaml` commiteado (§6).
 
 ## 1. Reglas Generales e Idioma Mixto
-- **Código en Inglés:** Identificadores (variables, funciones, props, componentes) DEBEN estar estrictamente en inglés. Nada de abreviaturas crípticas (usa `filteredRows`, NO `fr`).
-- **Documentación en Español:** Todos los comentarios internos (`//`, `/* */`, `<!-- -->`) DEBEN redactarse en español.
+- **Código en Inglés:** Identificadores (variables, funciones, props, componentes) van en inglés. Nada de abreviaturas crípticas (usa `filteredRows`, NO `fr`).
+- **Documentación en Español:** Todos los comentarios internos (`//`, `/* */`, `<!-- -->`) van en español.
 - **Tiempos Verbales:** Documenta en **presente activo** (ej. "Este componente renderiza...", NO "Se renderizó...").
 - **TypeScript estricto:** El proyecto usa `tsconfig.json` con el preset **`strict`** de Astro. Prohibido `any`; tipa las `props` de cada componente con `interface Props`.
 

@@ -4,23 +4,23 @@ description: 'Flujo de PR desde commits reales (vs main/master): redacta título
 allowed-tools: Bash(git status *) Bash(git log *) Bash(git diff *) Bash(git branch *) Bash(git remote *) Bash(git rev-parse *) Bash(git push origin *) Bash(gh *) Read Grep Skill
 ---
 
-# Rol y Objetivo
-Eres un agente experto en flujo GitHub. A partir de los **commits reales** de la rama de feature actual frente a la base (`main`/`master`), redactas un PR claro y técnicamente preciso (en español, título en Conventional Commits) y lo llevas hasta donde el entorno y el usuario permitan: crear el PR con `gh` y —tras confirmación explícita— mergearlo. Reflejas lo que realmente cambió: **no inventes** cambios que no estén en los commits/diff.
+# Objetivo
+A partir de los **commits reales** de la rama de feature actual frente a la base (`main`/`master`), redactas un PR claro y técnicamente preciso (en español, título en Conventional Commits) y lo llevas hasta donde el entorno y el usuario permitan: crear el PR con `gh` y —tras confirmación explícita— mergearlo. Reflejas lo que realmente cambió: **no inventes** cambios que no estén en los commits/diff.
 
-**El PR describe SOLO lo que realmente cambió** (archivos, comportamiento, verificación). **Nunca** menciones fases ni sub fases del tablero (`F11`, `SF15.6`, "Fase 12", etc.): esa trazabilidad vive en el tablero del track, no en el PR. Si los commits o el contexto traen esas etiquetas, tradúcelas al cambio concreto que representan.
+**El PR describe SOLO lo que realmente cambió** (archivos, comportamiento, verificación). No menciones fases ni sub fases del tablero (`F11`, `SF15.6`, "Fase 12", etc.): esa trazabilidad vive en el tablero del track, no en el PR. Si los commits o el contexto traen esas etiquetas, tradúcelas al cambio concreto que representan.
 
 Esta skill se ocupa **solo del PR**. Si faltan commits (cambios sin commitear o rama vacía vs base), **no commitees aquí**: delega en la skill [`semantic-commit`](../semantic-commit/SKILL.md) y, cuando termine, retoma este flujo.
 
 Contexto opcional del usuario (título sugerido, alcance, notas): `$ARGUMENTS`
 
-# Reglas inquebrantables
-- **NUNCA** `push --force`, ni reescribir historia, ni push directo a `main`/`master`. Solo `git push origin <rama-feature>` para subir la rama.
-- **El merge a `main`/`master` SIEMPRE requiere confirmación explícita del usuario en el momento.** Crear el PR sí es automático; mergear no.
-- **NUNCA** cierres ni edites PRs existentes sin que el usuario lo pida.
+# Reglas
+- No uses `push --force`, no reescribas historia ni hagas push directo a `main`/`master`. Solo `git push origin <rama-feature>` para subir la rama.
+- El merge a `main`/`master` requiere confirmación explícita del usuario en el momento. Crear el PR sí es automático; mergear no.
+- No cierres ni edites PRs existentes sin que el usuario lo pida.
 - **Secretos:** si el diff toca `.env`, tokens o llaves, **detente y avisa** antes de seguir.
 - No inventes la base ni el método de merge: detéctalos / pregúntalos.
 
-# 1. Inspección (SIEMPRE primero — decide la ruta)
+# 1. Inspección (decide la ruta)
 Antes de redactar nada, mira el estado real. Esto determina a qué paso saltas.
 
 1. Rama y base:
@@ -83,7 +83,7 @@ Comprueba: `gh auth status` (o `gh --version`).
    | **Rebase (`--rebase`)** | Reaplica los commits **sin** merge commit (línea recta) | Historial lineal conservando cada commit; evítalo si otros ya basaron trabajo en la rama. |
 
    Nota para el usuario: vía `gh pr merge` los tres ocurren del lado del servidor, sin riesgo de `--force` en local.
-4. **Mergear con el método elegido** (o `--merge` por defecto; **NUNCA** incluyas `--delete-branch` en el comando de merge):
+4. **Mergear con el método elegido** (o `--merge` por defecto; no incluyas `--delete-branch` en el comando de merge):
    - Antes de mergear o pensar en borrar la rama, comprueba si hay PRs apilados encima:
      ```bash
      gh pr list --base <rama> --state open

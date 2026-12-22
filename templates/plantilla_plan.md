@@ -107,7 +107,7 @@ Este proceso metodológico consta de:
     - **Diccionario de Tablas/Colecciones:** Detalle de columnas/campos, tipos de datos, restricciones (unicidad, nulidad), índices requeridos y valores por defecto.
     - **Matriz de Accesos:** Mapear qué módulos/servicios de la aplicación realizan operaciones de lectura/escritura en cada recurso.
     - **Sistema de Migraciones:** Elegir y configurar una herramienta para el versionado de base de datos (ej. Alembic, Prisma, Flyway) que permita aplicar y revertir cambios reproduciblemente en todos los entornos.
-4.  **Derivación de Tareas:** Del documento de diseño de DB resultante se generarán directamente las sub fases y tareas en `tareas.md` (Fase de Base de Datos y Persistencia).
+4.  **Derivación de Tareas:** Del documento de diseño de DB resultante se generarán directamente las sub fases y tareas en `fases/FNN-*.md` (Fase de Base de Datos y Persistencia).
 
 ---
 

@@ -7,7 +7,7 @@ allowed-tools: Read Grep Glob
 
 # Estándares de Arquitectura y Código TypeScript/Node
 
-Como agente de IA, DEBES cumplir estrictamente estas normativas de calidad al trabajar con archivos TypeScript (`.ts`, `.tsx`). Se basan en el `tsconfig` estricto oficial, ESLint + Prettier y las convenciones idiomáticas del ecosistema Node/pnpm.
+Aplica estas normativas de calidad al trabajar con archivos TypeScript (`.ts`, `.tsx`). Se basan en el `tsconfig` estricto oficial, ESLint + Prettier y las convenciones idiomáticas del ecosistema Node/pnpm.
 
 ## Flujo
 1. Antes de escribir, identifica el `tsconfig.json` y el `package.json` del proyecto: confirma que el modo estricto está activo y detecta el runner de tests (Vitest o Jest) y el gestor de paquetes (`pnpm`).
@@ -15,8 +15,8 @@ Como agente de IA, DEBES cumplir estrictamente estas normativas de calidad al tr
 3. Materializa los tests junto al código según la sección 7 y verifica que lint/format pasan sin warnings (sección 8) antes de dar la tarea por cerrada.
 
 ## 1. Reglas Generales e Idioma Mixto
-- **Código en Inglés:** Identificadores (variables, funciones, clases, métodos, argumentos, tipos, interfaces, enums) DEBEN estar estrictamente en inglés. No uses abreviaturas crípticas (ej. usa `filteredRows`, NO `fr`).
-- **Documentación en Español:** Todos los comentarios internos (`//`) y bloques TSDoc/JSDoc (`/** */`) DEBEN redactarse en español.
+- **Código en Inglés:** Identificadores (variables, funciones, clases, métodos, argumentos, tipos, interfaces, enums) van en inglés. No uses abreviaturas crípticas (ej. usa `filteredRows`, NO `fr`).
+- **Documentación en Español:** Todos los comentarios internos (`//`) y bloques TSDoc/JSDoc (`/** */`) van en español.
 - **Tiempos Verbales:** Documenta siempre en **presente activo** (ej. "Esta función calcula...", NO "Se calculó...").
 
 ## 2. Nomenclatura Estricta

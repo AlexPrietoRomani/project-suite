@@ -75,7 +75,7 @@ Si no sabes nombrar la dirección, no empieces: el resultado por defecto será
 con sombra suave, Inter en todo, iconos emoji, espaciado uniforme sin ritmo,
 titulares sin carácter, cero jerarquía. Al detectarlas: `critique` (§3).
 
-Antes de `critique` o `polish`, cuando haya una URL local/remota accesible, recoge evidencia estructural y de consola sin captura con `node scripts/browser_check.mjs <url> inspect`. Genera `node scripts/browser_check.mjs <url> screenshot --out <png>` solo bajo demanda o si el diff modifica UI; `npx agent-browser diff screenshot` es una alternativa opcional para diff visual por píxeles.
+Antes de `critique` o `polish`, cuando haya una URL local/remota accesible, recoge evidencia estructural y de consola sin captura con `node scripts/browser_check.mjs inspect <url>`. Genera `node scripts/browser_check.mjs screenshot <url> --out <png>` solo bajo demanda o si el diff modifica UI; `npx agent-browser diff screenshot` es una alternativa opcional para diff visual por píxeles.
 
 ## 3. Vocabulario de refinamiento
 
