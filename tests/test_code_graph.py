@@ -1239,6 +1239,55 @@ class TestResolucionDeEnlaces(unittest.TestCase):
         })
         self.assertEqual(links, {("src/a.ts", "pinta", "src/dos.ts"), ("src/b.ts", "pinta", "src/uno.ts")})
 
+    def test_sync_file_deja_los_mismos_enlaces_que_el_recalculo_completo(self) -> None:
+        """Editar, crear o borrar un archivo no pierde alias, imports ni rutas con punto."""
+        repo, _ = self._links({
+            "m.py": "def f():\n    return 1\n\n\ndef h():\n    return 1\n",
+            "a.py": "from m import f as g\n\n\ndef usa():\n    return g()\n",
+            "b.py": "from m import h\n\nTABLA = [h]\n",
+            "u.ts": "export function pinta() { return 1; }\n",
+            "v.ts": "import { pinta as p } from './u';\nexport function w() {\n  return p();\n}\n",
+            "q.sql": "CREATE TABLE ventas (id INT);\n",
+            "r.sql": "CREATE VIEW v AS SELECT * FROM esquema.ventas;\n",
+        })
+        links = (
+            "SELECT e.src_file, e.dst_name, e.kind, e.ambiguous, n.file_path, n.qualname"
+            " FROM edges e LEFT JOIN nodes n ON n.id = e.dst_id ORDER BY 1, 2, 3, 5, 6"
+        )
+        steps = [
+            ("m.py", "# nota\ndef f():\n    return 1\n\n\ndef h():\n    return 1\n"),
+            ("m.py", "def h():\n    return 1\n"),
+            ("m.py", "def h():\n    return 1\n\n\ndef f():\n    return 2\n"),
+            ("u.ts", "// nota\nexport function pinta() { return 1; }\n"),
+            ("q.sql", "-- nota\nCREATE TABLE ventas (id INT);\n"),
+            ("otro/m.py", "def f():\n    return 3\n"),
+            ("m.py", None),
+        ]
+        for name, content in steps:
+            with self.subTest(archivo=name, contenido=content):
+                if content is None:
+                    (repo / name).unlink()
+                else:
+                    _write(repo / name, content)
+                code_graph.sync_file(repo, name)
+                incremental = _db_rows(_db_path(repo), links)
+                code_graph.sync_graph(repo, force=True)
+                self.assertEqual(incremental, _db_rows(_db_path(repo), links))
+
+    def test_consulta_repara_enlaces_colgados(self) -> None:
+        """Un indice con destinos borrados se repara solo en la siguiente consulta."""
+        repo, _ = self._links({
+            "m.py": "def f():\n    return 1\n",
+            "a.py": "from m import f as g\n\n\ndef usa():\n    return g()\n",
+        })
+        conn = sqlite3.connect(str(_db_path(repo)))
+        try:
+            conn.execute("UPDATE edges SET dst_id = 99999 WHERE dst_id IS NOT NULL")
+            conn.commit()
+        finally:
+            conn.close()
+        self.assertEqual([row["name"] for row in code_graph.query_callers(repo, "f", 1)], ["usa"])
+
     def test_enlace_se_retira_al_volverse_dudoso(self) -> None:
         """Si aparece un segundo homonimo, el enlace anterior no se queda pegado."""
         repo, links = self._links({

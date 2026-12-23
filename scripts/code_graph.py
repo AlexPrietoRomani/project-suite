@@ -1598,26 +1598,38 @@ def _resolve_all_edges(conn: sqlite3.Connection) -> None:
     _resolve_edges(conn, edges)
 
 
+def _has_dangling_edges(conn: sqlite3.Connection) -> bool:
+    """True si algun enlace apunta a un simbolo que ya no existe."""
+    return conn.execute(
+        "SELECT 1 FROM edges WHERE dst_id IS NOT NULL"
+        " AND dst_id NOT IN (SELECT id FROM nodes) LIMIT 1"
+    ).fetchone() is not None
+
+
 def _resolve_edges_for_file(
     conn: sqlite3.Connection, rel_path: str, affected_names: set[str]
 ) -> None:
     """Como `_resolve_all_edges`, pero solo sobre las aristas afectadas por un archivo.
 
-    Incluye las salientes de `rel_path` y, si `affected_names` no esta vacio,
-    las de otros archivos cuyo `dst_name` este en ese conjunto.
+    Son las salientes de `rel_path` y las que buscan un nombre de
+    `affected_names`. El nombre buscado puede no ser `dst_name`: con un alias
+    (`import f as g`) esta al final de `origin`, y en `m.f`, al final de la ruta.
     """
+    # shortcut: un archivo nuevo o borrado puede cambiar a que archivo apunta un import aunque
+    # no defina el nombre buscado; eso se corrige en el siguiente `sync_graph` con cambios.
     columns = "SELECT id, dst_name, dst_id, kind, src_file, origin, ambiguous FROM edges"
+    edges = {row["id"]: row for row in conn.execute(f"{columns} WHERE src_file = ?", (rel_path,))}
+    for name in affected_names:
+        edges.update((row["id"], row) for row in conn.execute(f"{columns} WHERE dst_name = ?", (name,)))
     if affected_names:
-        placeholders = ",".join("?" * len(affected_names))
-        edges = conn.execute(
-            f"{columns} WHERE src_file = ? OR dst_name IN ({placeholders})",
-            (rel_path, *sorted(affected_names)),
-        ).fetchall()
-    else:
-        edges = conn.execute(
-            f"{columns} WHERE src_file = ?", (rel_path,)
-        ).fetchall()
-    _resolve_edges(conn, edges)
+        tails = tuple(sep + name for name in affected_names for sep in ".:/#")
+        for row in conn.execute(
+            f"{columns} WHERE origin NOT IN ('', ?, ?, ?) OR dst_name GLOB '*[.:/]*'", (ATTR, SELF, STAR)
+        ):
+            origin = row["origin"] or ""
+            if origin.endswith(tails) or origin in affected_names or row["dst_name"].endswith(tails):
+                edges[row["id"]] = row
+    _resolve_edges(conn, list(edges.values()))
 
 
 def _resolve_edges(conn: sqlite3.Connection, edges: list) -> None:
@@ -1958,7 +1970,7 @@ def sync_graph(
                 )
             stats["indexed_files"] += 1
 
-        if stats["indexed_files"] or stats["deleted_files"] or should_force:
+        if stats["indexed_files"] or stats["deleted_files"] or should_force or _has_dangling_edges(conn):
             _resolve_all_edges(conn)
         _store_last_head(conn, root.resolve())
         conn.execute(
