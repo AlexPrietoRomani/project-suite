@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.19.3-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.19.4-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837×style=flat-square" alt="npm package">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20opencode%20%7C%20Antigravity%20%7C%20Codex-111111?style=flat-square" alt="Works with Claude Code, opencode, Antigravity and Codex">
   <img src="https://img.shields.io/badge/skills-25-111111?style=flat-square" alt="25 skills">
@@ -80,6 +80,10 @@ Since **1.12.0**, one deterministic Node engine (`hooks/project-suite-guardrails
 - **Git-aware walk extended (1.15.2):** the same git-aware traversal that respects `.gitignore` and excludes worktrees now extends to `repo_map.py`, `auditar_coherencia.py`, `memory_store.py` and `code_graph.py`; `architecture.html` is resynchronized.
 - **Full reindex (1.17.1):** `code_graph.py index --force` / `--rebuild` ignores `mtime`/`sha256` for a complete rebuild, and the indexer auto-reindexes fully when `extractor_version` in `meta` changes; calls inside template strings are now indexed, TypeScript generics are distinguished from `RENDERS` edges, and `ctx_graph action=find` ranks multi-word queries matching `snake_case`/`camelCase` sub-tokens.
 - **Prompt-graph hook timeout (1.17.2):** to activate the opt-in `UserPromptSubmit` hook, set `hooks.promptGraphContext: true` and `hooks.promptGraphContextTimeoutMs: 500` in `.project-suite/config.json`; the hook reads `.project-suite/codegraph-prompt-index.json` directly (no Python) and stops at that time cap.
+
+### 1.19.4 — `scripts/` shipped in the npm package
+
+- **v1.19.4:** the npm package now ships `scripts/` for OpenCode v2 (clean tarball: no `__pycache__`, `.pyc` or `test_*.py`); `sync_file` resolves in bounded `O(file)` time, and `ctx_graph action=find` returns no sub-token noise for single-identifier queries.
 
 ### 1.19.3 — hook parity across harnesses
 
@@ -381,7 +385,7 @@ Example `.codex-plugin/plugin.json`:
 ```json
 {
   "name": "project-suite",
-  "version": "1.19.3",
+  "version": "1.19.4",
   "description": "Spec-driven project scaffolder and governor",
   "skills": "./skills/",
   "commands": "./commands/",

@@ -1,6 +1,8 @@
-# Arquitectura — project-suite (v1.19.3)
+# Arquitectura — project-suite (v1.19.4)
 
 > Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).
+>
+> **PATCH v1.19.4:** empaquetado de `scripts/` en npm para OpenCode v2 (tarball sin `__pycache__`/`.pyc`/`test_*.py`); resolución acotada `O(archivo)` en `sync_file` y `ctx_graph action=find` sin ruido por sub-tokens en consultas de identificador único.
 >
 > **PATCH v1.19.3:** paridad de hooks en los 4 harnesses (Claude Code, Codex, Antigravity, OpenCode v1/v2): Antigravity `PreInvocation` (`/modo` + `promptGraphContext`) y `PreToolUse` `invoke_subagent` (`reglas.md` en subagentes); OpenCode `promptGraphContext` en `context` y `reglas.md` en la tool `task`.
 >
@@ -35,7 +37,7 @@ flowchart TB
         U1["👤 Desarrollador\n(Claude Code / opencode / Antigravity / Codex)"]
     end
 
-    subgraph Sistema["🖥️ project-suite v1.19.3"]
+    subgraph Sistema["🖥️ project-suite v1.19.4"]
         PLUGIN["Skills + Comandos + Hooks + Compiladores HTML"]
     end
 
