@@ -1,6 +1,8 @@
-# Arquitectura — project-suite (v1.19.4)
+# Arquitectura — project-suite (v1.19.5)
 
 > Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).
+>
+> **PATCH v1.19.5:** `sync_file` conserva los enlaces por alias, import de ruta con puntos y nombre cualificado (mismo resultado que el recálculo completo); `sync_graph` repara índices con destinos borrados.
 >
 > **PATCH v1.19.4:** empaquetado de `scripts/` en npm para OpenCode v2 (tarball sin `__pycache__`/`.pyc`/`test_*.py`); resolución acotada `O(archivo)` en `sync_file` y `ctx_graph action=find` sin ruido por sub-tokens en consultas de identificador único.
 >
@@ -37,7 +39,7 @@ flowchart TB
         U1["👤 Desarrollador\n(Claude Code / opencode / Antigravity / Codex)"]
     end
 
-    subgraph Sistema["🖥️ project-suite v1.19.4"]
+    subgraph Sistema["🖥️ project-suite v1.19.5"]
         PLUGIN["Skills + Comandos + Hooks + Compiladores HTML"]
     end
 
