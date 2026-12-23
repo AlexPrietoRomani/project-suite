@@ -1298,10 +1298,17 @@ def sync_file(
         if resolved_db.is_file():
             conn = _connect(resolved_db)
             try:
+                old_names = {
+                    row[0]
+                    for row in conn.execute(
+                        "SELECT name FROM nodes WHERE file_path = ?",
+                        (relative_path.as_posix(),),
+                    )
+                }
                 stats["deleted_files"] = _delete_file_rows(
                     conn, [relative_path.as_posix()]
                 )
-                _resolve_all_edges(conn)
+                _resolve_edges_for_file(conn, relative_path.as_posix(), old_names)
                 conn.commit()
                 _write_prompt_index(conn, resolved_db)
                 stats["nodes"] = conn.execute("SELECT COUNT(*) FROM nodes").fetchone()[0]
@@ -1338,6 +1345,7 @@ def sync_file(
 
     conn = _connect(resolved_db)
     try:
+        affected_names: set[str] = set()
         old = conn.execute("SELECT sha256 FROM files WHERE path = ?", (rel,)).fetchone()
         if old is not None and old[0] == digest and not force:
             conn.execute(
@@ -1347,6 +1355,12 @@ def sync_file(
             stats["skipped_files"] = 1
             stats["updated_files"] = 1
         else:
+            old_names = {
+                row[0]
+                for row in conn.execute(
+                    "SELECT name FROM nodes WHERE file_path = ?", (rel,)
+                )
+            }
             if old is not None:
                 node_ids = [
                     row[0]
@@ -1399,11 +1413,13 @@ def sync_file(
                         edge["kind"], edge["line"], edge.get("via", ""), edge["origin"],
                     ),
                 )
+            new_names = {node["name"] for node in nodes}
+            affected_names = old_names | new_names
             stats["indexed_files"] = 1
         version = conn.execute("SELECT value FROM meta WHERE key = 'extractor_version'").fetchone()
         # Un indice de otra version no trae `origin`: la proxima consulta lo rehace entero.
         if version is None or version[0] == EXTRACTOR_VERSION:
-            _resolve_all_edges(conn)
+            _resolve_edges_for_file(conn, rel, affected_names)
         conn.commit()
         _write_prompt_index(conn, resolved_db)
         stats["nodes"] = conn.execute("SELECT COUNT(*) FROM nodes").fetchone()[0]
@@ -1576,6 +1592,36 @@ def _resolve_all_edges(conn: sqlite3.Connection) -> None:
     importado y, por ultimo, un nombre unico en el lenguaje que no sea de un test
     ni de la biblioteca estandar. Si hay candidatos sin respaldo, `ambiguous = 1`.
     """
+    edges = conn.execute(
+        "SELECT id, dst_name, dst_id, kind, src_file, origin, ambiguous FROM edges"
+    ).fetchall()
+    _resolve_edges(conn, edges)
+
+
+def _resolve_edges_for_file(
+    conn: sqlite3.Connection, rel_path: str, affected_names: set[str]
+) -> None:
+    """Como `_resolve_all_edges`, pero solo sobre las aristas afectadas por un archivo.
+
+    Incluye las salientes de `rel_path` y, si `affected_names` no esta vacio,
+    las de otros archivos cuyo `dst_name` este en ese conjunto.
+    """
+    columns = "SELECT id, dst_name, dst_id, kind, src_file, origin, ambiguous FROM edges"
+    if affected_names:
+        placeholders = ",".join("?" * len(affected_names))
+        edges = conn.execute(
+            f"{columns} WHERE src_file = ? OR dst_name IN ({placeholders})",
+            (rel_path, *sorted(affected_names)),
+        ).fetchall()
+    else:
+        edges = conn.execute(
+            f"{columns} WHERE src_file = ?", (rel_path,)
+        ).fetchall()
+    _resolve_edges(conn, edges)
+
+
+def _resolve_edges(conn: sqlite3.Connection, edges: list) -> None:
+    """Aplica la logica de `_resolve_all_edges` unicamente sobre `edges`."""
     by_name: dict[tuple[str, str], list[sqlite3.Row]] = {}
     in_file: dict[tuple[str, str], int] = {}
     # Lo de nivel superior primero: un `f` anidado no tapa al `f` del modulo.
@@ -1602,15 +1648,14 @@ def _resolve_all_edges(conn: sqlite3.Connection) -> None:
                 module_cache[key] = (origin.rsplit(".", 1)[-1], modules.python(origin, src_file))
         return module_cache[key]
 
-    edges = conn.execute(
-        "SELECT id, dst_name, dst_id, kind, src_file, origin, ambiguous FROM edges"
-    ).fetchall()
     imported_files: dict[str, set[str]] = {}
-    for row in edges:
-        if row["kind"] == "IMPORTS" and row["origin"]:
-            place = imported(row["origin"], row["src_file"])[1]
-            if place:
-                imported_files.setdefault(row["src_file"], set()).update(place[0])
+    for row in conn.execute(
+        "SELECT src_file, origin FROM edges"
+        " WHERE kind = 'IMPORTS' AND origin IS NOT NULL AND origin != ''"
+    ):
+        place = imported(row["origin"], row["src_file"])[1]
+        if place:
+            imported_files.setdefault(row["src_file"], set()).update(place[0])
 
     def lookup(name: str, origin: str, kind: str, src_file: str) -> tuple[int | None, int]:
         """Devuelve (id del destino, 1 si hay candidatos sin confirmar)."""
@@ -2114,8 +2159,15 @@ def query_find(
             def _tokens(value: object) -> set[str]:
                 return set(_split_identifier_tokens(str(value or "")).lower().split())
 
+            single_term = bool(q) and not any(ch.isspace() for ch in q)
+            strong_ids: set[int] = set()
             ranked = []
             for item in candidates.values():
+                if single_term and q_lower in " ".join(
+                    str(item.get(field) or "").lower()
+                    for field in ("name", "qualname", "file_path", "signature", "docstring")
+                ):
+                    strong_ids.add(item["id"])
                 name_tokens = _tokens(item.get("name"))
                 file_tokens = _tokens(item.get("file_path"))
                 sig_tokens = _tokens(item.get("signature"))
@@ -2141,6 +2193,10 @@ def query_find(
                     str(item.get("file_path") or ""), item.get("line_start") or 0,
                     str(item.get("name") or ""), item,
                 ))
+            # Consulta de identificador unico: con un match fuerte, fuera el ruido
+            # que solo coincide por un sub-token parcial (ej. "item" en handleItem).
+            if single_term and strong_ids:
+                ranked = [entry for entry in ranked if entry[7]["id"] in strong_ids]
             ranked.sort(key=lambda entry: entry[:7])
             rows = [entry[7] for entry in ranked[: max(1, limit)]]
         if identifiers:

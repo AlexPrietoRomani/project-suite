@@ -269,6 +269,55 @@ class TestIncrementalSync(unittest.TestCase):
             }
             self.assertIn("fresh_caller", names)
 
+    def test_sync_file_resolucion_acotada_sin_resolve_all_edges(self) -> None:
+        """sync_file no usa _resolve_all_edges y refresca salientes y entrantes."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _write(repo / "b.py", "def helper():\n    return 1\n")
+            _write(repo / "a.py", "def usuario(x):\n    return x.helper()\n")
+            code_graph.sync_graph(repo)
+            db_path = _db_path(repo)
+
+            def edge(src_file: str, dst_name: str) -> tuple:
+                """(dst_id, ambiguous, archivo destino) de una arista CALLS."""
+                rows = _db_rows(
+                    db_path,
+                    "SELECT e.dst_id, e.ambiguous, n.file_path FROM edges e"
+                    " LEFT JOIN nodes n ON n.id = e.dst_id"
+                    " WHERE e.kind = 'CALLS' AND e.src_file = ? AND e.dst_name = ?"
+                    " ORDER BY e.id",
+                    (src_file, dst_name),
+                )
+                self.assertEqual(len(rows), 1)
+                return rows[0]
+
+            self.assertEqual(edge("a.py", "helper")[1:], (0, "b.py"))
+            with mock.patch.object(code_graph, "_resolve_all_edges") as resolve_all:
+                # Renombrar helper -> renamed en b.py: la entrante de a.py se suelta.
+                _write(repo / "b.py", "def renamed():\n    return 1\n")
+                code_graph.sync_file(repo, "b.py")
+                resolve_all.assert_not_called()
+                self.assertIsNone(edge("a.py", "helper")[0])
+
+                # Reanadir helper en b.py con saliente a renamed: ambas se enlazan.
+                _write(
+                    repo / "b.py",
+                    "def renamed():\n    return 1\n\n\n"
+                    "def helper():\n    return renamed()\n",
+                )
+                code_graph.sync_file(repo, "b.py")
+                resolve_all.assert_not_called()
+                self.assertEqual(edge("a.py", "helper")[1:], (0, "b.py"))
+                self.assertEqual(edge("b.py", "renamed")[1:], (0, "b.py"))
+
+                # Duplicar helper en c.py: la entrante de a.py pasa a ambigua.
+                _write(repo / "c.py", "def helper():\n    return 2\n")
+                code_graph.sync_file(repo, "c.py")
+                resolve_all.assert_not_called()
+                dst_id, ambiguous, _ = edge("a.py", "helper")
+                self.assertIsNone(dst_id)
+                self.assertEqual(ambiguous, 1)
+
     def test_sync_file_elimina_archivo_borrado_o_ignorado(self) -> None:
         """La actualización puntual limpia filas cuando el archivo desaparece o se ignora."""
         import subprocess
@@ -662,6 +711,24 @@ class TestQueries(unittest.TestCase):
             self.assertEqual(
                 [row["name"] for row in by_identifiers["results"]],
                 ["formatPrice", "normalizeItem"],
+            )
+
+    def test_find_identificador_unico_sin_ruido_subtoken(self) -> None:
+        """`normalizeItem` rankea primero y excluye matches solo por el sub-token `item`."""
+        fixture = ROOT / "tests" / "fixtures" / "paridad_codegraph"
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            db = Path(tmp_dir) / "fixture.db"
+            code_graph.sync_graph(fixture, db_path=db)
+            by_name = code_graph.query_find(fixture, "normalizeItem", db_path=db)
+            names = [row["name"] for row in by_name["results"]]
+            self.assertEqual(names[0], "normalizeItem")
+            self.assertNotIn("handleItem", names)
+            self.assertNotIn("processItems", names)
+            # La busqueda por palabra de docstring (termino unico) sigue intacta.
+            by_doc_word = code_graph.query_find(fixture, "Clasifica", db_path=db)
+            self.assertIn(
+                "classify_order",
+                [row["name"] for row in by_doc_word["results"]],
             )
 
     def test_callback_mutation_breaks_ac1(self) -> None:
