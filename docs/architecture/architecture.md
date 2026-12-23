@@ -1,6 +1,8 @@
-# Arquitectura — project-suite (v1.19.2)
+# Arquitectura — project-suite (v1.19.3)
 
 > Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).
+>
+> **PATCH v1.19.3:** paridad de hooks en los 4 harnesses (Claude Code, Codex, Antigravity, OpenCode v1/v2): Antigravity `PreInvocation` (`/modo` + `promptGraphContext`) y `PreToolUse` `invoke_subagent` (`reglas.md` en subagentes); OpenCode `promptGraphContext` en `context` y `reglas.md` en la tool `task`.
 >
 > **MINOR v1.19.0:** el plugin sirve en repos consumidores sin `scripts/` propios. `verificar_dod.py` y `stopGate` resuelven el tablero en este orden: `boardTool` del repo, `scripts/` del repo, script del plugin; `tablero.py --verificar` sale 3 cuando no hay nada que comprobar y eso se reporta como "sin comprobar". Recibo con commit, comando y conteo de tests. Recordatorio adaptado a lo que el repo tiene, reglas (`reglas.md`) y pendientes (`pendientes.md`) por repo, hook `SubagentStart`, respaldos del plan, `--cerrar-worktree`, `locks.py --global` y `doctor.py`.
 >
@@ -33,7 +35,7 @@ flowchart TB
         U1["👤 Desarrollador\n(Claude Code / opencode / Antigravity / Codex)"]
     end
 
-    subgraph Sistema["🖥️ project-suite v1.19.2"]
+    subgraph Sistema["🖥️ project-suite v1.19.3"]
         PLUGIN["Skills + Comandos + Hooks + Compiladores HTML"]
     end
 
