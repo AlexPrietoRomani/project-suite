@@ -56,6 +56,30 @@ function mkOrphanRepo() {
   return dir;
 }
 
+// PS repo con promptGraphContext configurable y un indice de grafo minimo
+// que resuelve el identificador buildPromptGraphContext.
+function mkGraphRepo(promptGraphContext) {
+  const repo = mkPSRepo();
+  const stateDir = path.join(repo, '.project-suite');
+  fs.mkdirSync(stateDir, { recursive: true });
+  fs.writeFileSync(path.join(stateDir, 'codegraph-prompt-index.json'), JSON.stringify({
+    version: 1,
+    byName: {
+      buildpromptgraphcontext: [['buildPromptGraphContext', 'function', 'hooks/project-suite-guardrails.js', 190, 3]],
+    },
+  }));
+  fs.writeFileSync(path.join(stateDir, 'config.json'), JSON.stringify({ hooks: { promptGraphContext } }));
+  return repo;
+}
+
+const RULES_MARKER = 'REGLA-MARKER-opencode-test';
+
+function writeRules(repo) {
+  const stateDir = path.join(repo, '.project-suite');
+  fs.mkdirSync(stateDir, { recursive: true });
+  fs.writeFileSync(path.join(stateDir, 'reglas.md'), `${RULES_MARKER}: respeta las reglas del repo.\n`);
+}
+
 async function withCwd(dir, fn) {
   const saved = process.cwd();
   process.chdir(dir);
@@ -519,6 +543,133 @@ test("v1 event({ event }) logs the stop gate on 'session.idle' and ignores other
 });
 
 // ---------------------------------------------------------------------------
+// Paridad Claude Code: prompt graph context (opt-in) y texto de subagente
+// ---------------------------------------------------------------------------
+
+test("v2 'context' injects [project-suite-ctx] from the last user message; 'compaction' and disabled do not", async () => {
+  const repo = mkGraphRepo(true);
+  await withCwd(repo, async () => {
+    const { hooks } = await runSetup();
+
+    const event = {
+      system: [],
+      messages: [
+        { role: 'user', content: 'algo sin identificadores' },
+        { role: 'assistant', content: 'respuesta' },
+        { role: 'user', content: [{ type: 'text', text: 'revisa buildPromptGraphContext por favor' }] },
+        { role: 'assistant', content: 'otra respuesta' },
+      ],
+    };
+    await hooks['context'](event);
+    assert.ok(event.system.some((part) => part.type === 'text' && part.text.includes('[project-suite-ctx]')),
+      'context debe inyectar el bloque de grafo');
+
+    const compactionEvent = { system: [], prompt: 'revisa buildPromptGraphContext por favor' };
+    await hooks['compaction'](compactionEvent);
+    assert.ok(!compactionEvent.system.some((part) => String(part.text || '').includes('[project-suite-ctx]')),
+      'compaction no debe inyectar el bloque de grafo');
+
+    // prompt como { text } y lastUserInput tambien se aceptan.
+    const byPromptObject = { system: [], prompt: { text: 'revisa buildPromptGraphContext' } };
+    await hooks['context'](byPromptObject);
+    assert.ok(byPromptObject.system.some((part) => String(part.text || '').includes('[project-suite-ctx]')));
+    const byLastUserInput = { system: [], lastUserInput: 'revisa buildPromptGraphContext' };
+    await hooks['context'](byLastUserInput);
+    assert.ok(byLastUserInput.system.some((part) => String(part.text || '').includes('[project-suite-ctx]')));
+
+    // Con promptGraphContext: false no se inyecta, aunque exista el indice.
+    fs.writeFileSync(path.join(repo, '.project-suite', 'config.json'),
+      JSON.stringify({ hooks: { promptGraphContext: false } }));
+    const disabled = { system: [], prompt: 'revisa buildPromptGraphContext por favor' };
+    await hooks['context'](disabled);
+    assert.ok(!disabled.system.some((part) => String(part.text || '').includes('[project-suite-ctx]')),
+      'deshabilitado no debe inyectar el bloque de grafo');
+  });
+});
+
+test("v1 'experimental.chat.system.transform' injects [project-suite-ctx] only when promptGraphContext is on", async () => {
+  const repo = mkGraphRepo(true);
+  await withCwd(repo, async () => {
+    const hooks = await loadServerHooks({ app: { log: () => {} } });
+
+    const output = { system: [] };
+    await hooks['experimental.chat.system.transform'](
+      { messages: [{ role: 'user', parts: [{ type: 'text', text: 'revisa buildPromptGraphContext' }] }] },
+      output
+    );
+    assert.ok(output.system.some((line) => String(line).includes('[project-suite-ctx]')),
+      'v1 debe inyectar el bloque de grafo como string');
+
+    fs.writeFileSync(path.join(repo, '.project-suite', 'config.json'),
+      JSON.stringify({ hooks: { promptGraphContext: false } }));
+    const disabled = { system: [] };
+    await hooks['experimental.chat.system.transform']({ prompt: 'revisa buildPromptGraphContext' }, disabled);
+    assert.ok(!disabled.system.some((line) => String(line).includes('[project-suite-ctx]')),
+      'deshabilitado no debe inyectar el bloque de grafo');
+  });
+});
+
+test("v2 'tool.execute.before' attaches buildSubagentText to task prompts (idempotent; off/foreign untouched)", async () => {
+  const repo = mkPSRepo();
+  writeRules(repo);
+  await withCwd(repo, async () => {
+    const { hooks } = await runSetup();
+
+    const event = { tool: 'task', input: { prompt: 'Haz X' } };
+    await hooks['tool.execute.before'](event);
+    assert.ok(event.input.prompt.startsWith('Haz X\n\n---\n'), 'debe adjuntar el texto de subagente al prompt');
+    assert.ok(event.input.prompt.includes(RULES_MARKER), 'debe incluir .project-suite/reglas.md');
+    const attached = event.input.prompt;
+    await hooks['tool.execute.before'](event);
+    assert.equal(event.input.prompt, attached, 'debe ser idempotente si ya esta incluido');
+
+    const capital = { tool: 'delegate', input: { Prompt: 'Haz Y' } };
+    await hooks['tool.execute.before'](capital);
+    assert.ok(capital.input.Prompt.startsWith('Haz Y\n\n---\n') && capital.input.Prompt.includes(RULES_MARKER),
+      'debe aceptar la clave Prompt');
+
+    const notSubagent = { tool: 'read', input: { prompt: 'Haz Z', file_path: path.join(repo, 'src', 'app.js') } };
+    await hooks['tool.execute.before'](notSubagent);
+    assert.equal(notSubagent.input.prompt, 'Haz Z', 'tools ajenas a subagente no se tocan');
+
+    fs.writeFileSync(path.join(repo, '.project-suite', 'mode'), 'off', 'utf8');
+    const off = { tool: 'task', input: { prompt: 'Haz X' } };
+    await hooks['tool.execute.before'](off);
+    assert.equal(off.input.prompt, 'Haz X', "en modo 'off' no se adjunta nada");
+  });
+
+  const orphan = mkOrphanRepo();
+  // Sin .project-suite/ ni plan no es un repo project-suite: writeRules lo crearia.
+  await withCwd(orphan, async () => {
+    const { hooks } = await runSetup();
+    const foreign = { tool: 'task', input: { prompt: 'Haz X' } };
+    await hooks['tool.execute.before'](foreign);
+    assert.equal(foreign.input.prompt, 'Haz X', 'fuera de project-suite no se adjunta nada');
+  });
+});
+
+test("v1 'tool.execute.before' attaches buildSubagentText to task prompts (idempotent; off untouched)", async () => {
+  const repo = mkPSRepo();
+  writeRules(repo);
+  await withCwd(repo, async () => {
+    const hooks = await loadServerHooks({ app: { log: () => {} } });
+
+    const output = { args: { prompt: 'Haz X' } };
+    await hooks['tool.execute.before']({ tool: 'task' }, output);
+    assert.ok(output.args.prompt.startsWith('Haz X\n\n---\n'), 'debe adjuntar el texto de subagente al prompt');
+    assert.ok(output.args.prompt.includes(RULES_MARKER), 'debe incluir .project-suite/reglas.md');
+    const attached = output.args.prompt;
+    await hooks['tool.execute.before']({ tool: 'task' }, output);
+    assert.equal(output.args.prompt, attached, 'debe ser idempotente si ya esta incluido');
+
+    fs.writeFileSync(path.join(repo, '.project-suite', 'mode'), 'off', 'utf8');
+    const off = { args: { prompt: 'Haz X' } };
+    await hooks['tool.execute.before']({ tool: 'subagent' }, off);
+    assert.equal(off.args.prompt, 'Haz X', "en modo 'off' no se adjunta nada");
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Fase 11: 3-tier orchestration, Orca topology, and Codex manifests
 // ---------------------------------------------------------------------------
 
@@ -654,7 +805,7 @@ test('opencode.json at repo root does not contain duplicate project-suite.mjs pl
   }
 });
 
-test('Codex manifest .codex-plugin/plugin.json and .agents/plugins/marketplace.json match version 1.19.2', () => {
+test('Codex manifest .codex-plugin/plugin.json and .agents/plugins/marketplace.json match version 1.19.3', () => {
   const codexPluginPath = path.join(REPO_ROOT, '.codex-plugin', 'plugin.json');
   const marketplacePath = path.join(REPO_ROOT, '.agents', 'plugins', 'marketplace.json');
   const claudePluginPath = path.join(REPO_ROOT, '.claude-plugin', 'plugin.json');
@@ -668,14 +819,14 @@ test('Codex manifest .codex-plugin/plugin.json and .agents/plugins/marketplace.j
   const claudePlugin = JSON.parse(fs.readFileSync(claudePluginPath, 'utf8'));
 
   assert.equal(codexPlugin.name, 'project-suite');
-  assert.equal(codexPlugin.version, '1.19.2');
+  assert.equal(codexPlugin.version, '1.19.3');
   assert.equal(codexPlugin.skills, './skills/');
   assert.equal(codexPlugin.commands, './commands/');
 
   const suiteEntry = marketplace.plugins.find((p) => p.name === 'project-suite');
   assert.ok(suiteEntry, 'project-suite must be present in marketplace.plugins');
-  assert.equal(suiteEntry.version, '1.19.2');
+  assert.equal(suiteEntry.version, '1.19.3');
 
-  assert.equal(claudePlugin.version, '1.19.2');
+  assert.equal(claudePlugin.version, '1.19.3');
   assert.equal(codexPlugin.version, claudePlugin.version);
 });

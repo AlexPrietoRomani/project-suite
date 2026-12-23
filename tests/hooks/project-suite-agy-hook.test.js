@@ -128,3 +128,105 @@ test('Stop allows the turn when stopGate is warn', () => {
 
   assert.deepEqual(runHook({ hookEventName: 'Stop', continuationActive: false }, repo), {});
 });
+
+function setupGraphContext(repo, { enabled }) {
+  fs.mkdirSync(path.join(repo, '.project-suite'), { recursive: true });
+  fs.writeFileSync(
+    path.join(repo, '.project-suite', 'config.json'),
+    JSON.stringify({ hooks: { promptGraphContext: enabled } })
+  );
+  fs.writeFileSync(
+    path.join(repo, '.project-suite', 'codegraph-prompt-index.json'),
+    JSON.stringify({
+      version: 1,
+      byName: {
+        buildpromptgraphcontext: [['buildPromptGraphContext', 'function', 'hooks/project-suite-guardrails.js', 190, 3]],
+      },
+    })
+  );
+}
+
+test('PreInvocation injects graph context at invocationNum 0 when promptGraphContext is on', () => {
+  const repo = mkRepo();
+  setupGraphContext(repo, { enabled: true });
+  const output = runHook(
+    { hookEventName: 'PreInvocation', invocationNum: 0, lastUserInput: 'revisa buildPromptGraphContext por favor' },
+    repo
+  );
+  assert.ok(Array.isArray(output.injectSteps));
+  assert.match(output.injectSteps[0].systemMessage.systemMessage, /buildPromptGraphContext/);
+  assert.match(output.injectSteps[0].systemMessage.systemMessage, /hooks\/project-suite-guardrails\.js:190/);
+});
+
+test('PreInvocation does not re-inject after intermediate tool calls (invocationNum > 0)', () => {
+  const repo = mkRepo();
+  setupGraphContext(repo, { enabled: true });
+  const output = runHook(
+    { hookEventName: 'PreInvocation', invocationNum: 1, lastUserInput: 'revisa buildPromptGraphContext por favor' },
+    repo
+  );
+  assert.deepEqual(output, {});
+});
+
+test('PreInvocation is silent when promptGraphContext is off', () => {
+  const repo = mkRepo();
+  setupGraphContext(repo, { enabled: false });
+  const output = runHook(
+    { hookEventName: 'PreInvocation', invocationNum: 0, lastUserInput: 'revisa buildPromptGraphContext por favor' },
+    repo
+  );
+  assert.deepEqual(output, {});
+});
+
+test('PreInvocation persists /modo switch inside a project-suite repo', () => {
+  const repo = mkRepo();
+  const output = runHook(
+    { hookEventName: 'PreInvocation', invocationNum: 0, lastUserInput: '/modo relajado' },
+    repo
+  );
+  assert.deepEqual(output, {});
+  assert.equal(fs.readFileSync(path.join(repo, '.project-suite', 'mode'), 'utf8'), 'relajado');
+});
+
+function setupReglas(repo) {
+  fs.mkdirSync(path.join(repo, '.project-suite'), { recursive: true });
+  fs.writeFileSync(path.join(repo, '.project-suite', 'reglas.md'), 'Regla de prueba del repo.');
+}
+
+test('PreToolUse invoke_subagent overwrites Prompt with the subagent rules', () => {
+  const repo = mkRepo();
+  setupReglas(repo);
+  const output = runHook(
+    {
+      hookEventName: 'PreToolUse',
+      toolCall: { name: 'invoke_subagent', args: { Prompt: 'Haz X' } },
+    },
+    repo
+  );
+  assert.equal(output.decision, 'allow');
+  assert.ok(output.overwrite && typeof output.overwrite.Prompt === 'string');
+  assert.match(output.overwrite.Prompt, /^Haz X\n\n---\n/);
+  assert.match(output.overwrite.Prompt, /\.project-suite\/reglas\.md/);
+
+  // Idempotent: a Prompt that already carries the rules is not duplicated.
+  const again = runHook(
+    {
+      hookEventName: 'PreToolUse',
+      toolCall: { name: 'invoke_subagent', args: { Prompt: output.overwrite.Prompt } },
+    },
+    repo
+  );
+  assert.deepEqual(again, { decision: 'allow' });
+});
+
+test('PreToolUse invoke_subagent outside a project-suite repo allows without overwrite', () => {
+  const repo = mkRepo({ plan: false });
+  const output = runHook(
+    {
+      hookEventName: 'PreToolUse',
+      toolCall: { name: 'invoke_subagent', args: { Prompt: 'Haz X' } },
+    },
+    repo
+  );
+  assert.deepEqual(output, { decision: 'allow' });
+});

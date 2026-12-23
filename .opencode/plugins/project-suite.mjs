@@ -46,12 +46,13 @@ const {
   normalizeMode,
   getToolsConfig,
 } = require('../../hooks/project-suite-config');
-const { ensureModeFile, buildSessionText } = require('../../hooks/project-suite-runtime');
+const { ensureModeFile, buildSessionText, buildSubagentText } = require('../../hooks/project-suite-runtime');
 const {
   checkSpecWriteGuard,
   backupPlanFile,
   runPostEditLint,
   evaluateStopGate,
+  buildPromptGraphContext,
 } = require('../../hooks/project-suite-guardrails');
 const { parseCommandFile, parseSkillFile } = require('./project-suite-frontmatter.cjs');
 
@@ -128,6 +129,59 @@ function isWriteTool(name) {
   return typeof name === 'string' && WRITE_TOOL_RE.test(name);
 }
 
+const SUBAGENT_TOOL_RE = /^(task|subagent|delegate|invoke_subagent)$/i;
+
+function isSubagentTool(name) {
+  return typeof name === 'string' && SUBAGENT_TOOL_RE.test(name);
+}
+
+function textFromBlocks(blocks) {
+  if (!Array.isArray(blocks)) return '';
+  return blocks
+    .filter((b) => b && typeof b.text === 'string' && (b.type === 'text' || b.type === undefined))
+    .map((b) => b.text)
+    .join('');
+}
+
+// OpenCode V1/V2 payloads carry the last user prompt in different shapes;
+// be permissive and never fail.
+function extractLastUserPrompt(event) {
+  try {
+    if (!event || typeof event !== 'object') return '';
+    const prompt = event.prompt;
+    if (typeof prompt === 'string' && prompt) return prompt;
+    if (prompt && typeof prompt === 'object' && typeof prompt.text === 'string' && prompt.text) return prompt.text;
+    if (typeof event.lastUserInput === 'string' && event.lastUserInput) return event.lastUserInput;
+    if (Array.isArray(event.messages)) {
+      for (let i = event.messages.length - 1; i >= 0; i--) {
+        const msg = event.messages[i];
+        if (!msg || msg.role !== 'user') continue;
+        if (typeof msg.content === 'string' && msg.content) return msg.content;
+        const fromContent = textFromBlocks(msg.content);
+        if (fromContent) return fromContent;
+        const fromParts = textFromBlocks(msg.parts);
+        if (fromParts) return fromParts;
+        if (typeof msg.text === 'string' && msg.text) return msg.text;
+        return '';
+      }
+    }
+    return '';
+  } catch (e) {
+    return '';
+  }
+}
+
+// Append the subagent rules to a subagent tool's prompt (never block it).
+function attachSubagentText(args) {
+  if (!args || typeof args !== 'object') return;
+  const key = typeof args.prompt === 'string' ? 'prompt'
+    : typeof args.Prompt === 'string' ? 'Prompt' : null;
+  if (!key) return;
+  const extra = buildSubagentText(findRepoRootCached());
+  if (!extra || args[key].includes(extra)) return;
+  args[key] = `${args[key]}\n\n---\n${extra}`;
+}
+
 function warnWith(ctx, message) {
   try {
     if (ctx.client && ctx.client.app && typeof ctx.client.app.log === 'function') {
@@ -177,14 +231,21 @@ export default {
     // system parts, so push one instead of rewriting the tail of another.
     // Summary compaction runs its own hook with the same event shape; without
     // it the compaction request misses the ruleset and the provider prompt cache.
-    const addRuleset = (event) => {
+    const addRuleset = (event, includeGraphContext) => {
       const repoRoot = findRepoRootCached();
       ensureModeFile(repoRoot);
       const text = buildSessionText(repoRoot, null);
       if (text) event.system.push({ type: 'text', text });
+      if (includeGraphContext) {
+        const promptText = extractLastUserPrompt(event);
+        if (promptText) {
+          const graphCtx = buildPromptGraphContext(repoRoot, promptText, getToolsConfig(repoRoot));
+          if (graphCtx && graphCtx.context) event.system.push({ type: 'text', text: graphCtx.context });
+        }
+      }
     };
-    await ctx.session.hook('context', addRuleset);
-    await ctx.session.hook('compaction', addRuleset);
+    await ctx.session.hook('context', (event) => addRuleset(event, true));
+    await ctx.session.hook('compaction', (event) => addRuleset(event, false));
 
     // Guardrails shared with the Claude Code and Antigravity hooks: block
     // spec writes, lint the edited file, and gate the idle stop.
@@ -193,6 +254,10 @@ export default {
     await ctx.tool.hook('execute.before', (event) => {
       const sessionID = event && event.sessionID;
       if (sessionID) continuedSessions.delete(sessionID);
+      if (isSubagentTool(event && event.tool)) {
+        attachSubagentText(event && (event.input || event.args));
+        return;
+      }
       if (!isWriteTool(event && event.tool)) return;
       const repoRoot = findRepoRootCached();
       const result = checkSpecWriteGuard(repoRoot, editedFilePath(event.input), getToolsConfig(repoRoot));
@@ -261,11 +326,16 @@ export default {
       },
 
       // Append the mode ruleset to the system prompt every turn.
-      'experimental.chat.system.transform': async (_input, output) => {
+      'experimental.chat.system.transform': async (input, output) => {
         const repoRoot = findRepoRootCached();
         ensureModeFile(repoRoot);
         const text = buildSessionText(repoRoot, null);
         if (text) output.system.push(text);
+        const promptText = extractLastUserPrompt(input) || extractLastUserPrompt(output);
+        if (promptText) {
+          const graphCtx = buildPromptGraphContext(repoRoot, promptText, getToolsConfig(repoRoot));
+          if (graphCtx && graphCtx.context) output.system.push(graphCtx.context);
+        }
       },
 
       // Persist `/modo <nivel>` — opencode drops the plugin-name prefix from
@@ -278,6 +348,10 @@ export default {
 
       // Same guardrails as V2, on the V1 hook names. Only write tools are gated.
       'tool.execute.before': async (input, output) => {
+        if (isSubagentTool(input && input.tool)) {
+          attachSubagentText((output && output.args) || (input && input.args));
+          return;
+        }
         if (!isWriteTool(input && input.tool)) return;
         const repoRoot = findRepoRootCached();
         const args = (output && output.args) || (input && input.args) || {};
