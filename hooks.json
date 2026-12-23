@@ -36,6 +36,29 @@
       }
     ]
   },
+  "project-suite-prompt-context": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./hooks/project-suite-agy-hook.js",
+        "timeout": 5
+      }
+    ]
+  },
+  "project-suite-subagent-rules": {
+    "PreToolUse": [
+      {
+        "matcher": "invoke_subagent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/project-suite-agy-hook.js",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
   "project-suite-stop-gate": {
     "Stop": [
       {
