@@ -7,28 +7,51 @@ allowed-tools: Read Write Edit Grep Glob
 
 # Diseño frontend distintivo
 
-Define la **dirección estética** antes de escribir código. Complementa a
-`frontend-standards` (arquitectura, estado, a11y, rendimiento): aquélla decide
-*cómo se construye*; ésta decide *cómo se ve y se siente*. Nada de aspecto
-genérico de plantilla: cada interfaz debe parecer pensada para su tema.
+Define **qué debe entender el lector** y luego la **dirección estética**, antes
+de escribir código. Complementa a `frontend-standards` (arquitectura, estado,
+a11y, rendimiento): aquélla decide *cómo se construye*; ésta, *qué se cuenta,
+cómo se ve y cómo se siente*.
 
-## 1. Design Thinking previo al código
+## 1. Antes del código: lector, vida y relato
 
-Antes del primer componente, fija por escrito (basta un comentario o el brief):
+Deduce del pedido **quién lee** y **cuánto vive** la página, y dilo en una línea.
+Pregunta solo si no se puede deducir y cambia el resultado.
 
-1. **Propósito:** ¿qué debe hacer/entender la persona en los primeros 5 segundos?
-2. **Público y contexto:** técnico/ejectivo, escritorio/móvil, uso diario/ocasional.
-3. **Dirección estética:** elige UNA con carácter — editorial, minimalista
-   refinado, industrial/técnico, orgánico, brutalista suave, institucional.
-   Toda decisión posterior (fuente, color, ritmo) debe poder justificarse desde ella.
-4. **Restricciones técnicas:** stack, si hay CDN o va offline, rendimiento,
-   contraste mínimo, modo claro/oscuro.
-5. **Elemento diferenciador:** el único rasgo memorable (un tipo de letra con
-   carácter, un acento cromático inusual, una composición asimétrica). Uno,
-   no cinco: el resto debe ser sobrio para que ése destaque.
+| Quién lee | Qué manda | Qué pasa a segundo plano |
+|---|---|---|
+| **Gerencia / presentación** | Figuras: una idea por pantalla, con título, figura y una línea | Toda tabla o lista por ítem, en un plegado final |
+| **Técnico** | Tablas y mediciones: n, error, intervalo, método, fuente | Texto de contexto y adorno |
+| **Uso diario (herramienta)** | La tarea: qué toca ahora y el botón para hacerlo | Explicaciones, historia |
+| **Público general / guía** | Explicación paso a paso, sin jerga | Datos internos |
 
-Si no sabes nombrar la dirección, no empieces: el resultado por defecto será
-*AI slop* (ver §2).
+| Cuánto vive | Qué exige |
+|---|---|
+| **Desechable** (una vista) | Un archivo, sin dependencias ni arquitectura |
+| **Desplegada** | Estados de carga/error/vacío, a11y, móvil, rendimiento: aplica `frontend-standards` |
+
+**Relato, en todos los casos.** Escribe primero la pregunta del lector, la
+respuesta en una frase y qué debe hacer o decidir. Con eso ordena la página:
+respuesta → prueba principal → por qué → qué hacer → detalle.
+
+- La primera pantalla, sola, dice de qué trata, la conclusión y qué se pide.
+- Cada título es una conclusión («Faltan 3 permisos para cerrar»), no una
+  etiqueta («Estado»). Una idea por sección.
+- Si un gráfico dice lo mismo que un párrafo o una lista, va el gráfico.
+- Para gerencia, cada sección a la vista se cuenta con una figura (SVG o CSS) que se
+  entiende sin leer un párrafo. Si no hay cifras que graficar, sirve un mapa de
+  estados, una línea de tiempo, un recorrido o un antes/después. Una tabla con
+  bordes bonitos no es una figura, y un esquema sin cifras no debe parecer un
+  gráfico de datos: sin barras ni ejes que sugieran un valor. Anima el paso de
+  un estado a otro si ayuda.
+- No vuelques los datos en el orden en que llegaron: agrupa, resume y deja el
+  resto completo en un plegado (`<details>`) u otra vista.
+- Resumir no borra: advertencias, «sin dato», fechas estimadas y pendientes de
+  otros siguen visibles o a un clic, y se dice que están ahí. No inventes
+  cifras ni conclusiones que los datos no sostengan.
+
+**Dirección estética.** Elige UNA con carácter (editorial, minimalista refinado,
+industrial, orgánico, institucional) y un solo rasgo memorable; el resto, sobrio.
+Fija también las restricciones: stack, offline, contraste, modo claro/oscuro.
 
 ## 2. Los 5 pilares visuales anti-*AI slop*
 
@@ -59,8 +82,8 @@ Si no sabes nombrar la dirección, no empieces: el resultado por defecto será
 
 ### Pilar 4 — Motion sobrio
 
-- CSS-first en HTML estático/Astro: transiciones y reveals escalonados de
-  alto impacto, breves y con propósito (guiar la lectura), no loops decorativos.
+- Anima solo si explica un cambio o un proceso, o guía la lectura; nunca en
+  bucle decorativo. CSS-first en HTML estático/Astro.
 - Respeta `prefers-reduced-motion`. Sin animación que retrase entender el contenido.
 
 ### Pilar 5 — Atmósfera y detalles
@@ -71,16 +94,15 @@ Si no sabes nombrar la dirección, no empieces: el resultado por defecto será
 - Detalles que delatan oficio: números tabulares en datos, foco visible,
   estados hover/active discretos, iconos de un solo sistema (nada de emoji como icono).
 
-**Señales de *AI slop*:** gradiente morado sobre blanco, tarjetas idénticas
-con sombra suave, Inter en todo, iconos emoji, espaciado uniforme sin ritmo,
-titulares sin carácter, cero jerarquía. Al detectarlas: `critique` (§3).
+Señales de *AI slop* y rúbrica: `references/critique-y-polish.md`. Antes de entregar
+cualquier página, pasa su prueba de comprensión.
 
 Antes de `critique` o `polish`, cuando haya una URL local/remota accesible, recoge evidencia estructural y de consola sin captura con `node scripts/browser_check.mjs inspect <url>`. Genera `node scripts/browser_check.mjs screenshot <url> --out <png>` solo bajo demanda o si el diff modifica UI; `npx agent-browser diff screenshot` es una alternativa opcional para diff visual por píxeles.
 
 ## 3. Vocabulario de refinamiento
 
 Modos que el usuario o el agente puede pedir sobre una UI ya creada o en curso.
-Carga la referencia indicada **solo cuando se pida ese modo** (§4).
+Carga la referencia indicada **solo cuando se pida ese modo**.
 
 | Modo | Qué ajusta | Leer |
 |---|---|---|
@@ -94,21 +116,10 @@ Carga la referencia indicada **solo cuando se pida ese modo** (§4).
 | `layout` | Composición: rejilla, ritmo, responsive | `references/tipografia-color-layout.md` |
 | `visualize` | Datos visibles: KPIs, gráficas integradas y tablas legibles en reportes | `references/reportes-html.md` |
 
-Flujo habitual: `critique` → `distill` → `polish` (detalle en la referencia).
+Flujo habitual: `critique` → `distill` → `polish`. Al crear un reporte o una página de
+datos lee también `references/reportes-html.md`; las demás, solo si la tarea las pide.
 
-## 4. Carga progresiva de referencias
-
-No cargues las tres por defecto; lee la que pida la tarea:
-
-- `references/critique-y-polish.md` — rúbrica de revisión visual, detección de
-  *AI slop*, flujo `critique` → `distill` → `polish`, `bolder`/`quieter`.
-- `references/tipografia-color-layout.md` — parejas tipográficas, tokens CSS,
-  escalas de espaciado, contraste WCAG AA, layouts responsivos.
-- `references/reportes-html.md` — reportes HTML autocontenidos/offline: tablas
-  densas legibles, KPIs, gráficas integradas, `@media print` para PDF,
-  compatibilidad zero-JS cuando aplique.
-
-## 5. Atribución
+## 4. Atribución
 
 Base estética adaptada de `frontend-design` (Anthropic) y vocabulario de
 refinamiento adaptado de `pbakaus/impeccable` (licencia Apache-2.0).

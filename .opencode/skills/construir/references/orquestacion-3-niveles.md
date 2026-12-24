@@ -47,7 +47,7 @@ El N2 reenvía al N3 las mismas fuentes tal cual, no un resumen del resumen. Si 
 
 | Agente de Código | Nivel 1: Orquestador | Nivel 2: Especialista (`front`, `back`...) | Nivel 3: Ejecutor (Tareas / Reportes / Auditoría en Frío) |
 | :--- | :--- | :--- | :--- |
-| **Claude Code** | `opus` (Opus 5.6; `fable` opcional) | `sonnet` (Sonnet 5.6) | `haiku` *(fallback a `sonnet` solo si requiere razonamiento pesado)* |
+| **Claude Code** | `opus` (`fable` opcional) | `sonnet` | `haiku` *(fallback a `sonnet` solo si requiere razonamiento pesado)* |
 | **Codex** | `sol` | `terra` | `luna` |
 | **Antigravity** | `neon` (`gemini-4-neon-medium`) | `helium` (`gemini-helium-medium`, reutilizado por `conversationId`) | `flash` (efímero de 1 tarea) |
 | **OpenCode** | Según proveedor activo (`opus` / `sol` / `neon` / `model`) | Modelo especialista (`sonnet` / `terra` / `helium` / `model`) | Modelo ejecutor (`haiku` / `luna` / `flash` / `small_model`) |

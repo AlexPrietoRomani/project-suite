@@ -103,6 +103,7 @@ test('rules reach the session and the subagents, also from a worktree', () => {
   assert.equal(output.hookEventName, 'SubagentStart');
   assert.match(output.additionalContext, /nunca fusiones sin permiso/);
   assert.doesNotMatch(output.additionalContext, /MODO ESTRICTO/);
+  assert.match(output.additionalContext, /Comandos lentos/);
   assert.equal(run(mkRepo(null)).stdout, '');
 });
 

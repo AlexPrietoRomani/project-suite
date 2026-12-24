@@ -22,11 +22,16 @@ Marca cada patrón presente; tres o más = rediseño de dirección, no retoque.
 
 | Dimensión | 0 | 1 | 2 |
 |---|---|---|---|
+| **Comprensión** | La primera pantalla no dice la conclusión | Se deduce leyendo más abajo | Dice de qué trata, la conclusión y qué hacer |
 | Tipografía | Una fuente genérica para todo | Pareja correcta pero tímida | Pareja con carácter acorde a la dirección |
 | Color | Sin dominante ni acento definidos | Tokens existen, acento tímido | Dominante + acento con significado |
 | Composición | Todo igual, alineado al centro | Algo de jerarquía | Jerarquía y espacio negativo intencionales |
 | Motion | Ninguno o bucles decorativos | Transiciones correctas | Reveal escalonado sobrio que guía la mirada |
 | Detalles | Contraste aparente, sin foco visible | Cumple lo básico | Bordes/sombras/números tabulares cuidados |
+
+**Prueba de comprensión (obligatoria antes de entregar).** Mira solo la primera
+pantalla, o pásasela a un lector sin contexto, y responde: ¿de qué trata?, ¿cuál es
+la conclusión?, ¿qué hay que hacer? Si alguna falla, no se entrega: reordena.
 
 ## Flujo `critique` → `distill` → `polish`
 

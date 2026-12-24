@@ -20,20 +20,19 @@ cualquier informe en `.html`.
 
 ## Estructura del informe
 
-1. **Cabecera** — título, subtítulo con periodo, fecha de generación y fuente
-   de datos. Quien abre el archivo debe saber de qué y de cuándo es en 2 segundos.
-2. **KPIs** — fila de 3–5 indicadores: cifra grande (nivel titular), etiqueta,
-   y variación con signo y periodo («+8% vs. mes anterior»). Nada más compite aquí.
-3. **Hallazgos** — 3–6 viñetas con la cifra dentro de la frase, no frases
-   genéricas. Lo accionable primero.
-4. **Bloques de alerta** — solo si hay algo que alertar: fondo claro del token
-   de estado + texto que lo dice en palabras (nunca solo color).
-5. **Tablas densas legibles** — cabecera con `th scope="col"`, filas alternas
-   muy sutiles o solo bordes de fila, alineación derecha y
-   `font-variant-numeric: tabular-nums` en columnas numéricas, cierre con
-   fila de totales destacada si aplica.
-6. **Metodología/notas** — definiciones, filtros aplicados y limitaciones,
-   al final y en letra menor.
+El orden sale del relato y del lector (`SKILL.md` §1), no de esta lista. Piezas:
+
+1. **Cabecera** — título que ya dice la conclusión, periodo, fecha y fuente.
+2. **Respuesta y qué se pide** — una frase con la conclusión y las decisiones o
+   pendientes del lector, antes de cualquier detalle.
+3. **Prueba principal** — gerencia: un gráfico; técnico: la tabla de medición con
+   n, error o intervalo y método. KPIs solo si alguno responde la pregunta.
+4. **Alertas** — solo si las hay: lo dicen en palabras, nunca solo con color.
+5. **Detalle completo** — plegado con `<details>` (se lee sin JS; ábrelo al
+   imprimir) o en otra vista. Tablas con `th scope="col"`, bordes de fila, números
+   a la derecha con `tabular-nums`.
+6. **Metodología/notas** — definiciones, filtros y limitaciones. En una página
+   técnica va junto a la medición, no al final.
 
 ## Componentes mínimos
 
