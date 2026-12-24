@@ -166,5 +166,7 @@ module.exports = {
   pendingNote,
   buildSessionText,
   buildSubagentText,
+  usesProjectSuite,
+  modeIsOff,
   writeHookOutput,
 };

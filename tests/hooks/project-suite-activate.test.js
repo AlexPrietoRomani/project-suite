@@ -54,3 +54,16 @@ test('activate emits the relajado ruleset when the state file says relajado', ()
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /MODO RELAJADO \(project-suite\)/);
 });
+
+test('the follow-through text reaches Claude Code only', () => {
+  const repo = mkTempRepo();
+  fs.mkdirSync(path.join(repo, '.project-suite'), { recursive: true });
+  fs.writeFileSync(path.join(repo, '.project-suite', 'mode'), 'estricto');
+  assert.match(run({ CLAUDE_PROJECT_DIR: repo }).stdout, /Termina todo lo que pidió el usuario/);
+
+  const env = { ...process.env, PROJECT_SUITE_MODE: '' };
+  delete env.CLAUDE_PROJECT_DIR;
+  const other = spawnSync(process.execPath, [path.join(HOOKS_DIR, 'project-suite-activate.js')], { env, cwd: repo, encoding: 'utf8' });
+  assert.match(other.stdout, /MODO ESTRICTO/);
+  assert.doesNotMatch(other.stdout, /Termina todo lo que pidió/);
+});

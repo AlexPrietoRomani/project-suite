@@ -1,6 +1,8 @@
-# Arquitectura — project-suite (v1.19.5)
+# Arquitectura — project-suite (v1.19.6)
 
 > Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).
+>
+> **PATCH v1.19.6:** `frontend-design` decide por lector y vida de la página; `project-suite-activate.js` añade `FOLLOW_THROUGH_TEXT` solo en Claude Code; `project-suite-subagent.js` añade `SLOW_COMMANDS_TEXT`; la tabla de modelos nombra alias sin fijar versión.
 >
 > **PATCH v1.19.5:** `sync_file` conserva los enlaces por alias, import de ruta con puntos y nombre cualificado (mismo resultado que el recálculo completo); `sync_graph` repara índices con destinos borrados.
 >
@@ -39,7 +41,7 @@ flowchart TB
         U1["👤 Desarrollador\n(Claude Code / opencode / Antigravity / Codex)"]
     end
 
-    subgraph Sistema["🖥️ project-suite v1.19.5"]
+    subgraph Sistema["🖥️ project-suite v1.19.6"]
         PLUGIN["Skills + Comandos + Hooks + Compiladores HTML"]
     end
 
@@ -156,7 +158,7 @@ flowchart TD
 
 | Agente de Código | Nivel 1: Orquestador | Nivel 2: Especialista (`front`, `back`...) | Nivel 3: Ejecutor (Tareas / Reportes / Auditoría en Frío) |
 |---|---|---|---|
-| **Claude Code** | `opus` (Opus 5.6; `fable` opcional) | `sonnet` (Sonnet 5.6) | `haiku` *(fallback a `sonnet` solo si requiere razonamiento pesado)* |
+| **Claude Code** | `opus` (`fable` opcional) | `sonnet` | `haiku` *(fallback a `sonnet` solo si requiere razonamiento pesado)* |
 | **Codex** | `sol` | `terra` | `luna` |
 | **Antigravity** | `neon` (`gemini-4-neon-medium`) | `helium` (`gemini-helium-medium`, reutilizado por `conversationId` o `agy -p --model`) | `flash` (efímero de 1 tarea, o `invoke_subagent` `pro\|flash\|flash_lite`) |
 | **OpenCode** | Según proveedor activo (`opus` / `sol` / `neon` / `model`) | Modelo especialista (`sonnet` / `terra` / `helium` / `model`) | Modelo ejecutor (`haiku` / `luna` / `flash` / `small_model`) |

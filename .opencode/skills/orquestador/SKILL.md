@@ -22,11 +22,13 @@ Adapta automáticamente el despacho al arnés activo:
 | Arnés | Nivel 1: Orquestador | Nivel 2: Especialista | Nivel 3: Ejecutor | Vía de despacho |
 |---|---|---|---|---|
 | **Antigravity (`agy`)** | `neon` (`gemini-4-neon-medium`) | `helium` (`gemini-helium-medium`) | `flash` | Nativa: `invoke_subagent` (`Model`: `pro` \| `flash` \| `flash_lite`). CLI como `executorExterno` (N3): `agy -p "<instrucción>" --model "gemini-4-flash" --dangerously-skip-permissions` (modelo N3 ligero, no el N2 `gemini-helium-medium`) |
-| **Claude Code** | `opus` (Opus 5.6; `fable` opcional) | `sonnet` (Sonnet 5.6) | `haiku` | Subagente nativo (`Agent` / `Task`) o `orca` en repos públicos |
+| **Claude Code** | `opus` (`fable` opcional) | `sonnet` | `haiku` | Subagente nativo (`Agent` / `Task`) o `orca` en repos públicos |
 | **Codex** | `sol` | `terra` | `luna` | Subagente nativo o terminal `orca` |
 | **OpenCode** | Proveedor activo (`model`) | Modelo especialista (`model` / proveedor) | Modelo ligero (`small_model`) | Subagente nativo o `orca` en repos públicos |
 
 **Reparto de roles y motivo de costo.** N1 solo orquesta. **N2 no escribe código, tests ni docs:** corre comandos, desglosa la Sub fase, delega toda la escritura en Ejecutores N3, supervisa y corrige a sus ejecutores, revisa el diff, corre tests y mutación, y commitea. N3 hace el trabajo pesado en tokens. *Por qué:* lo que más tokens gasta (leer archivos grandes, generar código) va al nivel más barato; N1 y N2 no leen archivos grandes ni generan código.
+
+**Alias en Claude Code.** `opus` y `sonnet` abren la 5.6 desde la 2.1.355; versiones anteriores (también la estable 2.1.352) abren la 5.5. Para fijarla, usa el id completo donde se acepte (`claude-opus-5-6`, `claude-sonnet-5-6`).
 
 **Modelo explícito del especialista.** Al crear la sesión del N2 pasa siempre el modelo del preset N2 del arnés (p. ej. `sonnet` en Claude Code). Si no se pasa, hereda el del Orquestador (más caro).
 
