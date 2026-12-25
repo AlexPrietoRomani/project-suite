@@ -479,7 +479,7 @@ def _resultado_tests(comando: str, returncode: int, salida: str) -> dict[str, An
     }
 
 
-def _aviso_de_modulos(estado: str, salida: str, root: Path) -> str:
+def _aviso_de_modulos(resultado: dict[str, Any], salida: str, root: Path) -> str:
     """Explica que modulos no encontro pytest o que pruebas pudo omitir por eso. No decide el veredicto."""
     def es_de_tests(modulo: str) -> bool:
         ruta = modulo.replace(".", "/")
@@ -489,19 +489,26 @@ def _aviso_de_modulos(estado: str, salida: str, root: Path) -> str:
     # No se sugiere pythonpath ni --test-cmd: ponen tests/ delante y un doble de prueba taparia el modulo real.
     salida = re.sub(r"\x1b\[[0-9;]*m", "", salida)
     avisos: list[str] = []
-    if estado == "FAIL":
+    if resultado["status"] == "FAIL":
         faltan = list(dict.fromkeys(re.findall(r"No module named '([\w.]+)'", salida)))
         avisos += [f"pytest no encuentra {m} de tests/; en las pruebas, importalo como tests.{m}" for m in faltan if es_de_tests(m)]
         if otros := [m for m in faltan if not es_de_tests(m)]:
             avisos.append(f"pytest no encontro {', '.join(otros[:3])}; si la prueba cambia de carpeta, "
                           "mira la seccion 1.20.5 del README de project-suite")
-    else:
-        for archivo, linea in re.findall(r"^SKIPPED \[\d+\] (.+?\.py):(\d+): ", salida, re.M):
-            codigo = "\n".join((root / archivo).read_text(encoding="utf-8-sig").splitlines()[int(linea) - 1:][:5])
-            pedido = re.match(r".*importorskip\(\s*(?:modname\s*=\s*)?['\"]([\w.]+)['\"]", codigo)
-            if pedido and es_de_tests(pedido[1]):
-                avisos.append(f"{archivo}:{linea} puede haber quedado sin correr porque pytest no encuentra {pedido[1]} "
-                              f"de tests/; si es asi, usa importorskip(\"tests.{pedido[1]}\")")
+    elif (resultado.get("conteo") or {}).get("omitidos"):
+        # Se leen las pruebas en vez de pedir -rs: esa opcion mete el motivo en el conteo y puede romper pytest.
+        for archivo in sorted((root / "tests").rglob("*.py")):
+            partes = archivo.relative_to(root).parts
+            if CARPETAS_SIN_PRUEBAS & set(partes) or not re.fullmatch(r"test_.*|.*_test", archivo.stem):
+                continue
+            if len(partes) == 2 and not archivo.with_name("__init__.py").exists():
+                continue  # pytest agrega tests/ a la ruta: esta si encuentra sus modulos
+            codigo = archivo.read_text(encoding="utf-8-sig", errors="replace")
+            for pedido in re.finditer(r"importorskip\(\s*(?:modname\s*=\s*)?['\"]([\w.]+)['\"]", codigo):
+                if es_de_tests(pedido[1]):
+                    linea = codigo.count("\n", 0, pedido.start()) + 1
+                    avisos.append(f"{'/'.join(partes)}:{linea} puede haber quedado sin correr si pytest no encuentra "
+                                  f"{pedido[1]} de tests/; en ese caso, usa importorskip(\"tests.{pedido[1]}\")")
     return ". ".join(avisos[:3])
 
 
@@ -587,9 +594,8 @@ def run_project_tests(
     fuera = _invisibles_para_unittest(tests_dir)
     if _invisibles_para_unittest(tests_dir, con_dudas=True) and importlib.util.find_spec("pytest"):
         # shortcut: con tests/__init__.py, o desde una subcarpeta, pytest no encuentra los modulos de tests/: FAIL y `aviso`.
-        # -rsfE dice donde se omitio cada prueba: ver _aviso_de_modulos.
         # No retocar aqui sys.path (rompe otros casos) ni correr la suite otra vez (puede tapar una roja).
-        cmd = [sys.executable, "-m", "pytest", "tests", "-rsfE", *(f"--ignore-glob=*/{c}/*" for c in sorted(CARPETAS_SIN_PRUEBAS))]
+        cmd = [sys.executable, "-m", "pytest", "tests", *(f"--ignore-glob=*/{c}/*" for c in sorted(CARPETAS_SIN_PRUEBAS))]
     else:
         cmd = [sys.executable, "-m", "unittest", "discover", "-s", "tests"]
     command_str = subprocess.list2cmdline(cmd)
@@ -614,7 +620,7 @@ def run_project_tests(
     resultado = _resultado_tests(command_str, res.returncode, salida)
     if "pytest" in cmd:
         try:
-            aviso = _aviso_de_modulos(resultado["status"], salida, root)
+            aviso = _aviso_de_modulos(resultado, salida, root)
         except Exception:  # un aviso que falla no puede tumbar el cierre
             aviso = ""
         if aviso:

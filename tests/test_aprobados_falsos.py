@@ -154,18 +154,32 @@ class TestSuite(Temporal):
         ]
         archivos = {f"import pytest\n{x}\ndef test_x(): assert False\n": x in avisan for x in avisan + no_avisan}
         archivos["import pytest\ndef test_x():\n    pytest.importorskip('ayuda', reason='sin ayuda')\n    assert False\n"] = True
+        una_omitida = {"status": "PASS", "conteo": {"omitidos": 1}}
         for texto, avisa in archivos.items():
             with self.subTest(texto):
                 self.escribir("tests/unit/test_a.py", texto)
-                res = verificar_dod.run_project_tests(self.root)
-                self.assertEqual((res["status"], res["conteo"]["omitidos"]), ("PASS", 1), res["output_summary"])
-                self.assertEqual("puede haber quedado sin correr" in res.get("aviso", ""), avisa, res.get("aviso"))
+                aviso = verificar_dod._aviso_de_modulos(una_omitida, "", self.root)
+                self.assertEqual("puede haber quedado sin correr" in aviso, avisa, aviso)
+        self.assertEqual(verificar_dod._aviso_de_modulos({"status": "PASS", "conteo": {"omitidos": 0}}, "", self.root), "")
+        res = verificar_dod.run_project_tests(self.root)
+        self.assertEqual((res["status"], res["conteo"]["omitidos"]), ("PASS", 1), res["output_summary"])
         with redirect_stdout(io.StringIO()) as salida:
             verificar_dod.main(["--root", str(self.root), "--tarea", "T1"])
         self.assertRegex(salida.getvalue(), r"AVISO: tests.unit.test_a.py:3 puede haber quedado sin correr")
         with mock.patch.object(verificar_dod, "_aviso_de_modulos", side_effect=RuntimeError):
             res = verificar_dod.run_project_tests(self.root)
         self.assertEqual((res["status"], "aviso" in res), ("PASS", False))
+
+    @unittest.skipUnless(importlib.util.find_spec("pytest"), "necesita pytest")
+    def test_el_motivo_o_la_forma_de_una_omitida_no_cambia_el_veredicto(self) -> None:
+        self.escribir("tests/test_a.py", "import pytest\ndef test_ok(): pass\n"
+                      "def test_motivo(): pytest.skip('nada:\\nRan 0 tests in 0.000s')\ndef test_red(): raise OSError\n")
+        self.escribir("tests/conftest.py", "import pytest\n@pytest.hookimpl(hookwrapper=True)\n"
+                      "def pytest_runtest_makereport(item, call):\n    rep = (yield).get_result()\n"
+                      "    if call.excinfo and call.excinfo.errisinstance(OSError):\n"
+                      "        rep.outcome, rep.longrepr = 'skipped', 'sin red'\n")
+        res = verificar_dod.run_project_tests(self.root)
+        self.assertEqual((res["status"], res["conteo"]["omitidos"]), ("PASS", 2), res["output_summary"])
 
     @unittest.skipUnless(importlib.util.find_spec("pytest"), "necesita pytest")
     def test_un_modulo_que_falta_tras_cambiar_de_carpeta_se_nombra(self) -> None:
