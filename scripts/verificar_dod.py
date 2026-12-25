@@ -479,6 +479,78 @@ def _resultado_tests(comando: str, returncode: int, salida: str) -> dict[str, An
     }
 
 
+def _pedidos_con_importorskip(salida: str, root: Path) -> list[str]:
+    """Modulos de los `importorskip` que omitieron pruebas, leidos en la linea que da `-rs` (el motivo puede ser otro)."""
+    pedidos: list[str] = []
+    for archivo, linea in re.findall(r"^SKIPPED \[\d+\] (.+?\.py):(\d+): ", salida, re.M):
+        try:
+            arbol = ast.parse((root / archivo).read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError, SyntaxError):
+            continue
+        for nodo in ast.walk(arbol):
+            if (isinstance(nodo, ast.Call) and ast.unparse(nodo.func).split(".")[-1] == "importorskip"
+                    and nodo.lineno <= int(linea) <= nodo.end_lineno):
+                argumentos = {"modname": nodo.args[0]} if nodo.args else {}
+                argumentos.update({k.arg: k.value for k in nodo.keywords})
+                nombre = argumentos.get("modname")
+                if len(nodo.args) < 2 and "minversion" not in argumentos and isinstance(nombre, ast.Constant):
+                    pedidos.append(str(nombre.value))
+    return list(dict.fromkeys(pedidos))
+
+
+def _solo_falta_tests_en_la_ruta(modulo: str, root: Path) -> bool:
+    """El modulo no se importa desde la raiz y si al agregar tests/: no es que le falte una libreria."""
+    codigo = ("import importlib, sys\ntry:\n    importlib.import_module(sys.argv[1])\n"
+              "except ImportError:\n    sys.path.append('tests')\n    importlib.import_module(sys.argv[1])\n"
+              "else:\n    sys.exit(1)")
+    try:
+        return subprocess.run([sys.executable, "-c", codigo, modulo], cwd=str(root), stdin=subprocess.DEVNULL,
+                              capture_output=True, timeout=60).returncode == 0
+    except subprocess.TimeoutExpired:
+        return False
+
+
+def _avisar_modulos(resultado: dict[str, Any], salida: str, tests_dir: Path) -> None:
+    """Explica en `aviso` los modulos que pytest no encontro. Solo cambia el veredicto de PASS a FAIL.
+
+    Eso pasa si una prueba se omitio con `importorskip` por un modulo que esta suelto en tests/: quedaria sin correr.
+    """
+    def es_de_tests(modulo: str) -> bool:
+        """Una carpeta con solo pruebas (tests/redis/) no es un modulo: el que falta es la libreria."""
+        ruta = tests_dir.joinpath(*modulo.split("."))
+        return ruta.with_name(f"{ruta.name}.py").is_file() or any(
+            f.stat().st_size > 0 if f.name == "__init__.py" else not re.fullmatch(r"(test_.*|.*_test|conftest)\.py", f.name)
+            for f in ruta.glob("*.py"))
+
+    salida = re.sub(r"\x1b\[[0-9;]*m", "", salida)
+    root = tests_dir.parent
+    avisos: list[str] = []
+    if resultado["status"] == "FAIL":
+        faltan = list(dict.fromkeys(re.findall(r"No module named '([\w.]+)'", salida)))
+        sueltos = [m for m in faltan if es_de_tests(m)]
+        if otros := [m for m in faltan if m not in sueltos]:
+            avisos.append(f"pytest no encontro {', '.join(otros[:3])}; si la prueba cambia de carpeta, "
+                          "mira la seccion 1.20.5 del README de project-suite")
+    else:
+        sueltos = [m for m in _pedidos_con_importorskip(salida, root)
+                   if es_de_tests(m) and _solo_falta_tests_en_la_ruta(m, root)]
+        if sueltos:
+            resultado["status"] = "FAIL"
+            avisos.append("hay pruebas omitidas por eso, asi que no cuenta como PASS")
+    if sueltos:
+        def nombres(carpeta: Path) -> set[str]:
+            return {r.stem for r in carpeta.iterdir() if r.is_dir() or r.suffix == ".py"} - {"__init__", "__pycache__", "conftest"}
+
+        remedio = "pon en tu configuracion de pytest `pythonpath = . tests` (si ya tienes otras carpetas, entre las dos)"
+        if not nombres(root) & nombres(tests_dir):  # el comando pone tests/ delante: con nombres repetidos taparia la raiz
+            ignorar = "".join(f" --ignore-glob=*/{c}/*" for c in sorted(CARPETAS_SIN_PRUEBAS) if any(tests_dir.rglob(c)))
+            python = Path(sys.executable).name.removesuffix(".exe")
+            remedio = f'cierra con --test-cmd "{python} -m pytest -o pythonpath=tests tests{ignorar}" o {remedio}'
+        avisos.insert(0, f"pytest no encuentra {', '.join(sueltos[:3])} de tests/; {remedio}")
+    if avisos:
+        resultado["aviso"] = ". ".join(avisos)
+
+
 def _invisibles_para_unittest(tests_dir: Path, con_dudas: bool = False) -> list[str]:
     """Archivos de prueba que `unittest discover` no corre: estilo pytest o subcarpeta sin __init__.py."""
     def es_unittest(clase: ast.ClassDef, locales: dict[str, ast.ClassDef]) -> bool:
@@ -561,8 +633,9 @@ def run_project_tests(
     fuera = _invisibles_para_unittest(tests_dir)
     if _invisibles_para_unittest(tests_dir, con_dudas=True) and importlib.util.find_spec("pytest"):
         # shortcut: con tests/__init__.py, o desde una subcarpeta, pytest no encuentra los modulos de tests/: FAIL y `aviso`.
+        # -rsfE dice por que se omitio cada prueba: ver _avisar_modulos.
         # No retocar aqui sys.path (rompe otros casos) ni correr la suite otra vez (puede tapar una roja).
-        cmd = [sys.executable, "-m", "pytest", "tests", *(f"--ignore-glob=*/{c}/*" for c in sorted(CARPETAS_SIN_PRUEBAS))]
+        cmd = [sys.executable, "-m", "pytest", "tests", "-rsfE", *(f"--ignore-glob=*/{c}/*" for c in sorted(CARPETAS_SIN_PRUEBAS))]
     else:
         cmd = [sys.executable, "-m", "unittest", "discover", "-s", "tests"]
     command_str = subprocess.list2cmdline(cmd)
@@ -585,14 +658,8 @@ def run_project_tests(
         }
     salida = (res.stdout + "\n" + res.stderr).strip()
     resultado = _resultado_tests(command_str, res.returncode, salida)
-    if resultado["status"] == "FAIL" and "pytest" in cmd:
-        sueltos = [m for m in re.findall(r"No module named '(\w+)'", salida)
-                   if (tests_dir / m).is_dir() or (tests_dir / f"{m}.py").is_file()]
-        if sueltos:  # solo informa: el veredicto no cambia
-            ignorar = "".join(f" --ignore-glob=*/{c}/*" for c in sorted(CARPETAS_SIN_PRUEBAS) if any(tests_dir.rglob(c)))
-            resultado["aviso"] = (f"pytest no encuentra el modulo {sueltos[0]} de tests/; cierra con "
-                                  f'--test-cmd "python -m pytest -o pythonpath=tests tests{ignorar}" o, si tu '
-                                  "configuracion de pytest ya tiene pythonpath, agrega tests a esa lista")
+    if "pytest" in cmd:
+        _avisar_modulos(resultado, salida, tests_dir)
     if fuera and "unittest" in cmd:
         resultado["status"] = "FAIL"
         resultado["output_summary"] = (
