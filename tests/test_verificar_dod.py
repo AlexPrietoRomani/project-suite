@@ -103,11 +103,11 @@ class TestCheckPythonSyntaxClean(unittest.TestCase):
             self.assertIn("broken.py", result["errors"][0])
 
     def test_syntax_clean_skips_missing_folders(self) -> None:
-        """Verifica que la ausencia de directorios Python resulte en PASS con 0 archivos."""
+        """Verifica que la ausencia de directorios Python resulte en SKIP con 0 archivos."""
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             result = check_python_syntax_clean(root)
-            self.assertEqual(result["status"], "PASS")
+            self.assertEqual(result["status"], "SKIP")
             self.assertEqual(result["checked_files"], 0)
             self.assertEqual(result["errors"], [])
 
@@ -116,11 +116,11 @@ class TestCheckDocsSync(unittest.TestCase):
     """Pruebas unitarias para la comprobación de sincronía documental."""
 
     def test_docs_sync_skip_when_no_docs(self) -> None:
-        """Verifica que sin documentos técnicos el resultado sea PASS con checks en SKIP."""
+        """Verifica que sin documentos técnicos el resultado sea SKIP, no PASS."""
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             result = check_docs_sync(root)
-            self.assertEqual(result["status"], "PASS")
+            self.assertEqual(result["status"], "SKIP")
             self.assertEqual(
                 result["checks"],
                 {"diseno_db": "SKIP", "architecture": "SKIP", "log_index": "SKIP"},
@@ -291,7 +291,7 @@ class TestWriteDodReceipt(unittest.TestCase):
                 "overall_status": "PASS",
                 "items": {
                     "tests": {"status": "PASS"},
-                    "lint": {"status": "PASS"},
+                    "sintaxis": {"status": "PASS"},
                     "docs_sync": {"status": "PASS"},
                     "tablero": {"status": "SKIP"},
                 },
@@ -318,7 +318,7 @@ class TestWriteDodReceipt(unittest.TestCase):
             self.assertEqual(entry["agente"], "test-agent")
             self.assertIn("timestamp", entry)
             self.assertEqual(entry["items"]["tests"], "PASS")
-            self.assertEqual(entry["items"]["lint"], "PASS")
+            self.assertEqual(entry["items"]["sintaxis"], "PASS")
             self.assertEqual(entry["items"]["docs_sync"], "PASS")
             self.assertEqual(entry["items"]["tablero"], "SKIP")
 
@@ -412,6 +412,7 @@ class TestCheckVisualGate(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             self._make_git_repo(root)
+            (root / "nota.txt").write_text("x\n", encoding="utf-8")
 
             result = check_visual_gate(root)
             self.assertEqual(result["status"], "SKIP")
@@ -455,7 +456,7 @@ class TestCheckVisualGate(unittest.TestCase):
             root = Path(temp_dir)
             self._make_git_repo(root)
             (root / "style.css").write_text("body { color: red; }\n", encoding="utf-8")
-            (root / "evidence.json").write_text("{}\n", encoding="utf-8")
+            (root / "evidence.json").write_text('{"url": "http://localhost/"}\n', encoding="utf-8")
 
             # Ruta relativa a root y ruta absoluta: ambas deben pasar.
             for evidence in ("evidence.json", str(root / "evidence.json")):
@@ -479,7 +480,7 @@ class TestCheckVisualGate(unittest.TestCase):
             root = Path(temp_dir)
             self._make_git_repo(root)
             (root / "app.css").write_text("body {}\n", encoding="utf-8")
-            (root / "evidence.json").write_text("{}\n", encoding="utf-8")
+            (root / "evidence.json").write_text('{"url": "http://localhost/"}\n', encoding="utf-8")
 
             captured_stdout = io.StringIO()
             with patch("sys.stdout", captured_stdout):

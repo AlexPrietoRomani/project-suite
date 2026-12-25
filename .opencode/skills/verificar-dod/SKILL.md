@@ -11,9 +11,9 @@ Ejecuta el Definition of Done (DoD) de una Tarea del Plan Maestro y reporta pass
 
 ## Flujo
 
-0. **Ejecución determinista automatizada (CLI).** El agente (o el desarrollador) puede ejecutar directamente `python scripts/verificar_dod.py --tarea <ID_TAREA> --json` para correr de forma determinista la suite de tests, compilación/lint de Python, sincronización `--check` de `diseno_db.html` / `architecture.html` (y `log.md` si el repo conserva uno), `tablero.py --verificar` y emitir automáticamente el recibo en `docs/logs/recibos/dod-receipts.jsonl`. Si el script retorna código `0` (`PASS`), los chequeos mecánicos base están cubiertos.
-   - **Modo TDD opcional:** si la Tarea sigue disciplina Red→Green, ejecuta `python scripts/verificar_dod.py --record-red --tarea <ID> --test-cmd "<comando>"` antes de implementar para registrar el fallo inicial, y valida la transición al cerrar con `python scripts/verificar_dod.py --tarea <ID> --tdd`.
-   - **Atribución de rojos y mutación segura:** si aparecen fallos en tests preexistentes, distingue entre rojos propios vs. heredados con `python scripts/verificar_dod.py --atribuir-rojos --base <ref>`. Para evaluar calidad de tests en módulos críticos, corre mutaciones seguras vía `python scripts/mutar.py` (`python scripts/suite.py mutate`).
+0. **Ejecución determinista automatizada (CLI).** El agente (o el desarrollador) puede ejecutar directamente `python scripts/verificar_dod.py --tarea <ID_TAREA> --json` para correr de forma determinista la suite de tests, la sintaxis de Python (no lint: eso es el Item 4), sincronización `--check` de `diseno_db.html` / `architecture.html` (y `log.md` si el repo conserva uno), `tablero.py --verificar` y emitir automáticamente el recibo en `docs/logs/recibos/dod-receipts.jsonl`. Si el script retorna código `0` (`PASS`), los chequeos mecánicos base están cubiertos.
+   - **Modo TDD opcional:** si la Tarea sigue disciplina Red→Green, ejecuta `python scripts/verificar_dod.py --record-red --tarea <ID> --test-cmd "<comando>"` antes de implementar para registrar el fallo inicial (exige un test fallido reconocido, no solo un código de error), y valida la transición al cerrar con `python scripts/verificar_dod.py --tarea <ID> --tdd`.
+   - **Atribución de rojos y mutación segura:** si aparecen fallos en tests preexistentes, distingue entre rojos propios vs. heredados con `python scripts/verificar_dod.py --atribuir-rojos --base <ref>`. Para evaluar calidad de tests en módulos críticos, corre mutaciones seguras vía `python scripts/mutar.py` (`python scripts/suite.py mutate`); código 3 es sin veredicto: no lo cuentes como mutante muerto.
 
 1. **Entrada.** Recibe un ID de Tarea (ej. `T1.1.1`) o toma la Tarea del contexto actual. Localiza su definición en el tablero del track activo —en el archivo de su Fase, `fases/FNN-*.md`— y en su `plan_maestro.md` (rutas: `python scripts/tablero.py --rutas`) (macro-objetivo, Entregable, Criterios de Aceptación, y sus bloques `Test Unitario` + `Test de Simulación de Usuario`). Lee el **Apéndice A — Definition of Done (DoD) Global** del `plan_maestro.md` (derivado de `templates/plantilla_plan.md`), que fija los 5 requerimientos innegociables.
 
@@ -41,10 +41,10 @@ Ejecuta el Definition of Done (DoD) de una Tarea del Plan Maestro y reporta pass
      "status": "PASS",
      "items": {
        "tests": "PASS",
-       "cobertura": "<porcentaje_o_umbral>",
-       "lint": "0 warnings",
-       "db_env": "OK",
-       "tablero": "OK"
+       "sintaxis": "PASS",
+       "docs_sync": "SKIP",
+       "tablero": "PASS",
+       "visual_gate": "SKIP"
      },
      "agente": "<modelo_activo>",
      "commit": "<sha de HEAD>",
@@ -52,18 +52,18 @@ Ejecuta el Definition of Done (DoD) de una Tarea del Plan Maestro y reporta pass
      "comando": "<comando de tests>",
      "tests": {"corridos": 42, "fallidos": 0, "omitidos": 1},
      "duracion_s": 12.3,
-     "sin_comprobar": []
+     "sin_comprobar": ["lint", "cobertura"]
    }
    ```
 
 10. **Veredicto.** Consolida el resultado por item y decide si la Tarea puede cerrarse.
 
-Para validación de UI/frontend sin Playwright MCP, usa `node scripts/browser_check.mjs inspect <url>` o `flow`. El gate diferencial `--visual-evidence <archivo>` de `verificar_dod.py` se activa solo cuando `git diff` modifica archivos UI (`*.html|*.css|*.tsx|*.jsx|*.astro|*.vue|*.svelte`).
+Para validación de UI/frontend sin Playwright MCP, usa `node scripts/browser_check.mjs inspect <url>` o `flow`. El gate diferencial `--visual-evidence <archivo>` de `verificar_dod.py` pide el JSON de `browser_check.mjs … --out-json <archivo>` y se activa cuando hay cambios sin commitear en archivos UI (`*.html|*.css|*.tsx|*.jsx|*.astro|*.vue|*.svelte`); con el árbol limpio queda sin comprobar.
 
 ## Reglas / Salida
 
 - **Tablero limpio:** El tablero (`tareas.md`) y el archivo de la fase (`fases/FNN-*.md`) solo mantienen checkboxes limpios y concisos. Toda la evidencia detallada de auditoría se guarda en `docs/logs/recibos/dod-receipts.jsonl`.
-- **"Sin comprobar" no es verde.** Si el veredicto dice `PASS con N sin comprobar (…)`, repítelo tal cual al reportar y comprueba a mano lo que falte antes de marcar `[X]`.
+- **"Sin comprobar" no es verde.** Si el veredicto dice `PASS con N sin comprobar (…)`, repítelo tal cual al reportar y comprueba a mano lo que falte antes de marcar `[X]`. `lint` y `cobertura` salen siempre ahí: el script no los corre, los cubren los Items 2 y 4.
 - **Reporta pass/fail por cada item del DoD**: los 5 del Apéndice A del plan, más los del tablero (índice al día, plan sincronizado y emisión de recibo), con evidencia concreta: comando ejecutado, salida relevante, porcentaje de cobertura vs umbral, y ruta del doc actualizado. Nada de "todo OK" genérico.
 - **Si cualquier item falla, NO habilita el `[X]`** de la Tarea y enumera exactamente qué falta para pasar el gate (ej. "cobertura 71% < umbral 80%", "3 warnings de ruff en `src/logic/pricing.py`", "columna `orders.discount_pct` no está en `diseno_db.md`").
 - **No commitea.** El commit es responsabilidad de la skill `semantic-commit`; `verificar-dod` es el gate previo. Tampoco marca checkboxes: el `[X]` lo aplica `construir` (o el usuario) **solo** tras un veredicto verde.

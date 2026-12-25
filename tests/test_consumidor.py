@@ -101,13 +101,13 @@ class TestCierre(Consumidor):
         self.assertIs(recibo["arbol_limpio"], False)
         self.assertEqual(recibo["comando"], cmd)
         self.assertEqual(recibo["tests"], {"corridos": 1, "fallidos": 0, "omitidos": 1})
-        self.assertEqual(recibo["sin_comprobar"], [])
+        self.assertEqual(recibo["sin_comprobar"], ["lint", "cobertura"])
 
     def test_veredicto_nombra_lo_no_comprobado(self) -> None:
         salida = io.StringIO()
         with redirect_stdout(salida):
             verificar_dod.main(["--root", str(self.root), "--skip-tests", "--no-receipt"])
-        self.assertIn("PASS con 1 sin comprobar (pruebas)", salida.getvalue())
+        self.assertIn("PASS con 4 sin comprobar (pruebas, lint, cobertura, gate visual)", salida.getvalue())
 
     def test_contar_tests(self) -> None:
         casos = {

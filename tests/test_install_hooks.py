@@ -64,7 +64,7 @@ class TestInstallHooksUnit(unittest.TestCase):
         """Comprueba que los patrones regex identifiquen credenciales y rechacen cadenas inocuas."""
         # Se construyen dinámicamente para no incluir cadenas literales en el propio test
         fake_private_key = "-----BEGIN " + "PRIVATE KEY-----"
-        fake_rsa_key = "-----BEGIN " + "RSA KEY-----"
+        fake_rsa_key = "-----BEGIN " + "RSA PRIVATE KEY-----"
         fake_gh_token = "ghp_" + ("x" * 32)
         fake_sk_token = "sk-" + ("y" * 32)
         fake_google_token = "AIza" + ("z" * 35)
@@ -75,6 +75,10 @@ class TestInstallHooksUnit(unittest.TestCase):
             fake_gh_token,
             fake_sk_token,
             fake_google_token,
+            "-----BEGIN " + "ENCRYPTED PRIVATE KEY-----",
+            "-----BEGIN " + "PGP PRIVATE KEY BLOCK-----",
+            "sk-" + "ant-api03-" + "a1_B-" * 8,
+            "sk-" + "proj-" + "a1_B-" * 8,
         ]
 
         for secret in sample_cases:
@@ -82,7 +86,7 @@ class TestInstallHooksUnit(unittest.TestCase):
             self.assertTrue(matched, f"El patrón debería detectar la credencial simulada: {secret[:10]}...")
 
         # Texto normal no debe coincidir
-        clean_text = "def calculate_total(price: float) -> float:\n    return price * 1.16\n"
+        clean_text = "class='mask-image-linear-gradient-to-bottom-right' task-abcdefghijklmnopqrstuvwxyz0123456789\ndef calculate_total(price: float) -> float:\n    return price * 1.16\n"
         matched_clean = any(pattern.search(clean_text) for pattern in SECRET_PATTERNS)
         self.assertFalse(matched_clean, "El código limpio no debe activar falsos positivos.")
 

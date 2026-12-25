@@ -33,6 +33,21 @@ from verificar_dod import (  # noqa: E402
 )
 
 
+ROJO = """import unittest
+
+
+class T(unittest.TestCase):
+    def test_rojo(self):
+        self.fail("red expected")
+"""
+
+
+def comando_rojo(root: Path) -> str:
+    """Deja en `root` un test que falla y devuelve el comando que lo corre."""
+    (root / "test_rojo.py").write_text(ROJO, encoding="utf-8")
+    return f'"{sys.executable}" -m unittest test_rojo'
+
+
 class TestRecordRedEvidence(unittest.TestCase):
     """Pruebas unitarias para record_red_evidence y --record-red."""
 
@@ -53,7 +68,7 @@ class TestRecordRedEvidence(unittest.TestCase):
         """Si el comando de prueba falla (!= 0), persiste timestamp, test_cmd, exit_code y summary."""
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            cmd_fail = f'"{sys.executable}" -c "raise AssertionError(\'red expected\')"'
+            cmd_fail = comando_rojo(root)
             res = record_red_evidence(root=root, tarea_id="T12.2.1", test_cmd=cmd_fail)
             self.assertEqual(res["status"], "PASS")
             self.assertTrue(res["recorded"])
@@ -72,12 +87,12 @@ class TestRecordRedEvidence(unittest.TestCase):
             res2 = record_red_evidence(
                 root=root,
                 tarea_id="T12.2.2",
-                test_cmd=f'"{sys.executable}" -c "import sys; sys.exit(2)"',
+                test_cmd=cmd_fail,
             )
             self.assertEqual(res2["status"], "PASS")
             data2 = json.loads(state_file.read_text(encoding="utf-8"))
             self.assertIn("T12.2.1", data2["tasks"])
-            self.assertEqual(data2["tasks"]["T12.2.2"]["exit_code"], 2)
+            self.assertEqual(data2["tasks"]["T12.2.2"]["tests"]["fallidos"], 1)
 
 
 class TestCheckTddRedEvidenceAndDod(unittest.TestCase):
@@ -110,7 +125,7 @@ class TestCheckTddRedEvidenceAndDod(unittest.TestCase):
             record_red_evidence(
                 root=root,
                 tarea_id="T12.2.1",
-                test_cmd=f'"{sys.executable}" -c "assert False"',
+                test_cmd=comando_rojo(root),
             )
             check = check_tdd_red_evidence(root, "T12.2.1")
             self.assertEqual(check["status"], "PASS")

@@ -37,9 +37,10 @@ EXEMPT_FILENAMES: set[str] = {
 HOOK_NAMES: tuple[str, ...] = ("pre-commit", "pre-push")
 
 SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"-----BEGIN (RSA |OPENSSH |EC |PRIVATE )?KEY-----"),
+    re.compile(r"-----BEGIN (?:[A-Z]+ )*PRIVATE KEY(?: BLOCK)?-----"),
     re.compile(r"ghp_[A-Za-z0-9]{30,}"),
-    re.compile(r"sk-[A-Za-z0-9]{30,}"),
+    re.compile(r"\bsk-[A-Za-z0-9]{30,}"),
+    re.compile(r"\bsk-(?:ant|proj|svcacct|admin)-[A-Za-z0-9_-]{20,}"),
     re.compile(r"AIza[0-9A-Za-z-_]{35}"),
 )
 
@@ -97,17 +98,19 @@ def scan_staged_secrets(repo_root: Path) -> list[str]:
     violations: list[str] = []
     try:
         proc = subprocess.run(
-            ["git", "diff", "--cached", "--name-only", "--diff-filter=ACM"],
+            ["git", "diff", "--cached", "--name-only", "-z", "--no-renames", "--diff-filter=ACM"],
             cwd=repo_root,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=True,
         )
     except (subprocess.CalledProcessError, FileNotFoundError) as exc:
         violations.append(f"Error al ejecutar git diff en {repo_root}: {exc}")
         return violations
 
-    staged_rel_paths = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+    staged_rel_paths = [ruta for ruta in proc.stdout.split("\0") if ruta]
 
     for rel_path_str in staged_rel_paths:
         if is_forbidden_filename(rel_path_str):
@@ -123,6 +126,7 @@ def scan_staged_secrets(repo_root: Path) -> list[str]:
             cwd=repo_root,
             capture_output=True,
             text=True,
+            encoding="utf-8",
             errors="ignore",
         )
         content = show_proc.stdout if show_proc.returncode == 0 else ""
