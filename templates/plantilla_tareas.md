@@ -26,6 +26,8 @@
 > - `- **Depende de:**` Lista opcional de IDs bloqueantes (ej. `T1.1.1, SF1.1` o `Ninguna`) usada por `python scripts/tablero.py --next --validar-deps` para ordenar y paralelizar de forma segura.
 > - `- **Notas de ejecución:**` Registro conciso opcional sobre bloqueos (`[!]`), diferimientos (`[-]`), desvíos o decisiones de implementación (no reemplaza el recibo de DoD ni la bitácora).
 >
+> - `- **Mediciones:**` Solo en Fases que miden: claves entre comillas invertidas (ej. `modelo.mae`) que deben estar en `docs/mediciones/registro.jsonl` al cerrarla.
+>
 > **Reajuste dinámico:** el plan se corrige sobre la marcha. Al cerrar una Sub fase, lo aprendido puede reescribir las Sub fases pendientes de la misma Fase; el trabajo correctivo entra como **Tareas dentro de la Fase en curso**, nunca como una Fase nueva al final. Todo bloque que la ejecución haya corregido lleva `> ⟳ Ajustado en SF{x.y} — <motivo>` al inicio.
 >
 > **Regla Maestra de Calidad:** Cada Fase, Sub fase, Tarea y Acción debe detallar y ejecutar obligatoriamente **Tests Unitarios** (aislados del sistema) y **Tests de Simulación de Usuario** (comportamiento/E2E/integración que replique la experiencia del usuario interactuando con el entregable). Una Tarea solo se marca completada si todas sus Acciones están en `[X]` y sus AC se cumplen; una Fase solo se marca completada si todas sus sub Fases lo están.

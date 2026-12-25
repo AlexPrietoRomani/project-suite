@@ -23,7 +23,8 @@ Ejecutar una Fase o Subfase en `master`/`main` ensucia la rama principal y hace 
    - Copia adentro **únicamente** lo que esa unidad de trabajo necesita: la portada `tareas.md`, el archivo `fases/FNN-*.md` asignado (y `plan_maestro.md` si existe) — **nunca las otras Fases**.
    - Copia también el estado local del repo: modo, `config.json`, `orchestration.json`, track y `reglas.md`.
    - Avisa si falta algo que el trabajo necesita y git no lleva (datos, `.env`): decláralo una vez en `.project-suite/config.json` como `"worktreeRequiere": ["ruta/relativa"]`. El script solo avisa; no copia esos archivos.
-   - Deja un `.project-suite-origen.json` registrando los hashes y el `scope` asignado.
+   - Deja un `.project-suite-origen.json` registrando los hashes y el `scope` asignado; git no lo muestra.
+   - Si el proyecto está instalado en modo editable (`pip install -e`), las pruebas de la worktree importan el código del repo principal: corre con `PYTHONPATH` apuntando a la worktree o instala ahí en otro entorno.
 
 2. **Avisa si `.claude/worktrees/` no está ignorado.** El script lo verifica y lo reporta: son repos embebidos y nunca deben llegar al índice. Si aparece el aviso, agrégalo a `.gitignore` antes de commitear.
 

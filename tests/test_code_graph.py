@@ -335,7 +335,7 @@ class TestIncrementalSync(unittest.TestCase):
             _write(repo / ".gitignore", "ignored.py\n")
             self.assertEqual(code_graph.sync_file(repo, "ignored.py")["deleted_files"], 1)
 
-    def test_sync_graph_guarda_head_y_sync_if_head_changed(self) -> None:
+    def test_sync_graph_guarda_head_y_la_consulta_sigue_al_commit(self) -> None:
         """El metadato last_head detecta un commit nuevo y sincroniza el grafo."""
         import subprocess
 
@@ -362,8 +362,7 @@ class TestIncrementalSync(unittest.TestCase):
                 ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "update"],
                 check=True,
             )
-            changed = code_graph.sync_if_head_changed(repo, db_path=db_path)
-            self.assertIsNotNone(changed)
+            code_graph.query_find(repo, "new_symbol")
             names = {row[0] for row in _db_rows(db_path, "SELECT name FROM nodes")}
             self.assertIn("new_symbol", names)
             self.assertNotIn("old_symbol", names)

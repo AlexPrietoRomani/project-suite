@@ -64,7 +64,7 @@ class TestInstallHooksUnit(unittest.TestCase):
         """Comprueba que los patrones regex identifiquen credenciales y rechacen cadenas inocuas."""
         # Se construyen dinámicamente para no incluir cadenas literales en el propio test
         fake_private_key = "-----BEGIN " + "PRIVATE KEY-----"
-        fake_rsa_key = "-----BEGIN " + "RSA KEY-----"
+        fake_rsa_key = "-----BEGIN " + "RSA PRIVATE KEY-----"
         fake_gh_token = "ghp_" + ("x" * 32)
         fake_sk_token = "sk-" + ("y" * 32)
         fake_google_token = "AIza" + ("z" * 35)
@@ -75,6 +75,10 @@ class TestInstallHooksUnit(unittest.TestCase):
             fake_gh_token,
             fake_sk_token,
             fake_google_token,
+            "-----BEGIN " + "ENCRYPTED PRIVATE KEY-----",
+            "-----BEGIN " + "PGP PRIVATE KEY BLOCK-----",
+            "sk-" + "ant-api03-" + "a1_B-" * 8,
+            "sk-" + "proj-" + "a1_B-" * 8,
         ]
 
         for secret in sample_cases:
@@ -82,7 +86,7 @@ class TestInstallHooksUnit(unittest.TestCase):
             self.assertTrue(matched, f"El patrón debería detectar la credencial simulada: {secret[:10]}...")
 
         # Texto normal no debe coincidir
-        clean_text = "def calculate_total(price: float) -> float:\n    return price * 1.16\n"
+        clean_text = "class='mask-image-linear-gradient-to-bottom-right' task-abcdefghijklmnopqrstuvwxyz0123456789\ndef calculate_total(price: float) -> float:\n    return price * 1.16\n"
         matched_clean = any(pattern.search(clean_text) for pattern in SECRET_PATTERNS)
         self.assertFalse(matched_clean, "El código limpio no debe activar falsos positivos.")
 
@@ -100,18 +104,6 @@ class TestInstallHooksLifecycle(unittest.TestCase):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.repo_root = Path(self.temp_dir.name)
         subprocess.run(["git", "init"], cwd=self.repo_root, capture_output=True, check=True)
-        subprocess.run(
-            ["git", "config", "user.name", "Test Subagent"],
-            cwd=self.repo_root,
-            capture_output=True,
-            check=True,
-        )
-        subprocess.run(
-            ["git", "config", "user.email", "subagent@test.local"],
-            cwd=self.repo_root,
-            capture_output=True,
-            check=True,
-        )
 
     def tearDown(self) -> None:
         """Limpia el entorno temporal tras finalizar cada prueba."""
@@ -149,8 +141,8 @@ class TestInstallHooksLifecycle(unittest.TestCase):
         pre_push_content = pre_push_file.read_text(encoding="utf-8")
         self.assertIn(MANAGED_MARKER, pre_commit_content)
         self.assertIn(MANAGED_MARKER, pre_push_content)
-        self.assertIn("scripts/install_hooks.py --run-pre-commit", pre_commit_content)
-        self.assertIn("scripts/install_hooks.py --run-pre-push", pre_push_content)
+        self.assertRegex(pre_commit_content, r"/scripts/install_hooks\.py'? --run-pre-commit")
+        self.assertRegex(pre_push_content, r"/scripts/install_hooks\.py'? --run-pre-push")
 
         # 5. Desinstalación
         uninstall_res = uninstall_git_hooks(self.repo_root)
@@ -196,18 +188,6 @@ class TestStagedSecretsAndGatesSimulation(unittest.TestCase):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.repo_root = Path(self.temp_dir.name)
         subprocess.run(["git", "init"], cwd=self.repo_root, capture_output=True, check=True)
-        subprocess.run(
-            ["git", "config", "user.name", "Test Subagent"],
-            cwd=self.repo_root,
-            capture_output=True,
-            check=True,
-        )
-        subprocess.run(
-            ["git", "config", "user.email", "subagent@test.local"],
-            cwd=self.repo_root,
-            capture_output=True,
-            check=True,
-        )
 
     def tearDown(self) -> None:
         """Limpia el repositorio temporal."""

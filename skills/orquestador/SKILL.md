@@ -32,7 +32,7 @@ Adapta automáticamente el despacho al arnés activo:
 
 **Modelo explícito del especialista.** Al crear la sesión del N2 pasa siempre el modelo del preset N2 del arnés (p. ej. `sonnet` en Claude Code). Si no se pasa, hereda el del Orquestador (más caro).
 
-**Antigravity — Ejecutores desde un N2 nativo.** Cuando un Especialista N2 nativo delega escritura a Ejecutores N3 (`flash`/`flash_lite`), defínelo con `EnableSubagentTools: true` (sin eso el N3 no recibe herramientas de edición). En tareas simples, N1 puede despachar directo a N3 sin crear el N2.
+**Antigravity — Ejecutores desde un N2 nativo.** Define al N2 que delega con `EnableSubagentTools: true` (le deja crear subagentes) y al N3 que escribe (`flash`/`flash_lite`) con `EnableWriteTools: true` (edición y comandos). En tareas simples, N1 puede despachar directo a N3 sin crear el N2.
 
 **Orca (`multi-agent-orca`).** Pasa siempre el modelo explícito: `orca orchestration worker-start --agent <agent> --model <preset_N2> --keep-open`. Worker **N2 coordinador** = Sub fases grandes o multi-archivo (desglosa y delega en N3). Worker **N3 ejecutor directo** = Tarea acotada ya digerida por N1 (ejecuta sin otro subagente interno redundante).
 
@@ -60,7 +60,7 @@ El paquete para el Especialista es contexto digerido y acotado más las fuentes 
 Ninguna entrega se aprueba por reporte verbal:
 1. Exige el formato de [`../construir/references/plantilla-entrega.md`](../construir/references/plantilla-entrega.md) («Listo para revisión», incluyendo *Qué NO se verificó*).
 2. Inspecciona independientemente `git diff --stat` y lee los archivos reales modificados.
-3. Ejecuta o delega en un **Ejecutor (Nivel 3)** distinto al autor la re-ejecución de tests, `python scripts/verificar_dod.py` y `python scripts/tablero.py --verificar`.
+3. Ejecuta o delega en un **Ejecutor (Nivel 3)** distinto al autor la re-ejecución de tests, `python scripts/verificar_dod.py` y `python scripts/tablero.py --verificar` (o el tablero propio del repo, si la sesión lo nombra).
 4. Despacha **Auditoría en Frío** (`../especificar/references/auditoria-en-frio.md`) solo al cerrar Sub fases/Fases, y en `/nueva-fase`, `especificar` y `planificar` — no por micro-tarea.
 5. Si falta algún AC, test o detalle, **devuelve la corrección al mismo Especialista** (no la parches tú mismo).
 

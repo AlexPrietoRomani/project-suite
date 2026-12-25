@@ -741,10 +741,17 @@ def audit_arch_coherence(
     # 1. Verificación de existencia de scripts referenciados en architecture.md
     re_script = re.compile(r"scripts/[A-Za-z0-9_.-]+\.(?:py|js|sh|mjs)")
     missing_scripts: Dict[str, List[int]] = {}
+    try:
+        config = json.loads((root / ".project-suite" / "config.json").read_text(encoding="utf-8-sig"))
+        externos = set(config.get("scriptsExternos") or [])
+    except (OSError, ValueError, AttributeError, TypeError):
+        externos = set()
 
     for line_idx, line in enumerate(arch_text.splitlines(), start=1):
         for match in re_script.finditer(line):
             script_rel = match.group(0)
+            if script_rel in externos or (Path(__file__).parent.parent / script_rel).exists():
+                continue  # declarado, o viene con el plugin
             script_file = root / script_rel
             if not script_file.exists():
                 if script_rel not in missing_scripts:

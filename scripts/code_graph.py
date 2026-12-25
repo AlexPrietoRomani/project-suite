@@ -50,6 +50,12 @@ from collections import deque
 from datetime import datetime
 from pathlib import Path
 
+_SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+from locks import atomic_write_text  # noqa: E402
+
 IGNORED_DIRS = frozenset(
     {
         ".git",
@@ -1233,27 +1239,6 @@ def _store_last_head(conn: sqlite3.Connection, root: Path) -> None:
         )
 
 
-def sync_if_head_changed(
-    root: Path, db_path: Path | None = None, scope: str = "local"
-) -> dict | None:
-    """Sincroniza el grafo si su HEAD registrado quedó desactualizado."""
-    resolved_db = _resolve_db_path(root, scope, db_path)
-    if not resolved_db.is_file():
-        return None
-    current_head = _git_head(Path(root))
-    if current_head is None:
-        return None
-    conn = _connect(resolved_db)
-    try:
-        row = conn.execute("SELECT value FROM meta WHERE key = 'last_head'").fetchone()
-        last_head = row[0] if row else None
-    finally:
-        conn.close()
-    if last_head == current_head:
-        return None
-    return sync_graph(Path(root), db_path=resolved_db, scope=scope)
-
-
 def sync_file(
     root: Path,
     file_path: Path | str,
@@ -1736,7 +1721,7 @@ def _write_prompt_index(con: sqlite3.Connection, db_path: Path) -> Path:
     Agrupa los nodos (sin `<module>`) por `name.lower()` con su conteo de
     aristas entrantes, ordenados por `callers_count DESC, file_path ASC,
     line_start ASC` y limitado a 5 homologos por nombre. La escritura es
-    atomica (`.tmp` + `os.replace`) y el JSON va minificado en UTF-8.
+    atomica y el JSON va minificado en UTF-8.
 
     Args:
         con (sqlite3.Connection): Conexion abierta a la base del grafo.
@@ -1775,13 +1760,8 @@ def _write_prompt_index(con: sqlite3.Connection, db_path: Path) -> Path:
     }
     target = Path(db_path).parent / PROMPT_INDEX_FILENAME
     target.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = target.with_name(target.name + ".tmp")
-    tmp_path.write_text(
-        json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
-        encoding="utf-8",
-    )
-    os.replace(tmp_path, target)
-    return target
+    # Nombre temporal unico: dos sincronizaciones a la vez no se pisan el archivo a medio escribir.
+    return atomic_write_text(target, json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
 
 
 def sync_graph(

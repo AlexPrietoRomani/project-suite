@@ -111,6 +111,7 @@ test('long rules are cut with a notice', () => {
   const repo = mkRepo();
   write(repo, '.project-suite/reglas.md', 'x'.repeat(9000));
   const text = buildSubagentText(repo);
+  assert.match(text, /Nunca `git config` en una worktree/);
   assert.ok(text.length < 5000);
   assert.match(text, /recortado/);
 });
@@ -197,4 +198,17 @@ test('prose and messages from other sessions are not identifiers', () => {
   assert.deepEqual(extractPromptIdentifiers('revisa calcula() y total(x)'), ['calcula', 'total']);
   assert.deepEqual(extractPromptIdentifiers('<cross-session-message from="x">mira getToolsConfig</cross-session-message>'), []);
   assert.deepEqual(extractPromptIdentifiers('hola <system-reminder>usa getToolsConfig</system-reminder> miFuncion'), ['miFuncion']);
+});
+
+test('a long pending item says where the rest is', () => {
+  const repo = mkRepo();
+  fs.writeFileSync(path.join(repo, '.project-suite', 'pendientes.md'), `# Pendientes\n\n- [ ] ${'x'.repeat(300)}\n`);
+  assert.match(pendingNote(repo), /x{200}… \[sigue en pendientes\.md:3\]/);
+});
+
+test('a repo with only its own tablero.py is still told where the other scripts are', () => {
+  const repo = mkRepo();
+  fs.mkdirSync(path.join(repo, 'scripts'), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'scripts', 'tablero.py'), '');
+  assert.match(buildSubagentText(repo), /python scripts\/X\.py/);
 });

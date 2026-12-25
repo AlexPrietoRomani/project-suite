@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -115,8 +116,8 @@ def _tool_definitions() -> list[dict]:
                 "properties": {
                     "ids": {
                         "type": "array",
-                        "items": {"type": "integer"},
-                        "description": "IDs de memoria pedidos.",
+                        "items": {"type": ["string", "integer"]},
+                        "description": "IDs tal como los dio ctx_search: `L1` (este repo) o `G1` (global).",
                     },
                     "scope": {"type": "string", "enum": list(MEMORY_SCOPES), "default": "both", "description": "Usa el mismo scope con el que ctx_search dio los IDs."},
                 },
@@ -224,7 +225,7 @@ def _as_int(value: object, label: str) -> int:
         raise ToolError(f"{label} debe ser un entero: {value!r}") from exc
 
 
-def _anchored_memory_ids(config: dict, root: Path, target: str | None) -> list[int]:
+def _anchored_memory_ids(config: dict, root: Path, target: str | None) -> list[str]:
     """Busca IDs de memorias activas ancladas literalmente a `target`."""
     if not target:
         return []
@@ -243,7 +244,7 @@ def _anchored_memory_ids(config: dict, root: Path, target: str | None) -> list[i
     )
     normalized = target.replace("\\", "/")
     tail = normalized.rsplit(".", 1)[-1] if "." in normalized else normalized
-    found: list[int] = []
+    found: list[str] = []
     for row in rows:
         anchors = row.get("anchors") or []
         for anchor in anchors:
@@ -254,8 +255,9 @@ def _anchored_memory_ids(config: dict, root: Path, target: str | None) -> list[i
                 candidates.add(f"{file_path}::{symbol_name}")
                 candidates.add(f"{file_path.rsplit('/', 1)[-1]}::{symbol_name}")
             if normalized in candidates or (tail in candidates and "/" in normalized):
-                if int(row["id"]) not in found:
-                    found.append(int(row["id"]))
+                ref = str(row.get("ref") or row["id"])
+                if ref not in found:
+                    found.append(ref)
                 break
     return found
 
@@ -281,9 +283,12 @@ def _format_graph_with_code(
         except (OSError, UnicodeDecodeError, ValueError):
             continue
         start = max(1, int(line_start))
-        stop = min(len(lines), int(line_end or start))
+        stop = int(line_end or start)
+        if stop <= start and not str(file_path).endswith(".py"):
+            stop = start + 59  # fuera de Python el grafo solo guarda la linea inicial
         if not full:
             stop = min(stop, start + 11)
+        stop = min(len(lines), stop)
         snippet = "\n".join(
             f"{number}: {lines[number - 1]}"
             for number in range(start, stop + 1)
@@ -327,16 +332,6 @@ def _format_graph_with_code(
     return "\n".join(section for section in sections if section), truncated
 
 
-def _sync_graph_if_head_changed(config: dict) -> None:
-    """Compara HEAD antes de consultar; evita instalar hooks post-merge por harness."""
-    graph = _require_code_graph()
-    graph.sync_if_head_changed(
-        config["root"],
-        db_path=config["graph_db"],
-        scope=config["graph_scope"],
-    )
-
-
 def call_tool(name: str, arguments: dict, config: dict) -> dict:
     """Ejecuta una tool y devuelve su resultado MCP (`content`/`isError`)."""
     root: Path = config["root"]
@@ -363,7 +358,7 @@ def call_tool(name: str, arguments: dict, config: dict) -> dict:
             )
             formatter = getattr(store, "format_search_compact", None)
             text = formatter(rows) if callable(formatter) else "\n".join(
-                f"{row.get('id')} | {row.get('score', 0)} | {row.get('kind', '')} | "
+                f"{row.get('ref') or row.get('id')} | {row.get('score', 0)} | {row.get('kind', '')} | "
                 f"{row.get('hops') if row.get('hops') is not None else '-'} | {row.get('repo_id', '')} | {row.get('title', '')}"
                 for row in rows
             )
@@ -373,18 +368,18 @@ def call_tool(name: str, arguments: dict, config: dict) -> dict:
             ids = arguments.get("ids")
             if not isinstance(ids, list) or not ids:
                 raise ToolError("ctx_detail requiere ids (array no vacio)")
-            int_ids = [_as_int(item, "ids") for item in ids]
+            if not all(re.fullmatch(r"[LlGg]?\d+", str(item).strip()) for item in ids):
+                raise ToolError("ids invalidos: usa los de ctx_search, como L1 o G1")
             scope = _validate_scope(arguments.get("scope", config["memory_scope"]), MEMORY_SCOPES, "scope")
             store = _require_memory_store()
             rows = store.get_memory_details(
-                int_ids, root=root, scope=scope, db_path=config["memory_db"]
+                ids, root=root, scope=scope, db_path=config["memory_db"]
             )
             text = json.dumps(rows, ensure_ascii=False, default=str)
             return {"content": [{"type": "text", "text": text}]}
 
         if name == "ctx_graph":
             graph = _require_code_graph()
-            _sync_graph_if_head_changed(config)
             action = arguments.get("action")
             if not isinstance(action, str):
                 raise ToolError("ctx_graph requiere action")

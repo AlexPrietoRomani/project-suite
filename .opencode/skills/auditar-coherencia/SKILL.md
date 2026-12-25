@@ -21,7 +21,7 @@ Detecta el *drift* entre la documentación viva del proyecto (`docs/architecture
    - **Migraciones / DDL:** `migrations/**`, `**/*.sql`, `CREATE TABLE`, `ALTER TABLE`, `CREATE INDEX`, `PRIMARY KEY`, `FOREIGN KEY`, `CHECK`.
    - **Modelos ORM / esquema declarativo:** clases de modelo (SQLAlchemy `class ... Base`, Django `models.Model`, Prisma `schema.prisma`, etc.) y sus campos/tipos.
    - **Funciones de repositorio:** funciones de lectura (`SELECT`, `session.query`, `read_sql`, `.find`) y de escritura (`INSERT`, `UPDATE`, `DELETE`, `session.add`, `.save`, `execute` con DML).
-   - **Scripts por flujo:** confirma que cada `scripts/...` citado en el mapa de flujos existe en el árbol.
+   - **Scripts por flujo:** confirma que cada `scripts/...` citado en el mapa de flujos existe en el árbol. Si vive en otro repo a propósito, decláralo en `.project-suite/config.json`: `"scriptsExternos": ["scripts/<nombre>.py"]`.
 
 3. **Compara y clasifica cada divergencia** entre lo documentado y lo hallado (ver `## Reglas / Salida` para el ranking de severidad).
 

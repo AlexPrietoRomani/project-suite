@@ -134,6 +134,7 @@ class MemoryStoreTests(unittest.TestCase):
                                  anchors=[{"file_path": "scripts/a.py"}])
         memory_store.save_memory(self.root, title="Sin ancla", body="lección libre",
                                  scope="local", db_path=self.local_db)
+        (self.root / "scripts" / "a.py").unlink()
         original = memory_store.get_existing_anchors
         memory_store.get_existing_anchors = lambda root, scope="local", db_path=None, sync=True: ({"scripts/b.py"}, set())
         try:

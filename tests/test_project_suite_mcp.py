@@ -169,7 +169,7 @@ class TestMcpContentLength(unittest.TestCase):
                 self.assertEqual(result["protocolVersion"], "2024-11-05")
                 self.assertEqual(result["capabilities"], {"tools": {}})
                 self.assertEqual(result["serverInfo"]["name"], "project-suite-ctx")
-                self.assertEqual(result["serverInfo"]["version"], "1.19.6")
+                self.assertEqual(result["serverInfo"]["version"], "1.20.4")
 
                 # La notificacion no debe producir respuesta: el siguiente
                 # mensaje legible debe ser la respuesta al ping.
@@ -598,9 +598,6 @@ class _StubGraph:
     def __init__(self, rows: list[dict]) -> None:
         self.rows = rows
         self.calls: list[dict] = []
-
-    def sync_if_head_changed(self, root, db_path=None, scope=None) -> None:  # type: ignore[no-untyped-def]
-        """No-op: la sincronizacion real es de code_graph."""
 
     def query_find(self, root, query, limit=10, full=False, scope="local", db_path=None):  # type: ignore[no-untyped-def]
         """Registra la llamada y devuelve las filas guionizadas."""

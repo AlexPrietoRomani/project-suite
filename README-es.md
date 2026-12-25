@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.19.6-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.20.4-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837×style=flat-square" alt="paquete npm">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20opencode%20%7C%20Antigravity%20%7C%20Codex-111111?style=flat-square" alt="Works with Claude Code, opencode, Antigravity and Codex">
   <img src="https://img.shields.io/badge/skills-25-111111?style=flat-square" alt="25 skills">
@@ -72,7 +72,7 @@ Los documentos viven en `docs/` dentro de tu repo (auditables), en el idioma que
 Desde **1.12.0**, un único motor Node determinista (`hooks/project-suite-guardrails.js`) alimenta los cuatro hooks compartidos por Claude Code (`hooks/hooks.json`), Antigravity (`hooks.json` en la raíz) y OpenCode v1/v2 (`.opencode/plugins/project-suite.mjs`):
 
 - **`SessionStart`:** inyecta el recordatorio ambiental de modo al iniciar la sesión (motor compartido, adaptado por harness).
-- **`PreToolUse` — `protectSpecs`:** bloquea escrituras a las specs aprobadas (`description_proyecto.md`, `architecture.md`, `diseno_db.md`) cuando ya existe plan; override con `PROJECT_SUITE_ALLOW_SPEC_EDIT=1`.
+- **`PreToolUse` — `protectSpecs`:** bloquea escrituras a las specs aprobadas (`description_proyecto.md`, `architecture.md`, `diseno_db.md`) cuando ya existe plan; cuando apruebas un cambio, `especificar` y `/nueva-fase` abren `.project-suite/permiso-specs` por 2 horas. `PROJECT_SUITE_ALLOW_SPEC_EDIT=1` desactiva la guarda.
 - **`PostToolUse` — `postEditLint`:** corre `ruff check --no-fix` sobre `.py` (solo lo nuevo respecto de `HEAD`) y `cargo clippy` sobre `.rs`, omitiéndose en silencio si la herramienta no está instalada.
 - **`Stop` — `stopGate`:** avisa o bloquea ante tablero o `architecture.html` desactualizados; se configura como `off` / `warn` / `block` en `.project-suite/config.json`, con protección anti-bucle (`stop_hook_active` / `continuationActive`).
 
@@ -80,6 +80,15 @@ Desde **1.12.0**, un único motor Node determinista (`hooks/project-suite-guardr
 - **Recorrido git-aware extendido (1.15.2):** el mismo recorrido git-aware que respeta `.gitignore` y excluye worktrees se extiende ahora a `repo_map.py`, `auditar_coherencia.py`, `memory_store.py` y `code_graph.py`; se resincroniza `architecture.html`.
 - **Reindexado completo (1.17.1):** `code_graph.py index --force` / `--rebuild` ignora `mtime`/`sha256` para reconstruir todo, y el indexador se reindexa automáticamente por completo cuando cambia `extractor_version` en `meta`; ahora se indexan las llamadas dentro de template strings, los genéricos de TypeScript se distinguen de las aristas `RENDERS`, y `ctx_graph action=find` ordena por ranking consultas multi-palabra que coinciden con sub-tokens `snake_case`/`camelCase`.
 - **Tope de tiempo del hook de contexto por prompt (1.17.2):** para activar el hook opt-in `UserPromptSubmit`, pon `hooks.promptGraphContext: true` y `hooks.promptGraphContextTimeoutMs: 500` en `.project-suite/config.json`; el hook lee directamente `.project-suite/codegraph-prompt-index.json` (sin Python) y se detiene en ese tope de tiempo.
+
+### 1.20.4 — un registro para las mediciones y una auditoría del plugin completo
+
+- **Registro de mediciones:** `scripts/mediciones.py` guarda cada valor medido en `docs/mediciones/registro.jsonl`, versionado y solo de agregar. Un valor nuevo reemplaza al vigente de su clave y lo dice; la consulta muestra solo lo vigente. Al cerrar una Fase que declaró `**Mediciones:**`, `verificar_dod.py --tarea F05` exige esos valores. En un repo sin registro no cambia nada.
+- **Sin aprobados falsos:** el Definition of Done ya no cierra un repo con código si no reconoce ninguna prueba corrida (`--sin-pruebas "<motivo>"` lo permite y queda en el recibo), ni acepta una evidencia RED de un comando que no corrió ninguna, ni una prueba visual que no sea una inspección real. `mutar.py` dice "sin veredicto" en vez de contar un mutante muerto cuando nada corrió, y restaura el archivo si lo interrumpen.
+- **Sin trabajo perdido:** sincronizar dos worktrees de Fase conserva ambos índices, cerrar una worktree conserva sus datos si git se niega, los bloqueos resisten un PID reutilizado, los git hooks instalados ya no bloquean repos sin los scripts del plugin y `memory prune` marca solo lo que de verdad desapareció.
+- **Guarda de specs:** protege también repos con varios planes y archivos editados desde una subcarpeta. Un cambio aprobado pasa con `.project-suite/permiso-specs` (2 horas).
+- **Identidad de git:** cada subagente recibe el aviso de no correr `git config` en una worktree, donde cambia la identidad de todo el repo.
+- **Comandos que funcionan como están escritos:** `init` declara el MCP con la ruta del plugin, `construir` ya no junta opciones excluyentes, y `suite.py html` y `status` miran tu repo en vez del plugin.
 
 ### 1.19.6 — páginas que se entienden y menos pausas
 
@@ -244,21 +253,22 @@ entregable global de la Fase.
 
 ## Motor CLI Determinista y Gobernanza
 
-`project-suite` no delega las invariantes mecánicas exclusivamente en el criterio del LLM. Incluye 26 herramientas CLI deterministas y sin dependencias externas (100% Python stdlib) bajo `scripts/` para gobernar el repositorio, validar gates de calidad y operar desde la terminal o CI/CD — incluyendo el motor nativo de grafo/memoria:
+`project-suite` no delega las invariantes mecánicas exclusivamente en el criterio del LLM. Incluye herramientas CLI deterministas y sin dependencias externas (100% Python stdlib) bajo `scripts/` para gobernar el repositorio, validar gates de calidad y operar desde la terminal o CI/CD — incluyendo el motor nativo de grafo/memoria:
 
 | Script | Responsabilidad | Comandos / Flags Clave |
 |---|---|---|
-| `scripts/suite.py` | CLI unificado de gobernanza del proyecto. Punto de entrada único para mantenimiento y verificación. | `status`, `verify`, `sync`, `audit`, `hooks`, `dod`, `mcp-audit`, `graph`, `memory` |
+| `scripts/suite.py` | CLI unificado de gobernanza del proyecto. Punto de entrada único para mantenimiento y verificación. | `status`, `validate`, `sync`, `audit`, `hooks`, `dod`, `mcp-audit`, `graph`, `memory` |
 | `scripts/code_graph.py` | Grafo de código nativo (SQLite WAL, solo stdlib). | `index`, `callers`, `callees`, `impact`, `path`, `dead-code` |
 | `scripts/memory_store.py` | Almacén de memoria graph-aware (SQLite + FTS5, solo stdlib); importa un `docs/logs/log.md` heredado. | `search`, `detail`, `migrate`, `prune` |
 | `scripts/project_suite_mcp.py` | Server MCP ligero opcional `project-suite-ctx` (4 tools, `startup: "off"`). | server stdio, `--root .` |
 | `scripts/doctor.py` | Diagnóstico del repo y activación mínima sin scaffolding. | `--activar [modo]` |
 | `scripts/scaffold_project.py` | Scaffolder determinista de proyectos spec-driven. Genera plantillas, reglas y configuración. | `--visibility`, `--agent`, `--orchestration`, `--stack`, `--rules` |
 | `scripts/nueva_fase.py` | Generador determinista de nuevas Fases. Crea `fases/FNN-slug.md`, actualiza `plan_maestro.md` y regenera el índice sin drift. | `--title`, `--objetivo`, `--subfases` |
-| `scripts/verificar_dod.py` | Gate determinista de Definition of Done. Evalúa tests, cobertura, drift de DB y emite recibos JSONL auditables. | `--fase`, `--subfase`, `--tarea`, `--json` (emite en `docs/logs/recibos/`) |
+| `scripts/verificar_dod.py` | Gate determinista de Definition of Done. Corre tests, sintaxis de Python, sincronía de documentos, tablero y mediciones declaradas, y emite recibos JSONL auditables; cobertura y lint salen como sin comprobar. | `--tarea`, `--test-cmd`, `--tdd`, `--json` (emite en `docs/logs/recibos/`) |
+| `scripts/mediciones.py` | Registro único de valores medidos (`docs/mediciones/registro.jsonl`): solo agrega, un valor vigente por clave. | `agregar`, `consultar`, `verificar` |
 | `scripts/auditar_coherencia.py` | Auditor estático de drift entre `architecture.md`/`diseno_db.md` y el código/SQL real. | `--strict`, `--fix` |
 | `scripts/log_index.py` | Índice de `Cues` transferibles y clasificación `DOM` (dominio) vs `INV` (invariantes) en un `docs/logs/log.md` heredado (base Harness²). | `--resumen`, `--formato json` |
-| `scripts/install_hooks.py` | Gestor nativo de Git Hooks (`pre-commit` y `pre-push`) con escáner de secretos y artefactos prohibidos. | `--verify`, `--uninstall` |
+| `scripts/install_hooks.py` | Gestor nativo de Git Hooks (`pre-commit` y `pre-push`) con escáner de secretos y artefactos prohibidos. | `--check`, `--uninstall` |
 
 ## Orquestación Jerárquica en 3 Niveles
 
@@ -406,7 +416,7 @@ Estructura de `.codex-plugin/plugin.json`:
 ```json
 {
   "name": "project-suite",
-  "version": "1.19.6",
+  "version": "1.20.4",
   "description": "Spec-driven project scaffolder and governor",
   "skills": "./skills/",
   "commands": "./commands/",
@@ -440,7 +450,7 @@ Carga las reglas como contexto siempre activo cada sesión y registra los comand
 
 #### Usar `project-suite-ctx` desde una worktree git
 
-Si trabajas con sesiones dentro de worktrees de Claude Code (`.claude/worktrees/<x>`), registra `project-suite-ctx` en scope **project** (`.mcp.json` en el repo, compartido por todas las worktrees de ese repo) o en scope **user** (disponible en todos tus repos) — y usa `--root .` en lugar de una ruta absoluta fija:
+Si trabajas con sesiones dentro de worktrees de Claude Code (`.claude/worktrees/<x>`), registra `project-suite-ctx` en scope **project** (`.mcp.json` en el repo, compartido por todas las worktrees de ese repo) o en scope **user** (disponible en todos tus repos) — y usa `--root .` en lugar de una raíz fija:
 
 ```json
 {
@@ -448,13 +458,13 @@ Si trabajas con sesiones dentro de worktrees de Claude Code (`.claude/worktrees/
     "project-suite-ctx": {
       "type": "stdio",
       "command": "python",
-      "args": ["scripts/project_suite_mcp.py", "--root", "."]
+      "args": ["C:/.../project-suite/scripts/project_suite_mcp.py", "--root", "."]
     }
   }
 }
 ```
 
-`.` se resuelve relativo al directorio de trabajo de la sesión, así que el servidor sirve la worktree en la que la sesión realmente está — su propio checkout, grafo y memoria — en lugar de apuntar siempre a la worktree principal. Una ruta absoluta como `C:/.../project-suite/scripts/project_suite_mcp.py --root C:/.../checkout-principal` fijaría todas las sesiones de worktree al checkout principal; `--root .` es lo que hace que un único registro funcione sin cambios en el árbol principal y en cada `.claude/worktrees/<x>`.
+`.` se resuelve relativo al directorio de trabajo de la sesión, así que el servidor sirve la worktree en la que la sesión realmente está — su propio checkout, grafo y memoria — en lugar de apuntar siempre a la worktree principal. La ruta del script es absoluta porque vive en el plugin, no en tu repo; es de esta máquina, así que deja ese `.mcp.json` fuera de git o usa scope user. `--root .` es lo que hace que un único registro funcione sin cambios en el árbol principal y en cada `.claude/worktrees/<x>`.
 
 ### ¿Y las skills?
 

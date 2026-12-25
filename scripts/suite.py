@@ -38,8 +38,15 @@ SUBCOMMAND_SCRIPTS: dict[str, str] = {
     "triage": "triage_repo.py",
     "graph": "code_graph.py",
     "memory": "memory_store.py",
+    "mediciones": "mediciones.py",
     "browser": "browser_check.mjs",
 }
+
+
+def _repo_actual() -> Path:
+    """Repo desde el que se llama: el consumidor, no el plugin."""
+    aqui = Path.cwd()
+    return next((d for d in (aqui, *aqui.parents) if (d / ".git").exists()), aqui)
 
 
 def _ensure_scripts_in_path(root: Path) -> None:
@@ -153,18 +160,18 @@ def check_tareas_sync(root: Path) -> tuple[bool, bool]:
     tareas_path = root / "docs" / "task" / "tareas.md"
     if not tareas_path.is_file() and (root / "tareas.md").is_file():
         tareas_path = root / "tareas.md"
-
-    if not tareas_path.is_file():
+    # Con varios tracks hay un tablero por carpeta.
+    if not tareas_path.is_file() and not any((root / "docs" / "task").glob("*/tareas.md")):
         return False, False
 
-    _ensure_scripts_in_path(root)
+    _ensure_scripts_in_path(ROOT)
     try:
         from tablero import resolver_track, rutas, verificar_indice
         track = resolver_track(root)
         r = rutas(root, track)
         synced = verificar_indice(r)
         return True, bool(synced)
-    except Exception:
+    except (Exception, SystemExit):  # tablero sale con SystemExit si no hay track activo
         return True, False
 
 
@@ -175,6 +182,8 @@ def collect_repo_status(root: Path = ROOT) -> dict[str, Any]:
     sincronía de visores HTML/Markdown y conteo de scripts.
     """
     plugin_path = root / "plugin.json"
+    if not plugin_path.is_file():
+        plugin_path = ROOT / "plugin.json"
     version: str | None = None
     if plugin_path.is_file():
         try:
@@ -283,7 +292,7 @@ def run_html_subcommand(extra_args: list[str], root: Path = ROOT) -> int:
     executed_any = False
 
     if db_md.is_file():
-        script_path = root / "scripts" / "render_db_html.py"
+        script_path = ROOT / "scripts" / "render_db_html.py"
         if script_path.is_file():
             executed_any = True
             cmd = [sys.executable, str(script_path), *extra_args]
@@ -292,7 +301,7 @@ def run_html_subcommand(extra_args: list[str], root: Path = ROOT) -> int:
                 return ret
 
     if arch_md.is_file():
-        script_path = root / "scripts" / "render_arch_html.py"
+        script_path = ROOT / "scripts" / "render_arch_html.py"
         if script_path.is_file():
             executed_any = True
             cmd = [sys.executable, str(script_path), *extra_args]
@@ -316,7 +325,7 @@ def run_status_subcommand(extra_args: list[str], root: Path = ROOT) -> int:
         "--root",
         type=Path,
         default=root,
-        help="Ruta raíz del repositorio a inspeccionar (por defecto: raíz del plugin).",
+        help="Ruta raíz del repositorio a inspeccionar (por defecto: el repo actual).",
     )
     parser.add_argument(
         "--json",
@@ -339,10 +348,10 @@ def run_status_subcommand(extra_args: list[str], root: Path = ROOT) -> int:
 def dispatch_subcommand(subcommand: str, extra_args: list[str], root: Path = ROOT) -> int:
     """Despacha la ejecución al script o manejador correspondiente y retorna su código de salida."""
     if subcommand == "html":
-        return run_html_subcommand(extra_args, root)
+        return run_html_subcommand(extra_args, _repo_actual() if root == ROOT else root)
 
     if subcommand == "status":
-        return run_status_subcommand(extra_args, root)
+        return run_status_subcommand(extra_args, _repo_actual() if root == ROOT else root)
 
     if subcommand in SUBCOMMAND_SCRIPTS:
         script_name = SUBCOMMAND_SCRIPTS[subcommand]
@@ -387,6 +396,7 @@ def build_parser() -> argparse.ArgumentParser:
   triage       Plan de acción revisable de issues/PRs abiertos (triage_repo.py)
   graph        Grafo de código incremental SQLite (code_graph.py)
   memory       Memoria episódica SQLite+FTS5 con poda por grafo (memory_store.py)
+  mediciones   Registro único de mediciones del repo (mediciones.py)
   browser      Inspección CDP headless sin dependencias externas (browser_check.mjs)
   html         Compilación y verificación de visores HTML (render_arch/render_db)
   status       Resumen ejecutivo determinista de salud del repositorio

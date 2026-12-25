@@ -16,8 +16,8 @@ Registra bugs, bloqueos y refactors resueltos en la memoria global de project-su
 1. **Consulta primero (obligatorio ante un error).** Antes de diagnosticar, busca con 3 o 4 palabras clave y lee la entrada candidata completa:
 
    ```bash
-   python scripts/memory_store.py search "<3 o 4 palabras clave>" --root <checkout principal> --scope global --read-only
-   python scripts/memory_store.py detail <id> --root <checkout principal> --scope global
+   python scripts/memory_store.py search "<3 o 4 palabras clave>" --root <checkout principal> --scope both --read-only
+   python scripts/memory_store.py detail <id, p. ej. G12> --root <checkout principal> --scope both
    ```
 
    La búsqueda exige todas las palabras: una frase larga puede no devolver nada; reintenta con menos. Cada línea indica el repo de origen. Si hay coincidencia, parte de su causa raíz, su `Cue` y sus lecciones, y dilo al usuario.

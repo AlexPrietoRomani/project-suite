@@ -23,7 +23,7 @@
 
 - **Suite unitaria / simulación de usuario:** `<comando>` → `<N> passed, 0 failed`
 - **Invariantes críticos verificables (PDD-Kit, si aplica auth/permisos/dinero/integridad):** `<propiedades / invariantes verificados por separado del E2E>`
-- **Atribución de rojos preexistentes (si hubo fallos fuera del alcance):** `python scripts/verificar_dod.py --atribuir-rojos --base <ref>` → `<resumen>`
+- **Atribución de rojos preexistentes (si hubo fallos fuera del alcance):** `python scripts/verificar_dod.py --atribuir-rojos --base <ref> --test-cmd "<comando>"` → `<resumen>`
 - **Mutación segura (si aplica):** `python scripts/mutar.py` / `python scripts/suite.py mutate` → `<score / sobrevivientes>`
 - **DoD CLI (`verificar_dod.py`):** `<PASS / FAIL / pendiente de sync del Orquestador>`
 

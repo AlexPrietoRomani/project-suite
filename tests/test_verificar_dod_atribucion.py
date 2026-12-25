@@ -27,7 +27,7 @@ import verificar_dod  # noqa: E402
 
 def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["git", *args],
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
         cwd=str(cwd),
         capture_output=True,
         text=True,
@@ -89,8 +89,6 @@ class TestAtribuirRojos(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             _git(repo, "init")
-            _git(repo, "config", "user.email", "test@example.com")
-            _git(repo, "config", "user.name", "Tester")
 
             tests_dir = repo / "tests"
             tests_dir.mkdir(parents=True)

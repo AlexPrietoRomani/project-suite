@@ -57,10 +57,39 @@ function getTrack(repoRoot) {
   }
 }
 
+// A plan in docs/plan/ or, with several tracks, in docs/plan/<track>/.
+function hasPlan(repoRoot) {
+  const base = path.join(repoRoot, 'docs', 'plan');
+  if (fs.existsSync(path.join(base, 'plan_maestro.md'))) return true;
+  try {
+    return fs.readdirSync(base).some((name) => fs.existsSync(path.join(base, name, 'plan_maestro.md')));
+  } catch (e) {
+    return false;
+  }
+}
+
 function isProjectSuiteRepo(repoRoot) {
   const root = repoRoot || findRepoRoot();
-  return fs.existsSync(getModeDir(root)) ||
-    fs.existsSync(path.join(root, 'docs', 'plan', 'plan_maestro.md'));
+  return fs.existsSync(getModeDir(root)) || hasPlan(root);
+}
+
+function isInside(root, target) {
+  const relative = path.relative(root, target);
+  return !relative || (!relative.startsWith('..') && !path.isAbsolute(relative));
+}
+
+// The checkout that owns the edited file: with /fase worktrees it is not always the session's.
+function repoRootForFile(filePath, repoRoot, cwd) {
+  if (!filePath) return repoRoot;
+  const absolute = path.resolve(cwd || repoRoot, filePath);
+  let dir = path.dirname(absolute);
+  while (!fs.existsSync(path.join(dir, '.git'))) {
+    const parent = path.dirname(dir);
+    if (parent === dir) return repoRoot;
+    dir = parent;
+  }
+  // The project may be a subfolder of that repo.
+  return isInside(dir, path.resolve(repoRoot)) && isInside(path.resolve(repoRoot), absolute) ? repoRoot : dir;
 }
 
 // The checkout a linked worktree belongs to, or null when repoRoot is not one.
@@ -118,168 +147,6 @@ function setMode(mode, repoRoot) {
     return null;
   }
   return normalized;
-}
-
-//
-// Orchestration config (.project-suite/orchestration.json) — 3-tier
-// model presets (Orchestrator -> Specialist -> Executor), repo
-// visibility and topology resolution (Fase 11).
-//
-
-const VALID_VISIBILITIES = ['private', 'public'];
-const VALID_TOPOLOGIES = ['single-agent', 'multi-agent-orca', 'multi-agent-bridge'];
-
-const MODEL_PRESETS = {
-  claude: {
-    orchestrator: 'opus',
-    specialist: 'sonnet',
-    executor: 'haiku',
-  },
-  codex: {
-    orchestrator: 'sol',
-    specialist: 'terra',
-    executor: 'luna',
-  },
-  antigravity: {
-    orchestrator: 'neon',
-    specialist: 'helium',
-    executor: 'flash',
-  },
-  opencode: {
-    orchestrator: 'primary',
-    specialist: 'specialist',
-    executor: 'small_model',
-  },
-};
-
-const DEFAULT_SPECIALISTS = ['front', 'back', 'db', 'qa', 'docs', 'plugin'];
-const PARALLEL_SUFFIX = '-2';
-
-function getOrchestrationPath(repoRoot) {
-  return path.join(getModeDir(repoRoot), 'orchestration.json');
-}
-
-function isOrcaEnvironment(env = process.env) {
-  return Boolean(
-    env.ORCA_PANE_KEY || env.ORCA_SERVER_PORT || env.ORCA_WORKSPACE_ID
-  );
-}
-
-function resolveDefaultTopology(visibility, env = process.env) {
-  if (visibility === 'private') return 'single-agent';
-  if (visibility === 'public') {
-    return isOrcaEnvironment(env) ? 'multi-agent-orca' : 'single-agent';
-  }
-  return 'single-agent';
-}
-
-// opencode borrows a concrete provider's preset when its provider is known.
-function resolveModelPresetName(agent, provider) {
-  if (agent === 'opencode') {
-    if (provider === 'anthropic') return 'claude';
-    if (provider === 'openai') return 'codex';
-    if (provider === 'google') return 'antigravity';
-  }
-  return MODEL_PRESETS[agent] ? agent : 'claude';
-}
-
-function getModelPreset(agent, provider = null) {
-  const presetName = resolveModelPresetName(agent, provider);
-  const preset = MODEL_PRESETS[presetName] || MODEL_PRESETS.claude;
-  return { ...preset };
-}
-
-function buildDefaultOrchestrationConfig(repoRoot, env = process.env) {
-  const agent = 'claude';
-  const visibility = 'private';
-  return {
-    visibility,
-    agent,
-    topology: resolveDefaultTopology(visibility, env),
-    models: getModelPreset(agent),
-    specialists: [...DEFAULT_SPECIALISTS],
-    reuseSpecialists: true,
-    parallelSuffix: PARALLEL_SUFFIX,
-  };
-}
-
-function readOrchestrationFile(repoRoot) {
-  try {
-    return JSON.parse(fs.readFileSync(getOrchestrationPath(repoRoot), 'utf8'));
-  } catch (e) {
-    return null;
-  }
-}
-
-function normalizeAgent(agent) {
-  if (typeof agent !== 'string') return null;
-  const normalized = agent.trim().toLowerCase();
-  return MODEL_PRESETS[normalized] ? normalized : null;
-}
-
-function getOrchestrationConfig(repoRoot, env = process.env) {
-  const defaults = buildDefaultOrchestrationConfig(repoRoot, env);
-  const fileConfig = readOrchestrationFile(repoRoot);
-  if (!fileConfig || typeof fileConfig !== 'object') return defaults;
-
-  const merged = { ...defaults, ...fileConfig };
-
-  merged.visibility = VALID_VISIBILITIES.includes(merged.visibility)
-    ? merged.visibility
-    : defaults.visibility;
-  merged.agent = normalizeAgent(merged.agent) || defaults.agent;
-
-  if (fileConfig.topology === undefined) {
-    merged.topology = resolveDefaultTopology(merged.visibility, env);
-  } else if (!VALID_TOPOLOGIES.includes(merged.topology)) {
-    merged.topology = resolveDefaultTopology(merged.visibility, env);
-  }
-
-  if (fileConfig.models === undefined) {
-    merged.models = getModelPreset(merged.agent, merged.provider);
-  }
-
-  const specialists = fileConfig.specialists;
-  if (!Array.isArray(specialists) || specialists.length === 0) {
-    merged.specialists = [...DEFAULT_SPECIALISTS];
-  }
-  if (typeof merged.reuseSpecialists !== 'boolean') {
-    merged.reuseSpecialists = defaults.reuseSpecialists;
-  }
-  if (typeof merged.parallelSuffix !== 'string') {
-    merged.parallelSuffix = defaults.parallelSuffix;
-  }
-
-  return merged;
-}
-
-function setOrchestrationConfig(partialConfig, repoRoot, env = process.env) {
-  if (!partialConfig || typeof partialConfig !== 'object') return null;
-  const current = getOrchestrationConfig(repoRoot, env);
-  const merged = { ...current, ...partialConfig };
-
-  // Recompute dependent fields only when they were not given explicitly.
-  if (
-    partialConfig.topology === undefined &&
-    partialConfig.visibility !== undefined
-  ) {
-    merged.topology = resolveDefaultTopology(merged.visibility, env);
-  }
-  if (
-    partialConfig.models === undefined &&
-    (partialConfig.agent !== undefined || partialConfig.provider !== undefined)
-  ) {
-    merged.models = getModelPreset(merged.agent, merged.provider);
-  }
-
-  const configPath = getOrchestrationPath(repoRoot);
-  try {
-    fs.mkdirSync(path.dirname(configPath), { recursive: true });
-    fs.writeFileSync(configPath, JSON.stringify(merged, null, 2) + '\n');
-  } catch (e) {
-    return null;
-  }
-  return merged;
 }
 
 const VALID_STOP_GATES = ['off', 'warn', 'block'];
@@ -340,7 +207,7 @@ function getToolsConfig(repoRoot) {
 
   let raw = null;
   try {
-    raw = JSON.parse(fs.readFileSync(getToolsConfigPath(repoRoot), 'utf8'));
+    raw = JSON.parse(readStateFile(repoRoot, 'config.json'));
   } catch (e) {
     return defaults;
   }
@@ -394,22 +261,13 @@ module.exports = {
   getModePath,
   getTrackPath,
   getTrack,
+  hasPlan,
   isProjectSuiteRepo,
+  repoRootForFile,
   mainCheckout,
   readStateFile,
   getMode,
   setMode,
-  VALID_VISIBILITIES,
-  VALID_TOPOLOGIES,
-  MODEL_PRESETS,
-  DEFAULT_SPECIALISTS,
-  PARALLEL_SUFFIX,
-  getOrchestrationPath,
-  isOrcaEnvironment,
-  resolveDefaultTopology,
-  getModelPreset,
-  getOrchestrationConfig,
-  setOrchestrationConfig,
   DEFAULT_TOOLS_CONFIG,
   VALID_STOP_GATES,
   VALID_MEMORY_SCOPES,

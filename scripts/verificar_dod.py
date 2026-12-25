@@ -46,6 +46,7 @@ Argumentos:
     - --tarea: str - Identificador de la Tarea evaluada (default: GLOBAL).
     - --root: str - Ruta raíz del proyecto a evaluar (default: .).
     - --skip-tests: flag - Omite la ejecución de las pruebas.
+    - --sin-pruebas: str - Motivo para cerrar sin pruebas comprobadas; queda en el recibo.
     - --test-cmd: str - Comando custom para correr pruebas.
     - --no-receipt: flag - Deshabilita la emisión del recibo JSONL.
     - --json: flag - Emite la salida en formato JSON estructurado.
@@ -54,7 +55,9 @@ Argumentos:
 from __future__ import annotations
 
 import argparse
+import ast
 import datetime
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -71,9 +74,9 @@ if str(CURRENT_DIR) not in sys.path:
     sys.path.insert(0, str(CURRENT_DIR))
 
 try:
-    from scripts.locks import FileLock, LockBusyError  # type: ignore[import-not-found]
+    from scripts.locks import FileLock, LockBusyError, atomic_write_text  # type: ignore[import-not-found]
 except ImportError:
-    from locks import FileLock, LockBusyError  # type: ignore[no-redef]
+    from locks import FileLock, LockBusyError, atomic_write_text  # type: ignore[no-redef]
 
 # Subdirectorios estándar que contienen código fuente de Python a auditar
 PYTHON_SOURCE_DIRECTORIES: tuple[str, ...] = ("scripts", "src", "tests")
@@ -86,6 +89,17 @@ TDD_STATE_REL_PATH: Path = Path(".project-suite") / "tdd-state.json"
 
 # Extensiones consideradas UI a efectos del gate visual diferencial
 UI_VISUAL_EXTENSIONS: tuple[str, ...] = (".html", ".css", ".tsx", ".jsx", ".astro", ".vue", ".svelte")
+
+
+# Código: si el repo tiene alguno, cerrar sin pruebas comprobadas exige --sin-pruebas
+CODE_EXTENSIONS: frozenset[str] = frozenset(
+    ".py .ipynb .r .rmd .js .mjs .cjs .jsx .ts .tsx .astro .vue .svelte .rs .go .java .kt .scala .cs .c .h .cpp .hpp "
+    ".rb .php .swift .dart .ex .lua .jl .sql .sh .ps1".split()
+)
+
+
+# Dentro de tests/, carpetas cuyos test_*.py son datos o dependencias
+CARPETAS_SIN_PRUEBAS: frozenset[str] = frozenset({"fixtures", "node_modules", ".venv"})
 
 
 def script_de(root: Path, nombre: str) -> Path:
@@ -108,6 +122,23 @@ def comando_tablero(root: Path) -> list[str]:
     return [sys.executable, str(script_de(root, "tablero.py"))]
 
 
+def es_evidencia_visual(ruta: Path) -> bool:
+    """True si `ruta` es la salida de `browser_check.mjs --out-json` (siempre trae la url mirada)."""
+    try:
+        datos = json.loads(ruta.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(datos, dict) and bool(datos.get("url"))
+
+
+def es_visor_generado(ruta: Path) -> bool:
+    """True si es un HTML que compila render_*_html.py: su contenido lo comprueba docs_sync."""
+    try:
+        return ruta.suffix == ".html" and "source-sha256:" in ruta.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+
+
 def check_visual_gate(root: Path, visual_evidence: str | None = None) -> dict[str, Any]:
     """Gate visual diferencial: si el diff toca UI, exige evidencia DOM/browser_check.
 
@@ -121,16 +152,20 @@ def check_visual_gate(root: Path, visual_evidence: str | None = None) -> dict[st
     }
     changed: list[str] = []
     for cmd in (
-        ["git", "diff", "--name-only", "HEAD"],
-        ["git", "ls-files", "--others", "--exclude-standard"],
+        ["git", "diff", "--name-only", "--relative", "-z", "HEAD"],
+        ["git", "ls-files", "-z", "--others", "--exclude-standard"],
     ):
         try:
-            res = subprocess.run(cmd, cwd=str(root), capture_output=True, text=True)
+            res = subprocess.run(cmd, cwd=str(root), capture_output=True, text=True, encoding="utf-8", errors="replace")
         except (OSError, ValueError):
             return skip
         if res.returncode != 0:
-            return skip
-        changed.extend(line.strip() for line in res.stdout.splitlines() if line.strip())
+            return {**skip, "message": "Sin repo git o sin commits: no puedo ver el diff.", "sin_comprobar": True}
+        changed.extend(name for name in res.stdout.split("\0") if name)
+
+    changed = [name for name in changed if not es_visor_generado(root / name)]
+    if not changed:
+        return {**skip, "message": "Sin cambios sin commitear: nada que mirar.", "sin_comprobar": True}
 
     ui_files = sorted(
         {name for name in changed if name.lower().endswith(UI_VISUAL_EXTENSIONS)}
@@ -142,12 +177,17 @@ def check_visual_gate(root: Path, visual_evidence: str | None = None) -> dict[st
         evidence_path = Path(visual_evidence)
         if not evidence_path.is_absolute():
             evidence_path = root / evidence_path
-        if evidence_path.is_file():
+        if es_evidencia_visual(evidence_path):
             return {
                 "status": "PASS",
                 "message": f"Evidencia visual presente ({visual_evidence}) para el diff UI.",
                 "ui_files": ui_files,
             }
+        return {
+            "status": "FAIL",
+            "message": f"{visual_evidence} no existe o no es la salida JSON de `browser_check.mjs --out-json`.",
+            "ui_files": ui_files,
+        }
 
     return {
         "status": "FAIL",
@@ -191,7 +231,7 @@ def check_python_syntax_clean(root: Path) -> dict[str, Any]:
             except Exception as exc:
                 errors.append(f"{rel_path}: error de sintaxis: {exc}")
 
-    status = "FAIL" if errors else "PASS"
+    status = "FAIL" if errors else "PASS" if checked_files else "SKIP"
     return {
         "status": status,
         "checked_files": checked_files,
@@ -222,7 +262,7 @@ def check_docs_sync(root: Path) -> dict[str, Any]:
     db_script = script_de(root, "render_db_html.py")
     if db_md.exists() and (db_propio or db_md.with_suffix(".html").exists()):
         cmd = [sys.executable, str(db_script.resolve()), str(db_md.resolve()), "--check"]
-        res = subprocess.run(cmd, cwd=str(root), capture_output=True, text=True)
+        res = subprocess.run(cmd, cwd=str(root), capture_output=True, text=True, encoding="utf-8", errors="replace")
         if res.returncode == 0:
             checks["diseno_db"] = "PASS"
         else:
@@ -246,7 +286,7 @@ def check_docs_sync(root: Path) -> dict[str, Any]:
             str(arch_html.resolve()),
             "--check",
         ]
-        res = subprocess.run(cmd, cwd=str(root), capture_output=True, text=True)
+        res = subprocess.run(cmd, cwd=str(root), capture_output=True, text=True, encoding="utf-8", errors="replace")
         if res.returncode == 0:
             checks["architecture"] = "PASS"
         else:
@@ -261,7 +301,7 @@ def check_docs_sync(root: Path) -> dict[str, Any]:
     log_script = root / "scripts" / "log_index.py"
     if log_md.exists() and log_script.exists():
         cmd = [sys.executable, str(log_script.resolve()), str(log_md.resolve()), "--check"]
-        res = subprocess.run(cmd, cwd=str(root), capture_output=True, text=True)
+        res = subprocess.run(cmd, cwd=str(root), capture_output=True, text=True, encoding="utf-8", errors="replace")
         if res.returncode == 0:
             checks["log_index"] = "PASS"
         else:
@@ -271,7 +311,7 @@ def check_docs_sync(root: Path) -> dict[str, Any]:
     else:
         checks["log_index"] = "SKIP"
 
-    status = "FAIL" if errors else "PASS"
+    status = "FAIL" if errors else "PASS" if "PASS" in checks.values() else "SKIP"
     return {
         "status": status,
         "checks": checks,
@@ -311,7 +351,10 @@ def check_board_sync(root: Path, track: str | None = None) -> dict[str, Any]:
 
 
 def contar_tests(salida: str) -> dict[str, int] | None:
-    """Cuenta tests corridos/fallidos/omitidos segun el resumen de pytest, unittest o node --test.
+    """Cuenta tests corridos/fallidos/omitidos segun el resumen del runner.
+
+    Reconoce pytest, unittest, node --test, vitest, jest, playwright, cargo test, testthat, go test, mocha,
+    dotnet test y bun test. En go sin -v, "corridos" cuenta paquetes.
 
     Devuelve None si no reconoce el resumen: mejor sin dato que un cero falso.
     """
@@ -332,6 +375,64 @@ def contar_tests(salida: str) -> dict[str, int] | None:
     if "tests" in node:
         omitidos = int(node.get("skipped", 0))
         return {"corridos": int(node["tests"]) - omitidos, "fallidos": int(node.get("fail", 0)), "omitidos": omitidos}
+
+    cargo = re.findall(r"^test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored;", limpia, re.M)
+    if cargo or re.search(r"^error: could not compile ", limpia, re.M):
+        pasan, fallan, omitidos = (sum(int(fila[i]) for fila in cargo) for i in range(3))
+        # Sin resultados, `could not compile` es el rojo: el test aun no compila.
+        return {"corridos": pasan + fallan, "fallidos": fallan if cargo else 1, "omitidos": omitidos}
+
+    testthat = re.findall(r"\[ FAIL (\d+) \| WARN \d+ \| SKIP (\d+) \| PASS (\d+) \]", limpia)
+    if testthat:
+        fallan, omitidos, pasan = map(int, testthat[-1])
+        return {"corridos": pasan + fallan, "fallidos": fallan, "omitidos": omitidos}
+
+    def sumar(texto: str) -> dict[str, int]:
+        return {k: int(n) for n, k in re.findall(r"(\d+) (passed|failed|skipped|todo)\b", texto)}
+
+    # vitest y jest: `Tests  1 failed | 2 passed (3)` / `Tests:  1 failed, 3 total`
+    js = re.findall(r"^\s*Tests:?\s+((?:no tests|\d+ (?:passed|failed|skipped|todo|total)).*)$", limpia, re.M)
+    if js:
+        partes = sumar(js[-1])
+        fallidos = partes.get("failed", 0)
+        if not partes:  # el archivo entero fallo al cargar
+            archivos = re.findall(r"^\s*Test (?:Files|Suites):?\s+(.*)$", limpia, re.M)
+            fallidos = sumar(archivos[-1]).get("failed", 0) if archivos else 0
+        return {"corridos": partes.get("passed", 0) + partes.get("failed", 0), "fallidos": fallidos,
+                "omitidos": partes.get("skipped", 0) + partes.get("todo", 0)}
+
+    go = re.findall(r"^(ok|FAIL)\s+\S+\s+(?:\(cached\)|[\d.]+s|\[(?:build|setup) failed\])(.*)$", limpia, re.M)
+    if go:
+        if re.search(r"^--- (?:PASS|SKIP):", limpia, re.M):  # con -v hay una linea por prueba
+            pasan = len(re.findall(r"^--- PASS:", limpia, re.M))
+        else:
+            pasan = sum(e == "ok" and "no tests" not in resto for e, resto in go)
+        rotos = sum(estado == "FAIL" for estado, _ in go)
+        fallan = max(len(re.findall(r"^--- FAIL:", limpia, re.M)), rotos)
+        return {"corridos": pasan + fallan, "fallidos": fallan, "omitidos": len(re.findall(r"^--- SKIP:", limpia, re.M))}
+
+    dotnet = re.findall(r"^(?:Passed|Failed)!\s+- Failed:\s+(\d+), Passed:\s+(\d+), Skipped:\s+(\d+)", limpia, re.M)
+    if dotnet:
+        fallan, pasan, omitidos = (sum(int(fila[i]) for fila in dotnet) for i in range(3))
+        return {"corridos": pasan + fallan, "fallidos": fallan, "omitidos": omitidos}
+
+    # mocha: `  3 passing (5ms)` / `  1 failing`; bun: ` 3 pass` / ` 1 fail` y `Ran 4 tests across 1 file.`
+    corto = {}
+    if re.search(r"^\s+\d+ passing \(\d+\w+\)$", limpia, re.M):
+        corto = {k: int(n) for n, k in re.findall(r"^\s+(\d+) (passing|failing|pending)\b", limpia, re.M)}
+    elif re.search(r"^Ran \d+ tests? across ", limpia, re.M):
+        corto = {f"{k}ing": int(n) for n, k in re.findall(r"^\s*(\d+) (pass|fail|skip)$", limpia, re.M)}
+    if corto:
+        fallan = corto.get("failing", 0)
+        return {"corridos": corto.get("passing", 0) + fallan, "fallidos": fallan,
+                "omitidos": corto.get("pending", 0) + corto.get("skiping", 0)}
+
+    # playwright: una linea por estado, `  1 failed` / `  3 passed (5.2s)`
+    playwright = re.findall(r"^\s+(\d+) (failed|passed|skipped|flaky)(?: \([\d.]+m?s?\))?\s*$", limpia, re.M)
+    if playwright:
+        partes = {k: int(n) for n, k in playwright}
+        return {"corridos": sum(partes.get(k, 0) for k in ("failed", "passed", "flaky")),
+                "fallidos": partes.get("failed", 0), "omitidos": partes.get("skipped", 0)}
 
     for linea in reversed(limpia.splitlines()):
         if not re.search(r"\bin \d+(?:\.\d+)?s\b", linea):
@@ -358,6 +459,55 @@ def estado_git(root: Path) -> dict[str, Any]:
     return {"commit": commit, "arbol_limpio": None if cambios is None else not cambios}
 
 
+def _resultado_tests(comando: str, returncode: int, salida: str) -> dict[str, Any]:
+    """Veredicto de una corrida: un codigo 0 sin ninguna prueba corrida no es verde."""
+    conteo = contar_tests(salida)
+    status = "PASS" if returncode == 0 else "FAIL"
+    resumen = salida[-500:].strip()
+    if status == "PASS" and conteo is None:
+        status = "SKIP"
+        resumen = f"El comando termino bien, pero no reconozco pruebas en su salida.\n{resumen}"
+    if status == "PASS" and conteo and conteo["corridos"] == 0:
+        status = "FAIL"
+        resumen = f"El comando termino bien, pero no corrio ninguna prueba.\n{resumen}"
+    return {
+        "status": status,
+        "command": comando,
+        "returncode": returncode,
+        "output_summary": resumen,
+        "conteo": conteo,
+    }
+
+
+def _invisibles_para_unittest(tests_dir: Path, con_dudas: bool = False) -> list[str]:
+    """Archivos de prueba que `unittest discover` no corre: estilo pytest o subcarpeta sin __init__.py."""
+    def es_unittest(clase: ast.ClassDef, locales: dict[str, ast.ClassDef]) -> bool:
+        """Sin ejecutar no se sabe qué es una base importada: cuenta como unittest salvo `con_dudas`."""
+        bases = [ast.unparse(b) for b in clase.bases]
+        return any(b != clase.name and es_unittest(locales[b], locales) if b in locales
+                   else b.endswith("TestCase") or not con_dudas for b in bases if b != "object")
+
+    fuera: list[str] = []
+    for ruta in sorted({*tests_dir.rglob("test_*.py"), *tests_dir.rglob("*_test.py")}):
+        relativa = ruta.relative_to(tests_dir)
+        if CARPETAS_SIN_PRUEBAS.intersection(relativa.parts):
+            continue
+        sin_paquete = any(not (tests_dir / padre / "__init__.py").is_file() for padre in list(relativa.parents)[:-1])
+        try:
+            cuerpo = ast.parse(ruta.read_text(encoding="utf-8-sig")).body
+        except (OSError, ValueError, SyntaxError):
+            cuerpo = []
+        clases = {nodo.name: nodo for nodo in cuerpo if isinstance(nodo, ast.ClassDef)}
+        estilo_pytest = any(
+            isinstance(nodo, (ast.FunctionDef, ast.AsyncFunctionDef)) and nodo.name.startswith("test")
+            or isinstance(nodo, ast.ClassDef) and nodo.name.startswith("Test") and not es_unittest(nodo, clases)
+            for nodo in cuerpo
+        )
+        if sin_paquete or estilo_pytest or not ruta.name.startswith("test"):
+            fuera.append(relativa.as_posix())
+    return fuera
+
+
 def run_project_tests(
     root: Path,
     test_cmd: str | None = None,
@@ -368,7 +518,8 @@ def run_project_tests(
     Ejecuta la suite de pruebas automatizadas del proyecto o un comando explícito bajo lock.
 
     Si se proporciona `test_cmd`, lo ejecuta directamente. De lo contrario, detecta si
-    existen archivos test_*.py bajo tests/ y corre el descubrimiento estándar de unittest.
+    existen archivos test_*.py o *_test.py bajo tests/ y los corre con unittest, o con
+    pytest si unittest dejaría alguno fuera. Si hace falta pytest y no está instalado, falla.
     Serializa la ejecución concurrente con `FileLock(root, "test-runner")`.
     """
     effective_timeout = 0.0 if no_wait else float(lock_timeout)
@@ -392,29 +543,30 @@ def run_project_tests(
                 "returncode": 2,
                 "output_summary": str(exc),
             }
-        combined_output = (res.stdout + "\n" + res.stderr).strip()
-        summary = combined_output[-500:].strip() if len(combined_output) > 500 else combined_output
-        status = "PASS" if res.returncode == 0 else "FAIL"
-        return {
-            "status": status,
-            "command": test_cmd,
-            "returncode": res.returncode,
-            "output_summary": summary,
-            "conteo": contar_tests(combined_output),
-        }
+        return _resultado_tests(test_cmd, res.returncode, (res.stdout + "\n" + res.stderr).strip())
 
     tests_dir = root / "tests"
-    has_test_files = tests_dir.is_dir() and any(tests_dir.rglob("test_*.py"))
+    has_test_files = tests_dir.is_dir() and any(
+        next(tests_dir.rglob(patron), None) for patron in ("test_*.py", "*_test.py")
+    )
     if not has_test_files:
         return {
             "status": "SKIP",
             "command": "",
             "returncode": 0,
-            "output_summary": "No se encontraron archivos test_*.py en tests/",
+            "output_summary": "No se encontraron archivos test_*.py ni *_test.py en tests/",
         }
 
-    cmd = [sys.executable, "-m", "unittest", "discover", "-s", "tests"]
-    command_str = f"{sys.executable} -m unittest discover -s tests"
+    # unittest corre tambien donde no hay pytest y arranca antes; pytest, solo si unittest dejaria pruebas fuera.
+    fuera = _invisibles_para_unittest(tests_dir)
+    if _invisibles_para_unittest(tests_dir, con_dudas=True) and importlib.util.find_spec("pytest"):
+        # Con tests/__init__.py, pytest no encuentra los modulos de tests/ y unittest si. Al final de la ruta y no en
+        # PYTHONPATH: una carpeta tests/logging taparia al modulo estandar.
+        arranque = "import sys, pytest; sys.path.append('tests'); sys.exit(pytest.main(sys.argv[1:]))"
+        cmd = [sys.executable, "-c", arranque, "tests", *(f"--ignore-glob=*/{c}/*" for c in sorted(CARPETAS_SIN_PRUEBAS))]
+    else:
+        cmd = [sys.executable, "-m", "unittest", "discover", "-s", "tests"]
+    command_str = subprocess.list2cmdline(cmd)
     try:
         with FileLock(root, "test-runner", timeout_s=effective_timeout, owner="verificar_dod", cmd=command_str):
             res = subprocess.run(
@@ -432,16 +584,14 @@ def run_project_tests(
             "returncode": 2,
             "output_summary": str(exc),
         }
-    combined_output = (res.stdout + "\n" + res.stderr).strip()
-    summary = combined_output[-500:].strip() if len(combined_output) > 500 else combined_output
-    status = "PASS" if res.returncode == 0 else "FAIL"
-    return {
-        "status": status,
-        "command": command_str,
-        "returncode": res.returncode,
-        "output_summary": summary,
-        "conteo": contar_tests(combined_output),
-    }
+    resultado = _resultado_tests(command_str, res.returncode, (res.stdout + "\n" + res.stderr).strip())
+    if fuera and "unittest" in cmd:
+        resultado["status"] = "FAIL"
+        resultado["output_summary"] = (
+            f"unittest no corre {len(fuera)} archivo(s) de prueba ({', '.join(fuera[:5])}): "
+            f"instala pytest o pasa --test-cmd.\n{resultado['output_summary']}"
+        )
+    return resultado
 
 
 def _inject_no_randomly_for_pytest(test_cmd: str) -> str:
@@ -534,7 +684,7 @@ def attribute_red_tests(root: Path, base_ref: str, test_cmd: str) -> dict[str, A
         shell=True,
         cwd=str(resolved_root),
         capture_output=True,
-        text=True,
+        text=True, encoding="utf-8", errors="replace",
     )
     head_output = (head_proc.stdout + "\n" + head_proc.stderr).strip()
     head_outcomes = parse_test_outcomes(head_output)
@@ -542,12 +692,13 @@ def attribute_red_tests(root: Path, base_ref: str, test_cmd: str) -> dict[str, A
     wt_dir = Path(tempfile.mkdtemp(prefix="ps-wt-attr-"))
     base_outcomes: dict[str, str] = {}
     base_rc = 0
+    base_output = ""
     try:
         subprocess.run(
             ["git", "worktree", "add", "--detach", str(wt_dir), base_ref],
             cwd=str(resolved_root),
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8", errors="replace",
             check=True,
         )
         base_proc = subprocess.run(
@@ -555,7 +706,7 @@ def attribute_red_tests(root: Path, base_ref: str, test_cmd: str) -> dict[str, A
             shell=True,
             cwd=str(wt_dir),
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8", errors="replace",
         )
         base_rc = base_proc.returncode
         base_output = (base_proc.stdout + "\n" + base_proc.stderr).strip()
@@ -565,14 +716,14 @@ def attribute_red_tests(root: Path, base_ref: str, test_cmd: str) -> dict[str, A
             ["git", "worktree", "remove", "--force", str(wt_dir)],
             cwd=str(resolved_root),
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8", errors="replace",
         )
         shutil.rmtree(wt_dir, ignore_errors=True)
         subprocess.run(
             ["git", "worktree", "prune"],
             cwd=str(resolved_root),
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8", errors="replace",
         )
 
     rojo_nuevo: list[str] = []
@@ -595,9 +746,10 @@ def attribute_red_tests(root: Path, base_ref: str, test_cmd: str) -> dict[str, A
             # SKIP o ausente en HEAD habiendo corrido en base
             no_corrio.append(tid)
 
-    # Respaldo ante error de coleccion/sintaxis donde no se parsearon tests individuales
-    if not all_ids and head_proc.returncode != 0:
-        if base_rc != 0:
+    # HEAD fallo sin nombrar ningun test: error de coleccion, o el comando ni siquiera existe
+    if head_proc.returncode != 0 and not rojo_nuevo and not rojo_preexistente:
+        ahora, antes = contar_tests(head_output), contar_tests(base_output)
+        if base_rc != 0 and ahora and antes and ahora["fallidos"] <= antes["fallidos"]:
             rojo_preexistente.append("<suite>")
         else:
             rojo_nuevo.append("<suite>")
@@ -619,8 +771,8 @@ def record_red_evidence(root: Path, tarea_id: str, test_cmd: str) -> dict[str, A
     """
     Ejecuta el comando de prueba para registrar evidencia RED previa (test fallando).
 
-    Exige que el comando retorne un código de salida distinto de cero; si retorna 0,
-    no persiste evidencia y reporta FAIL explicando que el test ya pasa.
+    Exige un código distinto de cero y al menos un test fallido reconocido: un comando mal
+    escrito o un lock ocupado también salen con error, y eso no es un test en rojo.
 
     Args:
         root (Path): Ruta raíz del proyecto.
@@ -645,29 +797,43 @@ def record_red_evidence(root: Path, tarea_id: str, test_cmd: str) -> dict[str, A
             ),
         }
 
+    conteo = test_result.get("conteo")
+    if not conteo or conteo["fallidos"] == 0:
+        return {
+            "status": "FAIL",
+            "recorded": False,
+            "tarea_id": tarea_id,
+            "test_cmd": test_cmd,
+            "exit_code": test_result["returncode"],
+            "summary": test_result["output_summary"],
+            "message": (
+                f"El comando para {tarea_id} falló (exit code {test_result['returncode']}), pero no se reconoce "
+                "ningún test fallido en su salida, así que no es evidencia RED. Revisa el comando; se reconocen "
+                "pytest, unittest, node --test, vitest, jest, playwright, cargo test, testthat, go test, mocha, dotnet test y "
+                f"bun test.\n{test_result['output_summary']}"
+            ),
+        }
+
     state_path = root / TDD_STATE_REL_PATH
-    state_path.parent.mkdir(parents=True, exist_ok=True)
-
-    state_data: dict[str, Any] = {"tasks": {}}
-    if state_path.is_file():
-        try:
-            loaded = json.loads(state_path.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict):
-                state_data = loaded
-        except Exception:
-            state_data = {"tasks": {}}
-
-    if not isinstance(state_data.get("tasks"), dict):
-        state_data["tasks"] = {}
-
     record = {
         "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "test_cmd": test_cmd,
         "exit_code": test_result["returncode"],
+        "tests": conteo,
         "summary": test_result["output_summary"],
     }
-    state_data["tasks"][tarea_id] = record
-    state_path.write_text(json.dumps(state_data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    with FileLock(root, "tdd-state", timeout_s=15.0, owner="verificar_dod", cmd="record_red"):
+        state_data: dict[str, Any] = {}
+        if state_path.is_file():
+            try:
+                loaded = json.loads(state_path.read_text(encoding="utf-8"))
+                state_data = loaded if isinstance(loaded, dict) else {}
+            except ValueError:
+                state_data = {}
+        if not isinstance(state_data.get("tasks"), dict):
+            state_data["tasks"] = {}
+        state_data["tasks"][tarea_id] = record
+        atomic_write_text(state_path, json.dumps(state_data, indent=2, ensure_ascii=False) + "\n")
 
     return {
         "status": "PASS",
@@ -731,6 +897,21 @@ def check_tdd_red_evidence(root: Path, tarea_id: str) -> dict[str, Any]:
     }
 
 
+def check_mediciones(root: Path, tarea_id: str) -> dict[str, Any] | None:
+    """Al cerrar una Fase, exige en el registro lo que declaró medir. None si no aplica."""
+    from mediciones import comprobar_fase
+
+    if not re.fullmatch(r"[Ff]\d+", tarea_id.strip()) or not (root / "docs" / "task").is_dir():
+        return None
+    from tablero import resolver_objetivo, resolver_track, rutas
+
+    try:
+        archivo = resolver_objetivo(rutas(root, resolver_track(root)), tarea_id)[2]
+    except SystemExit as exc:  # asi avisa tablero.py
+        return {"status": "SKIP", "message": f"no pude leer la Fase: {exc}", "sin_comprobar": True}
+    return comprobar_fase(root, tarea_id, archivo.read_text(encoding="utf-8-sig"))
+
+
 def write_dod_receipt(
     root: Path,
     tarea_id: str,
@@ -768,11 +949,12 @@ def write_dod_receipt(
         "status": report.get("overall_status") or report.get("status") or "PASS",
         "items": {
             "tests": extract_status(items_dict.get("tests"), "SKIP"),
-            "lint": extract_status(items_dict.get("lint"), "PASS"),
-            "docs_sync": extract_status(items_dict.get("docs_sync"), "PASS"),
+            "sintaxis": extract_status(items_dict.get("sintaxis"), "SKIP"),
+            "docs_sync": extract_status(items_dict.get("docs_sync"), "SKIP"),
             "tablero": extract_status(items_dict.get("tablero"), "SKIP"),
             "tdd": extract_status(items_dict.get("tdd_red_evidence"), "SKIP"),
             "visual_gate": extract_status(items_dict.get("visual_gate"), "SKIP"),
+            "mediciones": extract_status(items_dict.get("mediciones"), "SKIP"),
         },
         "agente": agent_name,
         "commit": report.get("commit"),
@@ -782,9 +964,13 @@ def write_dod_receipt(
         "duracion_s": report.get("duracion_s"),
         "sin_comprobar": report.get("sin_comprobar", []),
     }
+    if report.get("sin_pruebas"):
+        receipt_data["sin_pruebas"] = report["sin_pruebas"]
 
-    with open(receipt_file, "a", encoding="utf-8") as f:
-        f.write(json.dumps(receipt_data, ensure_ascii=False) + "\n")
+    # Mismo lock que tablero.py al devolver recibos desde una worktree.
+    with FileLock(root, "recibos", timeout_s=15.0, owner="verificar_dod", cmd="write_dod_receipt"):
+        with open(receipt_file, "a", encoding="utf-8") as f:
+            f.write(json.dumps(receipt_data, ensure_ascii=False) + "\n")
 
     return receipt_file
 
@@ -800,6 +986,7 @@ def run_dod_verification(
     lock_timeout: float = 120.0,
     no_wait: bool = False,
     visual_evidence: str | None = None,
+    sin_pruebas: str = "",
 ) -> dict[str, Any]:
     """
     Orquesta todos los chequeos de calidad DoD y emite el dict consolidado de veredicto.
@@ -817,13 +1004,21 @@ def run_dod_verification(
         tdd (bool, opcional): Si es True, exige evidencia RED previa en .project-suite/tdd-state.json.
         lock_timeout (float, opcional): Segundos de espera del lock test-runner. Por defecto 120.0.
         no_wait (bool, opcional): Si es True, falla inmediatamente si el lock test-runner está ocupado.
+        sin_pruebas (str, opcional): Motivo para cerrar sin pruebas comprobadas; queda en el recibo.
 
     Returns:
         dict[str, Any]: Diccionario con tarea_id, overall_status, desglose de ítems y receipt_path.
     """
     inicio = time.monotonic()
+    from mutar import RESPALDO_REL, restaurar_pendiente  # aqui: mutar.py importa contar_tests de este modulo
+
+    aviso_mutacion = restaurar_pendiente(root)
+    if aviso_mutacion:
+        print(f"AVISO: {aviso_mutacion}", file=sys.stderr)
     git_antes = estado_git(root)
-    if skip_tests:
+    if (root / RESPALDO_REL / "estado.json").is_file():
+        tests_res = {"status": "FAIL", "command": "", "returncode": 1, "output_summary": aviso_mutacion}
+    elif skip_tests:
         tests_res = {
             "status": "SKIP",
             "command": "",
@@ -838,6 +1033,17 @@ def run_dod_verification(
             no_wait=no_wait,
         )
 
+    sin_pruebas = sin_pruebas.strip() if tests_res["status"] == "SKIP" else ""
+    if tests_res["status"] == "SKIP" and not sin_pruebas:
+        from repo_map import collect_source_files
+
+        if collect_source_files(root, None, set(CODE_EXTENSIONS)):
+            tests_res["status"] = "FAIL"
+            tests_res["output_summary"] = (
+                "Hay código y no se comprobó ninguna prueba. Pasa --test-cmd con las pruebas o, si no aplican o las "
+                f"comprobaste a mano, --sin-pruebas \"<motivo>\".\n{tests_res['output_summary']}"
+            )
+
     lint_res = check_python_syntax_clean(root)
     docs_res = check_docs_sync(root)
     board_res = check_board_sync(root)
@@ -845,12 +1051,16 @@ def run_dod_verification(
 
     items: dict[str, Any] = {
         "tests": tests_res,
-        "lint": lint_res,
+        "sintaxis": lint_res,
         "docs_sync": docs_res,
         "tablero": board_res,
         "visual_gate": visual_res,
     }
     checks_to_eval = [tests_res, lint_res, docs_res, board_res, visual_res]
+
+    if (mediciones_res := check_mediciones(root, tarea_id)) is not None:
+        items["mediciones"] = mediciones_res
+        checks_to_eval.append(mediciones_res)
 
     if tdd:
         tdd_res = check_tdd_red_evidence(root, tarea_id)
@@ -860,16 +1070,22 @@ def run_dod_verification(
     failed = any(res.get("status") == "FAIL" for res in checks_to_eval)
     overall_status = "FAIL" if failed else "PASS"
 
-    sin_comprobar = []
-    if tests_res["status"] == "SKIP":
-        sin_comprobar.append("pruebas")
+    # El script solo compila la sintaxis de Python: lint y cobertura los corre el agente.
+    sin_comprobar = ["lint", "cobertura"]
+    if tests_res["status"] != "PASS" and not tests_res.get("conteo"):
+        sin_comprobar.insert(0, "pruebas")
+    if visual_res.get("sin_comprobar"):
+        sin_comprobar.append("gate visual")
     if board_res.get("sin_comprobar"):
         sin_comprobar.append("tablero")
+    if (mediciones_res or {}).get("sin_comprobar"):
+        sin_comprobar.append("mediciones")
 
     report: dict[str, Any] = {
         "tarea_id": tarea_id,
         "overall_status": overall_status,
         "sin_comprobar": sin_comprobar,
+        "sin_pruebas": sin_pruebas,
         **git_antes,
         "duracion_s": round(time.monotonic() - inicio, 1),
         "items": items,
@@ -901,7 +1117,7 @@ def build_cli_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--tarea",
         default="GLOBAL",
-        help="Identificador de la Tarea evaluada (ej. T5.1.1). Por defecto: GLOBAL.",
+        help="Identificador de la Tarea evaluada (ej. T5.1.1), o de la Fase que se cierra (ej. F05). Por defecto: GLOBAL.",
     )
     parser.add_argument(
         "--root",
@@ -919,6 +1135,12 @@ def build_cli_parser() -> argparse.ArgumentParser:
         help="Comando personalizado para correr la suite de pruebas.",
     )
     parser.add_argument(
+        "--sin-pruebas",
+        default="",
+        metavar="MOTIVO",
+        help="Permite cerrar sin pruebas comprobadas (solo documentos, corredor no reconocido); queda en el recibo.",
+    )
+    parser.add_argument(
         "--no-receipt",
         action="store_true",
         help="No emite el recibo JSONL aunque el resultado sea PASS.",
@@ -931,7 +1153,7 @@ def build_cli_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--record-red",
         action="store_true",
-        help="Ejecuta --test-cmd exigiendo fallo (!= 0) y registra evidencia RED en .project-suite/tdd-state.json.",
+        help="Ejecuta --test-cmd exigiendo al menos un test fallido y registra evidencia RED en .project-suite/tdd-state.json.",
     )
     parser.add_argument(
         "--tdd",
@@ -1048,13 +1270,14 @@ def main(argv: list[str] | None = None) -> int:
         lock_timeout=args.lock_timeout,
         no_wait=args.no_wait,
         visual_evidence=args.visual_evidence,
+        sin_pruebas=args.sin_pruebas,
     )
 
     if args.json:
         print(json.dumps(report, indent=2, ensure_ascii=False))
     else:
         items = report["items"]
-        lint_info = items["lint"]
+        lint_info = items["sintaxis"]
         docs_info = items["docs_sync"]
         board_info = items["tablero"]
         tests_info = items["tests"]
@@ -1080,12 +1303,17 @@ def main(argv: list[str] | None = None) -> int:
         conteo = tests_info.get("conteo")
         if conteo:
             print(f"      * {conteo['corridos']} corridos, {conteo['fallidos']} fallidos, {conteo['omitidos']} omitidos")
+        elif tests_info["status"] != "PASS":
+            print(f"      * {report['sin_pruebas'] or (tests_info['output_summary'] or 'sin salida').splitlines()[0]}")
         if "tdd_red_evidence" in items:
             tdd_info = items["tdd_red_evidence"]
             print(f"  [{tdd_info['status']}] Evidencia TDD RED ({tdd_info.get('message', '')})")
         if "visual_gate" in items:
             visual_info = items["visual_gate"]
             print(f"  [{visual_info['status']}] Gate visual ({visual_info.get('message', '')})")
+
+        if "mediciones" in items:
+            print(f"  [{items['mediciones']['status']}] Mediciones ({items['mediciones']['message']})")
 
         print("-" * 70)
         pendientes = report["sin_comprobar"]

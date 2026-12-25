@@ -10,7 +10,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { isProjectSuiteRepo, mainCheckout } = require('./project-suite-config');
+const { hasPlan, isProjectSuiteRepo, mainCheckout } = require('./project-suite-config');
 
 const PROTECTED_SPECS = [
   'docs/description_proyecto.md',
@@ -18,8 +18,22 @@ const PROTECTED_SPECS = [
   'docs/db/diseno_db.md',
 ];
 
+// Opened by especificar and /nueva-fase once the user approved the change; the content is the reason.
+const SPEC_PERMIT = '.project-suite/permiso-specs';
+const SPEC_PERMIT_MS = 2 * 60 * 60 * 1000;
+
 const SPEC_GUARD_REASON =
-  'Spec protegida tras planificacion (usa /nueva-fase, auditar-coherencia o PROJECT_SUITE_ALLOW_SPEC_EDIT=1).';
+  'Spec protegida tras planificacion. Si el usuario ya aprobo este cambio, escribe el motivo en ' +
+  `${SPEC_PERMIT} (raiz de este checkout; vale 2 horas) y repite la edicion. Si no, planifica primero con /nueva-fase.`;
+
+function hasSpecPermit(repoRoot) {
+  try {
+    const stat = fs.statSync(path.join(repoRoot, SPEC_PERMIT));
+    return stat.size > 0 && Date.now() - stat.mtimeMs < SPEC_PERMIT_MS;
+  } catch (e) {
+    return false;
+  }
+}
 
 function toRelativePosix(repoRoot, filePath) {
   const absolute = path.isAbsolute(filePath)
@@ -39,15 +53,14 @@ function readStdinJson() {
 
 function checkSpecWriteGuard(repoRoot, filePath, config, env = process.env) {
   if (!filePath) return { allowed: true };
-  if (!isProjectSuiteRepo(repoRoot)) return { allowed: true };
-  if (!fs.existsSync(path.join(repoRoot, 'docs', 'plan', 'plan_maestro.md'))) {
-    return { allowed: true };
-  }
+  if (!hasPlan(repoRoot)) return { allowed: true };
   if (config && config.hooks && config.hooks.protectSpecs === false) return { allowed: true };
   if (env && env.PROJECT_SUITE_ALLOW_SPEC_EDIT === '1') return { allowed: true };
 
   const relative = toRelativePosix(repoRoot, filePath);
-  if (PROTECTED_SPECS.includes(relative)) {
+  // Windows and macOS open DOCS/Architecture.md as the same file.
+  const same = process.platform === 'linux' ? relative : relative.toLowerCase();
+  if (PROTECTED_SPECS.includes(same) && !hasSpecPermit(repoRoot)) {
     return { allowed: false, reason: SPEC_GUARD_REASON };
   }
   return { allowed: true };
@@ -148,8 +161,14 @@ const GRAPH_SYNC_EXTS = new Set([
   '.py', '.js', '.mjs', '.ts', '.tsx', '.rs', '.r', '.sql', '.astro',
 ]);
 
-function resolvePythonBin(config) {
-  return (config && config.pythonBin) || process.env.PROJECT_SUITE_PYTHON || 'python';
+function resolvePythonBin(config, repoRoot) {
+  const pythonBin = (config && config.pythonBin) || process.env.PROJECT_SUITE_PYTHON || 'python';
+  // A relative venv is not copied to worktrees: use the main checkout's.
+  if (repoRoot && /[\\/]/.test(pythonBin) && !path.isAbsolute(pythonBin) && !fs.existsSync(path.join(repoRoot, pythonBin))) {
+    const main = mainCheckout(repoRoot);
+    if (main && fs.existsSync(path.join(main, pythonBin))) return path.join(main, pythonBin);
+  }
+  return pythonBin;
 }
 
 function runPostEditGraphSync(repoRoot, filePath, config, runner) {
@@ -172,7 +191,7 @@ function runPostEditGraphSync(repoRoot, filePath, config, runner) {
     return { ok: false, skipped: false, error };
   }
 
-  const pythonBin = resolvePythonBin(config);
+  const pythonBin = resolvePythonBin(config, repoRoot);
   let result;
   try {
     result = run(pythonBin, [script, 'index', '--root', repoRoot, '--file', absolute], {
@@ -249,12 +268,14 @@ function resolveBoardTool(repoRoot, config) {
 }
 
 function runPython(repoRoot, config, args, timeout) {
-  const pythonBin = resolvePythonBin(config);
-  return spawnSync(pythonBin, args, {
-    cwd: repoRoot,
-    timeout,
-    encoding: 'utf8',
-  });
+  const options = { cwd: repoRoot, timeout, encoding: 'utf8' };
+  const pythonBin = resolvePythonBin(config, repoRoot);
+  const result = spawnSync(pythonBin, args, options);
+  // macOS and many Linux only ship python3.
+  if (result.error && result.error.code === 'ENOENT' && pythonBin === 'python' && process.platform !== 'win32') {
+    return spawnSync('python3', args, options);
+  }
+  return result;
 }
 
 function evaluateStopGate(repoRoot, config, alreadyContinued = false) {
@@ -263,12 +284,19 @@ function evaluateStopGate(repoRoot, config, alreadyContinued = false) {
   if (!isProjectSuiteRepo(repoRoot)) return { action: 'allow' };
 
   const reasons = [];
+  let unchecked = '';
+  const note = (result) => {
+    if (!result.error || result.error.code !== 'ENOENT') return;
+    unchecked = `No se pudo comprobar el tablero ni la arquitectura: ${result.error.message}. ` +
+      'Revisa pythonBin en .project-suite/config.json.';
+  };
 
   const board = resolveBoardTool(repoRoot, config);
   const hasBoard = fs.existsSync(path.join(repoRoot, 'docs', 'task')) ||
     fs.existsSync(path.join(repoRoot, 'scripts', 'tablero.py'));
   if (board && hasBoard) {
     const result = runPython(repoRoot, config, [...board.args, '--verificar'], 3000);
+    note(result);
     // 3 = nothing to verify; 2 = a custom boardTool without --verificar.
     if (!result.error && result.status !== null && ![0, 2, 3].includes(result.status)) {
       reasons.push(board.custom
@@ -282,12 +310,13 @@ function evaluateStopGate(repoRoot, config, alreadyContinued = false) {
   const archHtml = path.join(repoRoot, 'docs', 'architecture', 'architecture.html');
   if (archScript && fs.existsSync(archMd) && fs.existsSync(archHtml)) {
     const result = runPython(repoRoot, config, [archScript, archMd, '-o', archHtml, '--check'], 3000);
+    note(result);
     if (!result.error && result.status !== 0) {
       reasons.push('architecture.html esta desincronizado respecto a architecture.md (corre render_arch_html.py).');
     }
   }
 
-  if (reasons.length === 0) return { action: 'allow' };
+  if (reasons.length === 0) return unchecked ? { action: 'warn', reason: unchecked } : { action: 'allow' };
   const reason = reasons.join(' ');
   const gate = (config && config.hooks && config.hooks.stopGate) || 'warn';
   if (gate === 'block') return { action: 'block', reason };

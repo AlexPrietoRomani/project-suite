@@ -50,11 +50,12 @@ function describeRepo(repoRoot, config) {
   const has = (...parts) => fs.existsSync(path.join(repoRoot, ...parts));
   const tool = has('docs', 'task') || has('docs', 'plan') ? resolveBoardTool(repoRoot, config) : null;
   const args = tool ? tool.args.map((a) => (/\s/.test(a) ? `"${a}"` : a)) : [];
+  const python = resolvePythonBin(config, repoRoot);
   const main = tool ? null : mainCheckout(repoRoot);
   const mainHasPlan = main && ['task', 'plan'].some((dir) => fs.existsSync(path.join(main, 'docs', dir)));
   return {
     planIn: mainHasPlan ? main : '',
-    board: tool ? [resolvePythonBin(config), ...args].join(' ') : '',
+    board: tool ? [/\s/.test(python) && fs.existsSync(python) ? `"${python}"` : python, ...args].join(' ') : '',
     boardCustom: Boolean(tool && tool.custom),
     specs: [
       has('docs', 'architecture', 'architecture.md') && 'architecture.md',
@@ -83,7 +84,7 @@ function adaptText(mode, repo) {
   }
   const audit = specs ? ' Si tocas ' + specs + ': auditar-coherencia antes del commit.' : '';
   if (mode === 'delegacion-total') {
-    return DELEGACION_TOTAL_TEXT.split('\n').slice(0, 4).join('\n') + '\n' +
+    return DELEGACION_TOTAL_TEXT + '\n' +
       '[X] solo con verificar-dod en verde. ' + board + audit + '\n' +
       'Bloqueo: skill bitacora. N2 tampoco redacta: delega en N3, revisa y commitea.';
   }
@@ -95,7 +96,8 @@ function adaptText(mode, repo) {
 // Skills say `python scripts/X.py`, but only this plugin's checkout has them there.
 function scriptsNote(repoRoot) {
   if (!fs.existsSync(path.join(PLUGIN_SCRIPTS, 'tablero.py'))) return '';
-  if (fs.existsSync(path.join(repoRoot, 'scripts', 'tablero.py'))) return '';
+  const has = (name) => fs.existsSync(path.join(repoRoot, 'scripts', name));
+  if (['tablero.py', 'mutar.py', 'verificar_dod.py'].every(has)) return '';
   return `Si una skill dice \`python scripts/X.py\` y el repo no lo tiene, está en \`${PLUGIN_SCRIPTS}\`; córrelo desde el repo. ` +
     'Útiles: mutar.py, verificar_dod.py --atribuir-rojos, locks.py --global.';
 }
@@ -114,9 +116,12 @@ function pendingNote(repoRoot, now = new Date()) {
   const pad = (n) => String(n).padStart(2, '0');
   const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
   const items = [];
-  for (const line of readStateFile(repoRoot, 'pendientes.md').split(/\r?\n/)) {
+  for (const [index, line] of readStateFile(repoRoot, 'pendientes.md').split(/\r?\n/).entries()) {
     const match = line.match(/^\s*[-*] \[ \] (?:(\d{4}-\d{2}-\d{2})[\s:—-]*)?(.+)$/);
-    if (match) items.push({ date: match[1] || '', text: match[2].trim().slice(0, 200) });
+    if (!match) continue;
+    const text = match[2].trim();
+    const cut = text.length > 200 ? `${text.slice(0, 200)}… [sigue en pendientes.md:${index + 1}]` : text;
+    items.push({ date: match[1] || '', text: cut });
   }
   if (items.length === 0) return '';
   items.sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
@@ -151,10 +156,14 @@ function buildSessionText(repoRoot, track = getTrack(repoRoot)) {
   return joinNotes(reminder, scriptsNote(repoRoot), rulesNote(repoRoot), pendingNote(repoRoot));
 }
 
+// Worktrees share the repo's .git/config: one rehearsal identity there signs everyone's commits.
+const GIT_IDENTITY_TEXT =
+  'Nunca `git config` en una worktree: cambia la identidad de todo el repo. En ensayos, `git -c user.email=… <comando>`.';
+
 // Subagents get the repo rules and where the scripts are, not the orchestrator's mode.
 function buildSubagentText(repoRoot) {
   if (!usesProjectSuite(repoRoot) || modeIsOff(repoRoot)) return '';
-  return joinNotes(scriptsNote(repoRoot), rulesNote(repoRoot));
+  return joinNotes(GIT_IDENTITY_TEXT, scriptsNote(repoRoot), rulesNote(repoRoot));
 }
 
 function writeHookOutput(context) {

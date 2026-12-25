@@ -1,6 +1,8 @@
-# Arquitectura — project-suite (v1.19.6)
+# Arquitectura — project-suite (v1.20.4)
 
 > Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).
+>
+> **MINOR v1.20.0:** `scripts/mediciones.py` mantiene el registro `docs/mediciones/registro.jsonl` (solo agrega; un valor sigue vigente hasta que otra línea lo nombra en `reemplaza`) y `check_mediciones` de `verificar_dod.py` lo exige al cerrar la Fase que lo declaró. Auditoría del plugin: el DoD distingue "sin comprobar" de verde, `respaldar()` copia antes de sobrescribir, y la guarda de specs reconoce varios planes y el permiso `.project-suite/permiso-specs`.
 >
 > **PATCH v1.19.6:** `frontend-design` decide por lector y vida de la página; `project-suite-activate.js` añade `FOLLOW_THROUGH_TEXT` solo en Claude Code; `project-suite-subagent.js` añade `SLOW_COMMANDS_TEXT`; la tabla de modelos nombra alias sin fijar versión.
 >
@@ -41,7 +43,7 @@ flowchart TB
         U1["👤 Desarrollador\n(Claude Code / opencode / Antigravity / Codex)"]
     end
 
-    subgraph Sistema["🖥️ project-suite v1.19.6"]
+    subgraph Sistema["🖥️ project-suite v1.20.4"]
         PLUGIN["Skills + Comandos + Hooks + Compiladores HTML"]
     end
 
@@ -200,7 +202,7 @@ Desde **1.12.0** un único motor Node stdlib (`hooks/project-suite-guardrails.js
 
 | Evento | Guarda (`project-suite-guardrails.js`) | Claude Code (`hooks/hooks.json`) | Antigravity (`hooks.json` raíz) | OpenCode v1/v2 (`.opencode/plugins/project-suite.mjs`) |
 |---|---|---|---|---|
-| `PreToolUse` | `checkSpecWriteGuard` — bloquea escrituras a `docs/description_proyecto.md`, `docs/architecture/architecture.md` y `docs/db/diseno_db.md` cuando ya existe plan (override `PROJECT_SUITE_ALLOW_SPEC_EDIT=1`); `backupPlanFile` — copia plan y tablero a `.project-suite/respaldos/` antes de editarlos | `project-suite-pretool.js` (`matcher: Edit\|Write`) | `project-suite-spec-guard` (`write_to_file\|replace_file_content\|multi_replace_file_content`) | `tool.execute.before` |
+| `PreToolUse` | `checkSpecWriteGuard` — bloquea escrituras a `docs/description_proyecto.md`, `docs/architecture/architecture.md` y `docs/db/diseno_db.md` cuando ya existe plan (se abre 2 h con `.project-suite/permiso-specs`; `PROJECT_SUITE_ALLOW_SPEC_EDIT=1` la desactiva); `backupPlanFile` — copia plan y tablero a `.project-suite/respaldos/` antes de editarlos | `project-suite-pretool.js` (`matcher: Edit\|Write`) | `project-suite-spec-guard` (`write_to_file\|replace_file_content\|multi_replace_file_content`) | `tool.execute.before` |
 | `PostToolUse` | `runPostEditLint` — `ruff check --no-fix` para `.py` (solo hallazgos nuevos respecto de `HEAD`) y `cargo clippy` para `.rs`; degrada a skip si la herramienta no está instalada | `project-suite-posttool.js` | `project-suite-post-lint` | `tool.execute.after` |
 | `Stop` | `evaluateStopGate` — drift de tablero/`architecture.html` con `off` / `warn` / `block` | `project-suite-stop.js` (`stop_hook_active`) | `project-suite-stop-gate` (`continuationActive`) | V2 `session.idle`: log `warn` y 1 turno sintético en `block` con `alreadyContinued` por sesión; V1 hook event `event.type === 'session.idle'` |
 
@@ -291,7 +293,7 @@ Scripts: `hooks/project-suite-activate.js` (SessionStart), `hooks/project-suite-
 - **OpenCode v1:** `server()` retorna los hooks equivalentes para el binario anterior.
 - La persistencia de `/modo <nivel>` en v2 es determinista: el `execute` de la transformación de comandos detecta la invocación de `modo` y persiste por código via `persistMode()`, sin depender del modelo.
 - **Texto adaptado al repo (v1.19.0):** `buildSessionText()` (`project-suite-runtime.js`) arma el recordatorio con lo que el repo tiene de verdad y añade la ruta de los scripts del plugin, `.project-suite/reglas.md` (tope 4000 caracteres) y los pendientes abiertos. En una worktree sin esos archivos los lee del repo principal. `project-suite-subagent.js` (`SubagentStart`, solo Claude Code) entrega a cada subagente las reglas y la ruta de los scripts, no el modo.
-- **Prefijo estable (Fase 17):** sin datos del repo, cada modo emite un texto 100% estático (`ESTRICTO_TEXT` / `RELAJADO_TEXT` / `DELEGACION_TOTAL_TEXT`); el estado de sesión (track, `pythonBin`, `boardTool`) solo aparece en un bloque final `---\nEstado de sesión: ...`. Así el prefijo nunca cambia entre turnos y el prompt cache del proveedor acierta.
+- **Prefijo estable (Fase 17):** sin datos del repo, cada modo emite un texto estático que solo nombra lo que el repo tiene (`adaptText()` en `project-suite-runtime.js`); el estado de sesión (track, `pythonBin`, `boardTool`) solo aparece en un bloque final `---\nEstado de sesión: ...`. Así el prefijo nunca cambia entre turnos y el prompt cache del proveedor acierta.
 - **Hooks híbridos (Fase 18):** además del recordatorio, `PreToolUse` protege las specs aprobadas, `PostToolUse` corre lint rápido y `Stop` evalúa el gate de cierre en los tres arneses (ver §2.5).
 
 ### 5.1 Diagrama — resolución de modo y persistencia
@@ -330,7 +332,7 @@ sequenceDiagram
 
 ## 6. Flujo 4 — Ejecución del plan (`construir`)
 
-**Entrada → Proceso → Salida:** `plan_maestro.md` + `tareas.md` → `scripts/tablero.py --next --validar-deps --complejidad` → subagente por Tarea (jerarquía de 3 niveles: Orquestador -> Especialista -> Ejecutor) → Verificación Activa + `verificar-dod` (incluyendo gate TDD opcional `--record-red` / `--tdd`) → checkbox `[X]` solo si todo pasa.
+**Entrada → Proceso → Salida:** `plan_maestro.md` + `tareas.md` → `scripts/tablero.py --validar-deps`, `--next` y `--complejidad` (por separado) → subagente por Tarea (jerarquía de 3 niveles: Orquestador -> Especialista -> Ejecutor) → Verificación Activa + `verificar-dod` (incluyendo gate TDD opcional `--record-red` / `--tdd`) → checkbox `[X]` solo si todo pasa.
 
 ### 6.2 Reglas e invariantes
 
@@ -452,3 +454,4 @@ flowchart LR
 | Fase 21 v1.14.0: motor unificado nativo CodeGraph (`code_graph.py`) + memoria graph-aware (`memory_store.py`, `memory migrate` desde `docs/logs/log.md`) CLI-primero vía `suite.py graph/memory`, MCP ligero propio `project_suite_mcp.py` (`project-suite-ctx`, 4 tools *progressive disclosure*, `startup: off`) y scopes `memory.scope`/`graphScope` en `.project-suite/config.json` | Depender de `codegraphcontext` (uvx/kuzu, ~250 MB RSS) y de `engram` externos como MCP siempre residentes | Un solo motor stdlib propio elimina procesos residentes y tokens fijos por turno (0 MB RAM, 0 tokens), reutiliza la bitácora versionada como fuente de verdad migrable y deja `playwright` como único MCP externo opt-in para web/UI |
 | Fase 27 v1.15.0: inspector CDP 0-deps `browser_check.mjs` y gate visual diferencial en `verificar_dod.py` | `@playwright/mcp` como oferta de inspección por defecto y evidencia visual en toda tarea | CDP bajo demanda evita ~5.082 tokens de schema por sesión; la evidencia visual se exige solo si el diff modifica UI, manteniendo `npx playwright test` para suites E2E propias |
 | v1.19.0: resolver scripts del repo y, si faltan, los del plugin; "sin comprobar" como tercer resultado visible | Copiar los scripts a cada repo consumidor, o seguir omitiendo en silencio lo que no se puede mirar | Las copias envejecen por separado; un PASS que no miró el tablero da confianza falsa |
+| v1.20.0: mediciones en un JSONL versionado de solo agregar, con la vigencia derivada de `reemplaza` y `merge=union` | Un informe por Fase, una base SQLite o editar el valor en su línea | Se consulta sin leer informes, git guarda la historia, dos ramas se unen sin conflicto de texto y el doble vigente se detecta |

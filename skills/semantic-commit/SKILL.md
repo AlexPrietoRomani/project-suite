@@ -19,7 +19,7 @@ Antes de preparar o crear commits:
     3. `git diff --cached` (Para leer cambios que el usuario ya haya puesto en el área de preparación).
     4. Si hay archivos nuevos (*Untracked* `??`), usa la herramienta de lectura (`Read` o `cat`) para entender su contenido antes de inventar un mensaje.
 * **Agrupación Lógica:** Agrupa los archivos por su intención (feature, fix, refactor, docs, etc.). No mezcles cambios no relacionados (ej. un arreglo de UI y una actualización de base de datos) en un solo commit.
-* **Uso del Contexto:** Si el usuario proporcionó `$ARGUMENTS`, úsalo para ajustar los mensajes, pero no lo fuerces si contradice la realidad del código.
+* **Uso del Contexto:** Si el usuario dio contexto, úsalo para ajustar los mensajes, pero no lo fuerces si contradice la realidad del código.
 * **Secretos:** Antes de preparar cualquier commit, busca archivos `.env`, tokens, credenciales, llaves o secretos. Si encuentras alguno, detente y pide confirmación al usuario: un secreto commiteado queda en el historial.
 * **Restricciones de Git:**
     * No reviertas cambios existentes ni elimines el trabajo del usuario.
