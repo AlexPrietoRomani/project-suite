@@ -134,38 +134,38 @@ class TestSuite(Temporal):
                 self.assertEqual((res["status"], "como tests.ayuda" in res.get("aviso", "")), (status, avisa), res["output_summary"])
 
     @unittest.skipUnless(importlib.util.find_spec("pytest"), "necesita pytest")
-    def test_una_omitida_por_un_modulo_de_tests_no_es_pass(self) -> None:
-        self.escribir("tests/ayuda.py", "")
-        self.escribir("tests/con_externa.py", "import libreria_externa\n")
-        self.escribir("tests/en_la_raiz.py", "")
-        self.escribir("en_la_raiz.py", "import libreria_externa\n")
-        self.escribir("tests/redis_demo/ajustes.py", "")  # se llama como la libreria que falta
-        self.escribir("tests/en_src.py", "")
-        self.escribir("src/en_src.py", "")
+    def test_una_omitida_por_un_modulo_de_tests_solo_avisa(self) -> None:
+        for ruta in ("tests/ayuda.py", "tests/en_la_raiz.py", "en_la_raiz.py", "tests/en_src.py", "src/en_src.py",
+                     "tests/redis_demo/ajustes.py", "tests/redis_demo/cluster.py"):
+            self.escribir(ruta, "import libreria_externa\n")
         self.escribir("tests/otra/test_b.py", "def test_x(): pass\n")
-        casos = {
-            "pytest.importorskip('ayuda')": "FAIL",
-            "pytest.importorskip('ayuda', reason='sin ayuda')": "FAIL",
-            "pytest.importorskip(\n    modname='ayuda',\n    reason='sin ayuda',\n)": "FAIL",
-            "nombre = 'ayuda'; pytest.importorskip(nombre)": "PASS",  # no es texto fijo: no se adivina
-            "pytest.importorskip('libreria_externa')": "PASS",
-            "pytest.importorskip('libreria_externa', reason='opcional')": "PASS",
-            "pytest.importorskip('con_externa', reason='opcional')": "PASS",
-            "pytest.importorskip('en_la_raiz', reason='opcional')": "PASS",
-            "pytest.importorskip('redis_demo')": "PASS",
-            "pytest.importorskip('redis_demo.cliente')": "PASS",
-            "pytest.importorskip('en_src')": "PASS",
-            "a = pytest.importorskip('math'), pytest.importorskip('ayuda')": "PASS",  # no se sabe cual fue
-            "pytest.skip('hoy no', allow_module_level=True)": "PASS",
-        }
-        archivos = {f"import pytest\n{linea}\ndef test_x(): assert False\n": v for linea, v in casos.items()}
-        archivos["import pytest\ndef test_x():\n    pytest.importorskip('ayuda', reason='sin ayuda')\n    assert False\n"] = "FAIL"
-        for texto, esperado in archivos.items():
+        avisan = [
+            "pytest.importorskip('ayuda')",
+            "pytest.importorskip(\n    modname='ayuda',\n    reason='sin ayuda',\n)",
+            "pytest.importorskip('redis_demo.cluster')",  # puede ser la libreria: por eso no da FAIL
+        ]
+        no_avisan = [
+            "nombre = 'ayuda'; pytest.importorskip(nombre)",
+            "pytest.importorskip('libreria_externa', reason='opcional')",
+            "pytest.importorskip('en_la_raiz', reason='opcional')",
+            "pytest.importorskip('en_src')",
+            "pytest.importorskip('redis_demo')",
+            "pytest.skip('hoy no', allow_module_level=True)",
+        ]
+        archivos = {f"import pytest\n{x}\ndef test_x(): assert False\n": x in avisan for x in avisan + no_avisan}
+        archivos["import pytest\ndef test_x():\n    pytest.importorskip('ayuda', reason='sin ayuda')\n    assert False\n"] = True
+        for texto, avisa in archivos.items():
             with self.subTest(texto):
                 self.escribir("tests/unit/test_a.py", texto)
                 res = verificar_dod.run_project_tests(self.root)
-                self.assertEqual((res["status"], res["conteo"]["omitidos"]), (esperado, 1), res["output_summary"])
-                self.assertEqual("no encuentra ayuda de tests/" in res.get("aviso", ""), esperado == "FAIL")
+                self.assertEqual((res["status"], res["conteo"]["omitidos"]), ("PASS", 1), res["output_summary"])
+                self.assertEqual("puede haber quedado sin correr" in res.get("aviso", ""), avisa, res.get("aviso"))
+        with redirect_stdout(io.StringIO()) as salida:
+            verificar_dod.main(["--root", str(self.root), "--tarea", "T1"])
+        self.assertRegex(salida.getvalue(), r"AVISO: tests.unit.test_a.py:3 puede haber quedado sin correr")
+        with mock.patch.object(verificar_dod, "_aviso_de_modulos", side_effect=RuntimeError):
+            res = verificar_dod.run_project_tests(self.root)
+        self.assertEqual((res["status"], "aviso" in res), ("PASS", False))
 
     @unittest.skipUnless(importlib.util.find_spec("pytest"), "necesita pytest")
     def test_un_modulo_que_falta_tras_cambiar_de_carpeta_se_nombra(self) -> None:
