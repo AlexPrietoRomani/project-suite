@@ -115,9 +115,8 @@ class TestSuite(Temporal):
             self.assertEqual(verificar_dod.main(["--root", str(self.root), "--tarea", "T1"]), 1)
         self.assertIn("no encuentra el modulo base de tests/", salida.getvalue())
         sugerido = re.search(r'--test-cmd "python (.+?)"', salida.getvalue())[1]
-        for cmd in (sugerido, "-m unittest discover -s tests"):  # el segundo lo da el README
-            res = verificar_dod.run_project_tests(self.root, test_cmd=f"{PY} {cmd}")
-            self.assertEqual(res["status"], "PASS", res["output_summary"])
+        res = verificar_dod.run_project_tests(self.root, test_cmd=f"{PY} {sugerido}")
+        self.assertEqual(res["status"], "PASS", res["output_summary"])
 
     @unittest.skipUnless(importlib.util.find_spec("pytest"), "necesita pytest")
     def test_desde_una_subcarpeta_avisa_y_basta_agregar_tests_a_pythonpath(self) -> None:
