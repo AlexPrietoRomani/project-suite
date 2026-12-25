@@ -832,6 +832,21 @@ def check_tdd_red_evidence(root: Path, tarea_id: str) -> dict[str, Any]:
     }
 
 
+def check_mediciones(root: Path, tarea_id: str) -> dict[str, Any] | None:
+    """Al cerrar una Fase, exige en el registro lo que declaró medir. None si no aplica."""
+    from mediciones import REGISTRO, comprobar_fase
+
+    if not re.fullmatch(r"[Ff]\d+", tarea_id.strip()) or not (root / REGISTRO).is_file():
+        return None
+    from tablero import resolver_objetivo, resolver_track, rutas
+
+    try:
+        archivo = resolver_objetivo(rutas(root, resolver_track(root)), tarea_id)[2]
+    except SystemExit as exc:  # asi avisa tablero.py
+        return {"status": "SKIP", "message": f"no pude leer la Fase: {exc}", "sin_comprobar": True}
+    return comprobar_fase(root, tarea_id, archivo.read_text(encoding="utf-8-sig"))
+
+
 def write_dod_receipt(
     root: Path,
     tarea_id: str,
@@ -874,6 +889,7 @@ def write_dod_receipt(
             "tablero": extract_status(items_dict.get("tablero"), "SKIP"),
             "tdd": extract_status(items_dict.get("tdd_red_evidence"), "SKIP"),
             "visual_gate": extract_status(items_dict.get("visual_gate"), "SKIP"),
+            "mediciones": extract_status(items_dict.get("mediciones"), "SKIP"),
         },
         "agente": agent_name,
         "commit": report.get("commit"),
@@ -960,6 +976,10 @@ def run_dod_verification(
     }
     checks_to_eval = [tests_res, lint_res, docs_res, board_res, visual_res]
 
+    if (mediciones_res := check_mediciones(root, tarea_id)) is not None:
+        items["mediciones"] = mediciones_res
+        checks_to_eval.append(mediciones_res)
+
     if tdd:
         tdd_res = check_tdd_red_evidence(root, tarea_id)
         items["tdd_red_evidence"] = tdd_res
@@ -976,6 +996,8 @@ def run_dod_verification(
         sin_comprobar.append("gate visual")
     if board_res.get("sin_comprobar"):
         sin_comprobar.append("tablero")
+    if (mediciones_res or {}).get("sin_comprobar"):
+        sin_comprobar.append("mediciones")
 
     report: dict[str, Any] = {
         "tarea_id": tarea_id,
@@ -1012,7 +1034,7 @@ def build_cli_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--tarea",
         default="GLOBAL",
-        help="Identificador de la Tarea evaluada (ej. T5.1.1). Por defecto: GLOBAL.",
+        help="Identificador de la Tarea evaluada (ej. T5.1.1), o de la Fase que se cierra (ej. F05). Por defecto: GLOBAL.",
     )
     parser.add_argument(
         "--root",
@@ -1197,6 +1219,9 @@ def main(argv: list[str] | None = None) -> int:
         if "visual_gate" in items:
             visual_info = items["visual_gate"]
             print(f"  [{visual_info['status']}] Gate visual ({visual_info.get('message', '')})")
+
+        if "mediciones" in items:
+            print(f"  [{items['mediciones']['status']}] Mediciones ({items['mediciones']['message']})")
 
         print("-" * 70)
         pendientes = report["sin_comprobar"]

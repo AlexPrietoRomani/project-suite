@@ -56,7 +56,9 @@ Ejecuta el Definition of Done (DoD) de una Tarea del Plan Maestro y reporta pass
    }
    ```
 
-10. **Veredicto.** Consolida el resultado por item y decide si la Tarea puede cerrarse.
+10. **Al cerrar una Fase con mediciones.** Corre `python scripts/verificar_dod.py --tarea F05` con el ID de la Fase: si el repo tiene `docs/mediciones/registro.jsonl`, exige ahí cada clave que la Fase declaró en su línea `- **Mediciones:**`. Reglas en [`references/mediciones.md`](references/mediciones.md).
+
+11. **Veredicto.** Consolida el resultado por item y decide si la Tarea puede cerrarse.
 
 Para validación de UI/frontend sin Playwright MCP, usa `node scripts/browser_check.mjs inspect <url>` o `flow`. El gate diferencial `--visual-evidence <archivo>` de `verificar_dod.py` pide el JSON de `browser_check.mjs … --out-json <archivo>` y se activa cuando hay cambios sin commitear en archivos UI (`*.html|*.css|*.tsx|*.jsx|*.astro|*.vue|*.svelte`); con el árbol limpio queda sin comprobar.
 

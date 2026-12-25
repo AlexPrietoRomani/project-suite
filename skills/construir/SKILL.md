@@ -26,6 +26,7 @@ Recorre el Plan Maestro (`docs/plan/plan_maestro.md`) y el tablero del track act
    4. **Marca cada bloque tocado** con `> ⟳ Ajustado en SF{x.y} — <motivo>` al inicio, para que el diff del plan sea legible y auditable.
    5. Corre `python scripts/tablero.py --indice` (y `python scripts/tablero.py --sync` **solo si trabajas dentro de una worktree de `/fase`**), y commitea el ajuste del plan en la rama de la Fase.
    6. **Reporta el ajuste al usuario en el mismo turno**, diciendo qué Sub fases cambiaron y por qué. No pide permiso (salvo el caso del bloque de Reglas).
+   7. **Si la Fase mide algo**, registra cada valor antes de cerrarla: ver [`../verificar-dod/references/mediciones.md`](../verificar-dod/references/mediciones.md).
 7. **Continuar o parar.** Si el gate pasó, avanza a la siguiente Tarea del orden del paso 2. Si el gate falló, ejecuta el manejo de rojo del bloque siguiente. Repite hasta agotar el alcance solicitado.
 
 ## Reglas / Salida
