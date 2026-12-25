@@ -3,10 +3,13 @@
 // One entrypoint for SessionStart, PreInvocation, PreToolUse, PostToolUse and Stop: the event
 // comes in payload.hookEventName and the reply is a single JSON object.
 
+const fs = require('fs');
+const path = require('path');
 const {
   findRepoRoot,
   getToolsConfig,
   isProjectSuiteRepo,
+  repoRootForFile,
   setMode,
   normalizeMode,
 } = require('./project-suite-config');
@@ -22,12 +25,28 @@ const {
 
 const payload = readStdinJson();
 const workspacePaths = Array.isArray(payload.workspacePaths) ? payload.workspacePaths : [];
-const repoRoot = payload.cwd || workspacePaths[0] || findRepoRoot();
-const config = getToolsConfig(repoRoot);
-
 const toolArgs = (payload.toolCall && payload.toolCall.args) || payload.tool_input || {};
 const filePath =
   toolArgs.AbsolutePath || toolArgs.TargetFile || toolArgs.Path || toolArgs.file_path || toolArgs.path;
+
+// agy may run inside a Claude Code session; that variable names Claude's project, not this one.
+delete process.env.CLAUDE_PROJECT_DIR;
+const cwd = payload.cwd || workspacePaths[0] || undefined;
+const repoRoot = repoRootForFile(filePath, findRepoRoot(cwd), cwd);
+const config = getToolsConfig(repoRoot);
+
+// agy's Stop has no channel for a warning, so it is delivered at the start of the next turn.
+const pendingWarning = path.join(repoRoot, '.project-suite', 'aviso-pendiente');
+
+function takePendingWarning() {
+  try {
+    const text = fs.readFileSync(pendingWarning, 'utf8');
+    fs.unlinkSync(pendingWarning);
+    return text;
+  } catch (e) {
+    return '';
+  }
+}
 
 function reply(value) {
   process.stdout.write(JSON.stringify(value));
@@ -54,11 +73,8 @@ if (payload.hookEventName === 'SessionStart') {
     } catch (e) {
       result = null;
     }
-    if (result && result.context) {
-      reply({ injectSteps: [{ systemMessage: { systemMessage: result.context } }] });
-    } else {
-      reply({});
-    }
+    const texts = [takePendingWarning(), result && result.context].filter(Boolean);
+    reply(texts.length ? { injectSteps: texts.map((text) => ({ systemMessage: { systemMessage: text } })) } : {});
   }
 } else if (payload.hookEventName === 'PreToolUse') {
   const toolName = (payload.toolCall && payload.toolCall.name) || payload.tool_name || '';
@@ -80,9 +96,21 @@ if (payload.hookEventName === 'SessionStart') {
   }
 } else if (payload.hookEventName === 'PostToolUse') {
   const result = runPostEditLint(repoRoot, filePath, config);
-  reply(result.ok ? {} : { overwriteResult: result });
+  // overwriteResult must be a string and replaces the tool's own result, so it says the edit was saved.
+  reply(result.ok || payload.error ? {} : {
+    overwriteResult: `${filePath} se guardo. ${result.tool} fallo tras editar:\n${result.output}`,
+  });
 } else if (payload.hookEventName === 'Stop') {
   const result = evaluateStopGate(repoRoot, config, payload.continuationActive === true);
+  takePendingWarning(); // an older warning no longer describes the repo
+  if (result.action === 'warn') {
+    try {
+      fs.mkdirSync(path.dirname(pendingWarning), { recursive: true });
+      fs.writeFileSync(pendingWarning, `project-suite: ${result.reason}`);
+    } catch (e) {
+      process.stderr.write(`${result.reason}\n`);
+    }
+  }
   reply(result.action === 'block' ? { decision: 'continue', reason: result.reason } : {});
 } else {
   reply({});

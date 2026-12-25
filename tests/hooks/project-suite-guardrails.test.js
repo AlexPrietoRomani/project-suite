@@ -9,12 +9,14 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { spawnSync } = require('child_process');
 
 const {
   checkSpecWriteGuard,
   runPostEditLint,
   runPostEditGraphSync,
   evaluateStopGate,
+  resolvePythonBin,
 } = require('../../hooks/project-suite-guardrails');
 
 function mkRepo({ plan = true } = {}) {
@@ -285,7 +287,7 @@ test('evaluateStopGate reports architecture drift when render_arch_html.py --che
   assert.match(result.reason, /architecture\.html/);
 });
 
-test('evaluateStopGate degrades silently when the python binary is missing', () => {
+test('evaluateStopGate says it could not check when the python binary is missing, and never blocks for it', () => {
   const repo = mkRepo();
   fs.mkdirSync(path.join(repo, 'scripts'), { recursive: true });
   fs.writeFileSync(path.join(repo, 'scripts', 'tablero.py'), 'print(1)\n');
@@ -294,5 +296,81 @@ test('evaluateStopGate degrades silently when the python binary is missing', () 
     pythonBin: 'project-suite-no-such-python',
     hooks: { stopGate: 'block' },
   });
-  assert.deepEqual(result, { action: 'allow' });
+  assert.equal(result.action, 'warn');
+  assert.match(result.reason, /No se pudo comprobar/);
+});
+
+function runClaudeHook(name, payload, env = {}) {
+  const result = spawnSync(process.execPath, [path.resolve(__dirname, '..', '..', 'hooks', name)], {
+    input: JSON.stringify(payload),
+    encoding: 'utf8',
+    env: { ...process.env, PROJECT_SUITE_ALLOW_SPEC_EDIT: '', CLAUDE_PROJECT_DIR: '', ...env },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout ? JSON.parse(result.stdout) : {};
+}
+
+test('spec guard: an approved change opens a permit that expires', () => {
+  const repo = mkRepo();
+  const spec = path.join(repo, 'docs', 'architecture', 'architecture.md');
+  const permit = path.join(repo, '.project-suite', 'permiso-specs');
+  assert.match(checkSpecWriteGuard(repo, spec, {}, {}).reason, /permiso-specs/);
+  fs.mkdirSync(path.dirname(permit), { recursive: true });
+  fs.writeFileSync(permit, '');
+  assert.equal(checkSpecWriteGuard(repo, spec, {}, {}).allowed, false, 'sin motivo no hay permiso');
+  fs.writeFileSync(permit, 'Fase 3 aprobada\n');
+  assert.equal(checkSpecWriteGuard(repo, spec, {}, {}).allowed, true);
+  const old = new Date(Date.now() - 3 * 60 * 60 * 1000);
+  fs.utimesSync(permit, old, old);
+  assert.equal(checkSpecWriteGuard(repo, spec, {}, {}).allowed, false);
+});
+
+test('spec guard covers repos with one plan per track', () => {
+  const repo = mkRepo({ plan: false });
+  fs.mkdirSync(path.join(repo, 'docs', 'plan', 'web'), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'docs', 'plan', 'web', 'plan_maestro.md'), '# plan\n');
+  assert.equal(checkSpecWriteGuard(repo, 'docs/db/diseno_db.md', {}, {}).allowed, false);
+});
+
+test('spec guard ignores case where the file system does', { skip: process.platform === 'linux' }, () => {
+  assert.equal(checkSpecWriteGuard(mkRepo(), 'DOCS/Architecture/ARCHITECTURE.md', {}, {}).allowed, false);
+});
+
+test('PreToolUse uses the checkout of the edited file, not the session one', () => {
+  const main = mkRepo({ plan: false });
+  const worktree = path.join(main, '.claude', 'worktrees', 'F01');
+  fs.mkdirSync(path.join(worktree, 'docs', 'plan'), { recursive: true });
+  fs.writeFileSync(path.join(worktree, '.git'), 'gitdir: x\n');
+  fs.writeFileSync(path.join(worktree, 'docs', 'plan', 'plan_maestro.md'), '# plan\n');
+  const output = runClaudeHook(
+    'project-suite-pretool.js',
+    { cwd: main, tool_input: { file_path: path.join(worktree, 'docs', 'architecture', 'architecture.md') } },
+    { CLAUDE_PROJECT_DIR: main }
+  );
+  assert.equal(output.hookSpecificOutput.permissionDecision, 'deny');
+});
+
+test('a config.json saved with BOM keeps stopGate block, and warn reaches the user', () => {
+  const repo = mkRepo();
+  mkBoard(repo, 1);
+  fs.mkdirSync(path.join(repo, '.project-suite'), { recursive: true });
+  const write = (stopGate) => fs.writeFileSync(
+    path.join(repo, '.project-suite', 'config.json'),
+    '\uFEFF' + JSON.stringify({ pythonBin: process.execPath, hooks: { stopGate } })
+  );
+  write('block');
+  assert.equal(runClaudeHook('project-suite-stop.js', { cwd: repo }).decision, 'block');
+  write('warn');
+  assert.match(runClaudeHook('project-suite-stop.js', { cwd: repo }).systemMessage, /tablero/);
+});
+
+test('a relative pythonBin in a worktree resolves to the main checkout', () => {
+  const main = mkRepo();
+  const worktree = path.join(main, '.claude', 'worktrees', 'x');
+  fs.mkdirSync(worktree, { recursive: true });
+  fs.writeFileSync(path.join(worktree, '.git'), `gitdir: ${path.join(main, '.git', 'worktrees', 'x')}\n`);
+  fs.mkdirSync(path.join(main, '.venv'));
+  fs.writeFileSync(path.join(main, '.venv', 'python'), '');
+  assert.equal(resolvePythonBin({ pythonBin: '.venv/python' }, worktree), path.join(main, '.venv', 'python'));
+  assert.equal(resolvePythonBin({ pythonBin: '.venv/python' }, main), '.venv/python');
 });

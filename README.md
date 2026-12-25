@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.19.8-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.19.9-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837×style=flat-square" alt="npm package">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20opencode%20%7C%20Antigravity%20%7C%20Codex-111111?style=flat-square" alt="Works with Claude Code, opencode, Antigravity and Codex">
   <img src="https://img.shields.io/badge/skills-25-111111?style=flat-square" alt="25 skills">
@@ -72,7 +72,7 @@ Documents live in `docs/` inside your repo (auditable), in the language you choo
 Since **1.12.0**, one deterministic Node engine (`hooks/project-suite-guardrails.js`) powers the four hooks shared by Claude Code (`hooks/hooks.json`), Antigravity (`hooks.json` at the repo root) and OpenCode v1/v2 (`.opencode/plugins/project-suite.mjs`):
 
 - **`SessionStart`:** injects the ambient mode reminder at session start (shared engine, adapted per harness).
-- **`PreToolUse` — `protectSpecs`:** blocks edits to approved specs (`description_proyecto.md`, `architecture.md`, `diseno_db.md`) once a plan exists; override with `PROJECT_SUITE_ALLOW_SPEC_EDIT=1`.
+- **`PreToolUse` — `protectSpecs`:** blocks edits to approved specs (`description_proyecto.md`, `architecture.md`, `diseno_db.md`) once a plan exists; once you approve a change, `especificar` and `/nueva-fase` open `.project-suite/permiso-specs` for 2 hours. `PROJECT_SUITE_ALLOW_SPEC_EDIT=1` disables the guard.
 - **`PostToolUse` — `postEditLint`:** runs `ruff check --no-fix` on `.py` (only findings new since `HEAD`) and `cargo clippy` on `.rs`, skipping silently when the tool is not installed.
 - **`Stop` — `stopGate`:** warns or blocks on a stale board or `architecture.html`; configured as `off` / `warn` / `block` in `.project-suite/config.json`, with anti-loop protection (`stop_hook_active` / `continuationActive`).
 
@@ -395,7 +395,7 @@ Example `.codex-plugin/plugin.json`:
 ```json
 {
   "name": "project-suite",
-  "version": "1.19.8",
+  "version": "1.19.9",
   "description": "Spec-driven project scaffolder and governor",
   "skills": "./skills/",
   "commands": "./commands/",

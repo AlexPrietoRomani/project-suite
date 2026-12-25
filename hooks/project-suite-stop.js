@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // project-suite — Claude Code Stop hook.
-// Warns (stderr) or blocks the stop when the board or architecture drifted.
+// Warns the user (systemMessage) or blocks the stop when the board or architecture drifted.
 
 const { findRepoRoot, getToolsConfig } = require('./project-suite-config');
 const { readStdinJson, evaluateStopGate } = require('./project-suite-guardrails');
@@ -16,5 +16,6 @@ const result = evaluateStopGate(
 if (result.action === 'block') {
   process.stdout.write(JSON.stringify({ decision: 'block', reason: result.reason }));
 } else if (result.action === 'warn') {
-  process.stderr.write(result.reason + '\n');
+  // stderr with exit 0 only reaches the debug log.
+  process.stdout.write(JSON.stringify({ systemMessage: `project-suite: ${result.reason}` }));
 }

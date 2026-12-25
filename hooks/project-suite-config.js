@@ -57,10 +57,39 @@ function getTrack(repoRoot) {
   }
 }
 
+// A plan in docs/plan/ or, with several tracks, in docs/plan/<track>/.
+function hasPlan(repoRoot) {
+  const base = path.join(repoRoot, 'docs', 'plan');
+  if (fs.existsSync(path.join(base, 'plan_maestro.md'))) return true;
+  try {
+    return fs.readdirSync(base).some((name) => fs.existsSync(path.join(base, name, 'plan_maestro.md')));
+  } catch (e) {
+    return false;
+  }
+}
+
 function isProjectSuiteRepo(repoRoot) {
   const root = repoRoot || findRepoRoot();
-  return fs.existsSync(getModeDir(root)) ||
-    fs.existsSync(path.join(root, 'docs', 'plan', 'plan_maestro.md'));
+  return fs.existsSync(getModeDir(root)) || hasPlan(root);
+}
+
+function isInside(root, target) {
+  const relative = path.relative(root, target);
+  return !relative || (!relative.startsWith('..') && !path.isAbsolute(relative));
+}
+
+// The checkout that owns the edited file: with /fase worktrees it is not always the session's.
+function repoRootForFile(filePath, repoRoot, cwd) {
+  if (!filePath) return repoRoot;
+  const absolute = path.resolve(cwd || repoRoot, filePath);
+  let dir = path.dirname(absolute);
+  while (!fs.existsSync(path.join(dir, '.git'))) {
+    const parent = path.dirname(dir);
+    if (parent === dir) return repoRoot;
+    dir = parent;
+  }
+  // The project may be a subfolder of that repo.
+  return isInside(dir, path.resolve(repoRoot)) && isInside(path.resolve(repoRoot), absolute) ? repoRoot : dir;
 }
 
 // The checkout a linked worktree belongs to, or null when repoRoot is not one.
@@ -340,7 +369,7 @@ function getToolsConfig(repoRoot) {
 
   let raw = null;
   try {
-    raw = JSON.parse(fs.readFileSync(getToolsConfigPath(repoRoot), 'utf8'));
+    raw = JSON.parse(fs.readFileSync(getToolsConfigPath(repoRoot), 'utf8').replace(/^\uFEFF/, ''));
   } catch (e) {
     return defaults;
   }
@@ -394,7 +423,9 @@ module.exports = {
   getModePath,
   getTrackPath,
   getTrack,
+  hasPlan,
   isProjectSuiteRepo,
+  repoRootForFile,
   mainCheckout,
   readStateFile,
   getMode,

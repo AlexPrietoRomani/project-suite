@@ -369,6 +369,14 @@ def validate_plugin(root: Path = ROOT) -> list[str]:
         except Exception as exc:
             err(f"hooks/hooks.json: unexpected structure: {exc}")
 
+    if not (root / "hooks.json").exists():
+        err("missing hooks.json (Antigravity)")
+    elif agy_hooks := check_json("hooks.json", []):
+        for command in re.findall(r'"command": "([^"]*)"', json.dumps(agy_hooks)):
+            script = re.search(r"hooks/[\w.-]+\.js", command)
+            if not script or not (root / script.group()).exists():
+                err(f"hooks.json: missing script in '{command}'")
+
     for plugin_file, label in (
         ("project-suite.mjs", "opencode mode bridge"),
         ("index.js", "v2 autodiscovery entry"),

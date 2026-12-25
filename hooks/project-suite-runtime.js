@@ -50,11 +50,12 @@ function describeRepo(repoRoot, config) {
   const has = (...parts) => fs.existsSync(path.join(repoRoot, ...parts));
   const tool = has('docs', 'task') || has('docs', 'plan') ? resolveBoardTool(repoRoot, config) : null;
   const args = tool ? tool.args.map((a) => (/\s/.test(a) ? `"${a}"` : a)) : [];
+  const python = resolvePythonBin(config, repoRoot);
   const main = tool ? null : mainCheckout(repoRoot);
   const mainHasPlan = main && ['task', 'plan'].some((dir) => fs.existsSync(path.join(main, 'docs', dir)));
   return {
     planIn: mainHasPlan ? main : '',
-    board: tool ? [resolvePythonBin(config), ...args].join(' ') : '',
+    board: tool ? [/\s/.test(python) && fs.existsSync(python) ? `"${python}"` : python, ...args].join(' ') : '',
     boardCustom: Boolean(tool && tool.custom),
     specs: [
       has('docs', 'architecture', 'architecture.md') && 'architecture.md',

@@ -339,6 +339,14 @@ class TestOpenCodePluginFiles(unittest.TestCase):
 class TestCliAndHarnessIntegration(unittest.TestCase):
     """Pruebas de simulacion de usuario y ejecucion de comandos CLI."""
 
+    def test_validate_plugin_checks_antigravity_hooks(self) -> None:
+        """El hooks.json de la raíz (Antigravity) también debe apuntar a scripts que existen."""
+        self.assertEqual([e for e in validate_plugin() if e.startswith("hooks.json")], [])
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "hooks.json").write_text(
+                '{"x": {"Stop": [{"command": "node ./hooks/no-existe.js"}]}}', encoding="utf-8")
+            self.assertTrue([e for e in validate_plugin(Path(tmp)) if "no-existe.js" in e])
+
     def test_cli_validate_plugin_census(self) -> None:
         """Simula la invocacion CLI de python scripts/validate_plugin.py --census."""
         res = subprocess.run(
@@ -442,7 +450,7 @@ class TestFase11Features(unittest.TestCase):
         self.assertIn("auditoria-en-frio.md", review_text)
 
     def test_codex_manifests_exist_and_version_synced(self) -> None:
-        """Verifica que los manifiestos de Codex existan y estén sincronizados en la versión 1.19.8."""
+        """Verifica que los manifiestos de Codex existan y estén sincronizados en la versión 1.19.9."""
         claude_path = ROOT / ".claude-plugin" / "plugin.json"
         codex_path = ROOT / ".codex-plugin" / "plugin.json"
         market_path = ROOT / ".agents" / "plugins" / "marketplace.json"
@@ -455,15 +463,15 @@ class TestFase11Features(unittest.TestCase):
         codex_data = json.loads(codex_path.read_text(encoding="utf-8"))
         market_data = json.loads(market_path.read_text(encoding="utf-8"))
 
-        self.assertEqual(claude_data.get("version"), "1.19.8")
-        self.assertEqual(codex_data.get("version"), "1.19.8")
+        self.assertEqual(claude_data.get("version"), "1.19.9")
+        self.assertEqual(codex_data.get("version"), "1.19.9")
         self.assertEqual(codex_data.get("version"), claude_data.get("version"))
         self.assertEqual(codex_data.get("skills"), "./skills/")
         self.assertEqual(codex_data.get("commands"), "./commands/")
 
         ps_plugins = [p for p in market_data.get("plugins", []) if p.get("name") == "project-suite"]
         self.assertEqual(len(ps_plugins), 1, "Debe existir project-suite en marketplace.json")
-        self.assertEqual(ps_plugins[0].get("version"), "1.19.8")
+        self.assertEqual(ps_plugins[0].get("version"), "1.19.9")
 
     def test_validate_plugin_detects_duplicate_opencode_plugin(self) -> None:
         """Verifica que validate_plugin() detecte error si opencode.json declara redundante project-suite.mjs."""

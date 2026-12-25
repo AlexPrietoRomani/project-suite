@@ -230,3 +230,38 @@ test('PreToolUse invoke_subagent outside a project-suite repo allows without ove
   );
   assert.deepEqual(output, { decision: 'allow' });
 });
+
+test('PreToolUse finds the repo root when agy works in a subfolder', () => {
+  const repo = mkRepo();
+  const output = runHook({
+    hookEventName: 'PreToolUse',
+    cwd: path.join(repo, 'docs'),
+    toolCall: { name: 'write_to_file', args: { TargetFile: path.join(repo, 'docs', 'architecture', 'architecture.md') } },
+  }, repo);
+  assert.equal(output.decision, 'deny');
+});
+
+test('a Stop warning reaches the next turn once', () => {
+  const repo = mkRepo();
+  fs.mkdirSync(path.join(repo, 'scripts'), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'scripts', 'tablero.py'), 'process.exit(1);\n');
+  fs.mkdirSync(path.join(repo, '.project-suite'), { recursive: true });
+  const config = path.join(repo, '.project-suite', 'config.json');
+  fs.writeFileSync(config, JSON.stringify({ pythonBin: process.execPath, hooks: { stopGate: 'warn' } }));
+  const next = { hookEventName: 'PreInvocation', invocationNum: 0, lastUserInput: 'hola' };
+
+  runHook({ hookEventName: 'Stop' }, repo);
+  assert.match(runHook(next, repo).injectSteps[0].systemMessage.systemMessage, /tablero/);
+  assert.deepEqual(runHook(next, repo), {});
+});
+
+test('PostToolUse reports lint as a string that keeps saying the file was saved', () => {
+  const repo = mkRepo();
+  const file = path.join(repo, 'a.py');
+  fs.writeFileSync(file, 'import os\n');
+  if (spawnSync('ruff', ['--version']).error) return; // ruff is optional
+  const output = runHook(
+    { hookEventName: 'PostToolUse', toolCall: { name: 'write_to_file', args: { TargetFile: file } } }, repo);
+  assert.equal(typeof output.overwriteResult, 'string');
+  assert.match(output.overwriteResult, /se guardo[\s\S]*F401/);
+});

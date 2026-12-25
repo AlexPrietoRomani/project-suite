@@ -42,6 +42,7 @@ const require = createRequire(import.meta.url);
 const {
   findRepoRoot,
   isProjectSuiteRepo,
+  repoRootForFile,
   setMode,
   normalizeMode,
   getToolsConfig,
@@ -259,7 +260,7 @@ export default {
         return;
       }
       if (!isWriteTool(event && event.tool)) return;
-      const repoRoot = findRepoRootCached();
+      const repoRoot = repoRootForFile(editedFilePath(event.input), findRepoRootCached());
       const result = checkSpecWriteGuard(repoRoot, editedFilePath(event.input), getToolsConfig(repoRoot));
       if (!result.allowed) throw new Error(result.reason);
       backupPlanFile(repoRoot, editedFilePath(event.input));
@@ -267,7 +268,7 @@ export default {
 
     await ctx.tool.hook('execute.after', (event) => {
       if (!event || event.status === 'error' || !isWriteTool(event.tool)) return;
-      const repoRoot = findRepoRootCached();
+      const repoRoot = repoRootForFile(editedFilePath(event.input), findRepoRootCached());
       const result = runPostEditLint(repoRoot, editedFilePath(event.input), getToolsConfig(repoRoot));
       if (!result.ok) {
         event.result = {
@@ -353,8 +354,8 @@ export default {
           return;
         }
         if (!isWriteTool(input && input.tool)) return;
-        const repoRoot = findRepoRootCached();
         const args = (output && output.args) || (input && input.args) || {};
+        const repoRoot = repoRootForFile(editedFilePath(args), findRepoRootCached());
         const result = checkSpecWriteGuard(repoRoot, editedFilePath(args), getToolsConfig(repoRoot));
         if (!result.allowed) throw new Error(result.reason);
         backupPlanFile(repoRoot, editedFilePath(args));
@@ -362,8 +363,8 @@ export default {
 
       'tool.execute.after': async (input, output) => {
         if (!isWriteTool(input && input.tool)) return;
-        const repoRoot = findRepoRootCached();
         const args = (output && output.args) || (input && input.args) || {};
+        const repoRoot = repoRootForFile(editedFilePath(args), findRepoRootCached());
         const result = runPostEditLint(repoRoot, editedFilePath(args), getToolsConfig(repoRoot));
         if (!result.ok) log('warn', `${result.tool}: ${result.output}`);
       },

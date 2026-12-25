@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.19.8-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.19.9-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837×style=flat-square" alt="paquete npm">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20opencode%20%7C%20Antigravity%20%7C%20Codex-111111?style=flat-square" alt="Works with Claude Code, opencode, Antigravity and Codex">
   <img src="https://img.shields.io/badge/skills-25-111111?style=flat-square" alt="25 skills">
@@ -72,7 +72,7 @@ Los documentos viven en `docs/` dentro de tu repo (auditables), en el idioma que
 Desde **1.12.0**, un único motor Node determinista (`hooks/project-suite-guardrails.js`) alimenta los cuatro hooks compartidos por Claude Code (`hooks/hooks.json`), Antigravity (`hooks.json` en la raíz) y OpenCode v1/v2 (`.opencode/plugins/project-suite.mjs`):
 
 - **`SessionStart`:** inyecta el recordatorio ambiental de modo al iniciar la sesión (motor compartido, adaptado por harness).
-- **`PreToolUse` — `protectSpecs`:** bloquea escrituras a las specs aprobadas (`description_proyecto.md`, `architecture.md`, `diseno_db.md`) cuando ya existe plan; override con `PROJECT_SUITE_ALLOW_SPEC_EDIT=1`.
+- **`PreToolUse` — `protectSpecs`:** bloquea escrituras a las specs aprobadas (`description_proyecto.md`, `architecture.md`, `diseno_db.md`) cuando ya existe plan; cuando apruebas un cambio, `especificar` y `/nueva-fase` abren `.project-suite/permiso-specs` por 2 horas. `PROJECT_SUITE_ALLOW_SPEC_EDIT=1` desactiva la guarda.
 - **`PostToolUse` — `postEditLint`:** corre `ruff check --no-fix` sobre `.py` (solo lo nuevo respecto de `HEAD`) y `cargo clippy` sobre `.rs`, omitiéndose en silencio si la herramienta no está instalada.
 - **`Stop` — `stopGate`:** avisa o bloquea ante tablero o `architecture.html` desactualizados; se configura como `off` / `warn` / `block` en `.project-suite/config.json`, con protección anti-bucle (`stop_hook_active` / `continuationActive`).
 
@@ -406,7 +406,7 @@ Estructura de `.codex-plugin/plugin.json`:
 ```json
 {
   "name": "project-suite",
-  "version": "1.19.8",
+  "version": "1.19.9",
   "description": "Spec-driven project scaffolder and governor",
   "skills": "./skills/",
   "commands": "./commands/",
