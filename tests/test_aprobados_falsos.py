@@ -107,13 +107,14 @@ class TestSuite(Temporal):
     @unittest.skipUnless(importlib.util.find_spec("pytest"), "necesita pytest")
     def test_una_prueba_que_cambia_de_carpeta_sigue_viendo_la_raiz(self) -> None:
         self.escribir("app_demo.py", "")
+        self.escribir("comandos/hola.py", "")  # sin __init__.py: la raiz repetida en sys.path lo daria dos veces
         self.escribir("ajustes.py", "ORIGEN = 'raiz'\n")
         self.escribir("otra/ajustes.py", "ORIGEN = 'otra'\n")
         self.escribir("tests/base.py", "import unittest\nclass Base(unittest.TestCase): pass\n")
         self.escribir("tests/ayuda.py", "")
         self.escribir("tests/test_a.py", (
             "import os\nfrom base import Base\nclass TestA(Base):\n    def test_x(self):\n"
-            "        antes = os.getcwd()\n        os.chdir('otra')\n"
+            "        import comandos\n        self.assertEqual(len(list(comandos.__path__)), 1)\n        antes = os.getcwd()\n        os.chdir('otra')\n"
             "        try:\n            import app_demo, ayuda, ajustes\n            self.assertEqual(ajustes.ORIGEN, 'otra')\n        finally:\n            os.chdir(antes)\n"))
         res = verificar_dod.run_project_tests(self.root)
         self.assertEqual(res["status"], "PASS", res["output_summary"])

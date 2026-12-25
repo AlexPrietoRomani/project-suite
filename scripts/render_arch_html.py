@@ -208,6 +208,7 @@ def parse_mermaid_flowchart(code: str) -> Dict[str, Any]:
         if subgraph_match:
             sg_id = subgraph_match.group(1)
             sg_label = subgraph_match.group(2) or subgraph_match.group(3) or sg_id
+            sg_label = sg_label.replace("\\n", " ")
             parent_sg = subgraph_stack[-1] if subgraph_stack else None
             boundaries_map[sg_id] = BoundaryBox(
                 id=sg_id,
@@ -233,7 +234,7 @@ def parse_mermaid_flowchart(code: str) -> Dict[str, Any]:
         if edge_match:
             u = edge_match.group(1)
             arrow_sym = edge_match.group(2)
-            lbl = edge_match.group(3) or ""
+            lbl = (edge_match.group(3) or "").replace("\\n", " ")
             v = edge_match.group(4)
 
             dashed = "-." in arrow_sym
@@ -351,7 +352,7 @@ def parse_mermaid_sequence(code: str) -> Dict[str, Any]:
     Returns:
         Diccionario estructurado con participants, messages y blocks condicionales.
     """
-    lines = [ln.strip() for ln in code.strip().splitlines() if ln.strip()]
+    lines = [ln.strip() for ln in code.replace("\\n", " ").strip().splitlines() if ln.strip()]
 
     participants_list: List[Dict[str, str]] = []
     seen_participants: Set[str] = set()
@@ -448,7 +449,7 @@ def parse_mermaid_state(code: str) -> Dict[str, Any]:
     Returns:
         Diccionario estructurado con components y connections.
     """
-    lines = [ln.strip() for ln in code.strip().splitlines() if ln.strip()]
+    lines = [ln.strip() for ln in code.replace("\\n", " ").strip().splitlines() if ln.strip()]
     components_map: Dict[str, ComponentNode] = {}
     connections: List[ConnectionEdge] = []
 

@@ -420,6 +420,12 @@ class TestCliAndDriftVerification(unittest.TestCase):
         self.assertNotIn("<", datos)  # ni cierre ni <!-- <script>: el navegador no debe ver etiquetas
         self.assertIn(regla, json.dumps(json.loads(datos), ensure_ascii=False).replace("\\\\", "\\"))
 
+    def test_el_salto_de_mermaid_no_se_ve_como_texto(self) -> None:
+        flujo = parse_mermaid_flowchart('flowchart LR\nsubgraph S["Zona\\nuno"]\nA["Uno"] -->|"va\\na"| B["Dos"]\nend')
+        sec = parse_mermaid_sequence("sequenceDiagram\nparticipant A as Ana\\nLa\nA->>B: hola\\nmundo")
+        self.assertEqual((flujo["boundaries"][0].label, flujo["connections"][0].label), ("Zona uno", "va a"))
+        self.assertEqual((sec["participants"][0]["label"], sec["messages"][0]["label"]), ("Ana La", "hola mundo"))
+
     def test_drift_detection_on_markdown_change(self) -> None:
         """Verifica que cualquier modificación en el Markdown fuente active la detección de drift."""
         sample_md = self.test_dir / "test_arch.md"
