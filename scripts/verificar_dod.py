@@ -479,42 +479,6 @@ def _resultado_tests(comando: str, returncode: int, salida: str) -> dict[str, An
     }
 
 
-def _correr_suite(cmd: list[str], root: Path) -> dict[str, Any]:
-    """Corre la suite entera desde la raiz y da su veredicto."""
-    res = subprocess.run(cmd, cwd=str(root), capture_output=True, text=True, encoding="utf-8", errors="replace")
-    return _resultado_tests(subprocess.list2cmdline(cmd), res.returncode, (res.stdout + "\n" + res.stderr).strip())
-
-
-def _correr_pytest(root: Path) -> dict[str, Any]:
-    """Pytest como en la 1.20.4 y, si solo fallo por no encontrar modulos de la raiz, la suite entera como a mano.
-
-    Ninguna ruta de modulos sirve a todos los repos. La primera forma deja la carpeta actual delante y tests/ al final
-    (en PYTHONPATH, un tests/logging taparia al modulo estandar). Con un solo fallo de otro tipo no se repite: una roja
-    podria pasar por suerte. La segunda tampoco vale si omite mas pruebas que la primera o corre menos.
-    """
-    opciones = ["tests", *(f"--ignore-glob=*/{c}/*" for c in sorted(CARPETAS_SIN_PRUEBAS))]
-    arranque = (
-        "import sys, pytest; codigo, aviso = sys.argv[1:3]; del sys.argv[1:3]; ns = {}; "
-        "exec(open(codigo, encoding='utf-8').read(), ns); sys.path.append('tests'); "
-        "sys.exit(pytest.main(sys.argv[1:], plugins=[ns['Importaciones'](aviso)]))"
-    )
-    with tempfile.TemporaryDirectory() as temporal:
-        aviso = Path(temporal) / "aviso.txt"
-        codigo = Path(__file__).resolve().with_name("pytest_importaciones.py")
-        primero = _correr_suite([sys.executable, "-c", arranque, str(codigo), str(aviso), *opciones], root)
-        motivo = aviso.read_text(encoding="utf-8") if aviso.is_file() else ""
-    if primero["status"] != "FAIL" or not motivo:
-        return primero
-    segundo = _correr_suite([sys.executable, "-m", "pytest", *opciones], root)
-    nota = f"la primera no encontro un modulo de la raiz ({motivo}); python -m pytest tests: "
-    antes, ahora = primero["conteo"], segundo["conteo"]
-    if segundo["status"] != "PASS":
-        return {**primero, "nota": nota + ("no pasa" if ahora else "no dice cuantas pruebas corrio")}
-    if not antes or ahora["omitidos"] > antes["omitidos"] or ahora["corridos"] < antes["corridos"]:
-        return {**primero, "nota": nota + "pasa, pero omite pruebas que la primera corrio, asi que no cuenta"}
-    return {**segundo, "nota": nota + "pasa completa, y es la que cuenta"}
-
-
 def _invisibles_para_unittest(tests_dir: Path, con_dudas: bool = False) -> list[str]:
     """Archivos de prueba que `unittest discover` no corre: estilo pytest o subcarpeta sin __init__.py."""
     def es_unittest(clase: ast.ClassDef, locales: dict[str, ast.ClassDef]) -> bool:
@@ -556,7 +520,6 @@ def run_project_tests(
     Si se proporciona `test_cmd`, lo ejecuta directamente. De lo contrario, detecta si
     existen archivos test_*.py o *_test.py bajo tests/ y los corre con unittest, o con
     pytest si unittest dejaría alguno fuera. Si hace falta pytest y no está instalado, falla.
-    `nota` aparece si pytest se corrió de dos formas: ver `_correr_pytest`.
     Serializa la ejecución concurrente con `FileLock(root, "test-runner")`.
     """
     effective_timeout = 0.0 if no_wait else float(lock_timeout)
@@ -596,12 +559,23 @@ def run_project_tests(
 
     # unittest corre tambien donde no hay pytest y arranca antes; pytest, solo si unittest dejaria pruebas fuera.
     fuera = _invisibles_para_unittest(tests_dir)
-    con_pytest = bool(_invisibles_para_unittest(tests_dir, con_dudas=True) and importlib.util.find_spec("pytest"))
-    cmd = [sys.executable, "-m", *(("pytest", "tests") if con_pytest else ("unittest", "discover", "-s", "tests"))]
+    if _invisibles_para_unittest(tests_dir, con_dudas=True) and importlib.util.find_spec("pytest"):
+        # shortcut: con tests/__init__.py pytest no encuentra los modulos de tests/ y da FAIL, con el comando en `aviso`.
+        # No retocar aqui sys.path (rompe otros casos) ni correr la suite otra vez (puede tapar una roja).
+        cmd = [sys.executable, "-m", "pytest", "tests", *(f"--ignore-glob=*/{c}/*" for c in sorted(CARPETAS_SIN_PRUEBAS))]
+    else:
+        cmd = [sys.executable, "-m", "unittest", "discover", "-s", "tests"]
     command_str = subprocess.list2cmdline(cmd)
     try:
         with FileLock(root, "test-runner", timeout_s=effective_timeout, owner="verificar_dod", cmd=command_str):
-            resultado = _correr_pytest(root) if con_pytest else _correr_suite(cmd, root)
+            res = subprocess.run(
+                cmd,
+                cwd=str(root),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
     except LockBusyError as exc:
         return {
             "status": "FAIL",
@@ -609,7 +583,15 @@ def run_project_tests(
             "returncode": 2,
             "output_summary": str(exc),
         }
-    if fuera and not con_pytest:
+    salida = (res.stdout + "\n" + res.stderr).strip()
+    resultado = _resultado_tests(command_str, res.returncode, salida)
+    if resultado["status"] == "FAIL" and "pytest" in cmd and (tests_dir / "__init__.py").is_file():
+        sueltos = [m for m in re.findall(r"No module named '(\w+)'", salida)
+                   if (tests_dir / m).is_dir() or (tests_dir / f"{m}.py").is_file()]
+        if sueltos:  # solo informa: el veredicto no cambia
+            resultado["aviso"] = (f"pytest no encuentra tests/{sueltos[0]} porque existe tests/__init__.py; "
+                                  'cierra con --test-cmd "python -m pytest -o pythonpath=tests tests"')
+    if fuera and "unittest" in cmd:
         resultado["status"] = "FAIL"
         resultado["output_summary"] = (
             f"unittest no corre {len(fuera)} archivo(s) de prueba ({', '.join(fuera[:5])}): "
@@ -990,8 +972,6 @@ def write_dod_receipt(
     }
     if report.get("sin_pruebas"):
         receipt_data["sin_pruebas"] = report["sin_pruebas"]
-    if nota := (items_dict.get("tests") or {}).get("nota"):
-        receipt_data["nota_pruebas"] = nota
 
     # Mismo lock que tablero.py al devolver recibos desde una worktree.
     with FileLock(root, "recibos", timeout_s=15.0, owner="verificar_dod", cmd="write_dod_receipt"):
@@ -1331,8 +1311,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"      * {conteo['corridos']} corridos, {conteo['fallidos']} fallidos, {conteo['omitidos']} omitidos")
         elif tests_info["status"] != "PASS":
             print(f"      * {report['sin_pruebas'] or (tests_info['output_summary'] or 'sin salida').splitlines()[0]}")
-        if tests_info.get("nota"):
-            print(f"      * Dos formas de llamar a pytest: {tests_info['nota']}")
+        if tests_info.get("aviso"):
+            print(f"      * AVISO: {tests_info['aviso']}")
         if "tdd_red_evidence" in items:
             tdd_info = items["tdd_red_evidence"]
             print(f"  [{tdd_info['status']}] Evidencia TDD RED ({tdd_info.get('message', '')})")

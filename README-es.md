@@ -83,7 +83,7 @@ Desde **1.12.0**, un único motor Node determinista (`hooks/project-suite-guardr
 
 ### 1.20.5 — dos arreglos: cierre con pytest y visor de arquitectura vacío
 
-- El Definition of Done ya no falla en un repo cuyas pruebas pasan cuando una de ellas cambia de carpeta y después importa un módulo de la raíz. Si todos los fallos de pytest son por no encontrar un módulo de la raíz, el cierre repite la suite entera una sola vez con `python -m pytest tests`, y vale solo si pasa completa y sin omitir más pruebas. La salida y el recibo dicen qué pasó con cada forma. Lo que ya pasaba en la 1.20.4 no cambia.
+- El Definition of Done ya no falla en un repo cuyas pruebas pasan cuando una de ellas cambia de carpeta y después importa un módulo de la raíz. Ahora llama a `python -m pytest tests` sin tocar la ruta de módulos. Dos límites conocidos, que en la 1.20.4 no daban FAIL. Si hay `tests/__init__.py` y una prueba importa un módulo suelto de `tests/`, pytest no lo encuentra: el cierre da FAIL y muestra el comando, `--test-cmd "python -m pytest -o pythonpath=tests tests"` (con pruebas de unittest también sirve `--test-cmd "python -m unittest discover -s tests"`). Y si una prueba cambia de carpeta e importa allí un módulo que se llama igual que uno de la raíz, gana el de la raíz; el cierre no puede reconocerlo y no avisa. Se corrige en la prueba con `monkeypatch.syspath_prepend(carpeta)`.
 - El visor de arquitectura ya no abre vacío si el documento lleva barras invertidas o un cierre de script. Si el tuyo ya está vacío, regenéralo una vez: `--check` solo compara el `.md` y no lo detecta.
 
 ### 1.20.4 — un registro para las mediciones y una auditoría del plugin completo
