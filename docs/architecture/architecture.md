@@ -1,6 +1,8 @@
-# Arquitectura — project-suite (v1.19.6)
+# Arquitectura — project-suite (v1.20.0)
 
 > Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).
+>
+> **MINOR v1.20.0:** `scripts/mediciones.py` mantiene el registro `docs/mediciones/registro.jsonl` (solo agrega; un valor sigue vigente hasta que otra línea lo nombra en `reemplaza`) y `check_mediciones` de `verificar_dod.py` lo exige al cerrar la Fase que lo declaró. Auditoría del plugin: el DoD distingue "sin comprobar" de verde, `respaldar()` copia antes de sobrescribir, y la guarda de specs reconoce varios planes y el permiso `.project-suite/permiso-specs`.
 >
 > **PATCH v1.19.6:** `frontend-design` decide por lector y vida de la página; `project-suite-activate.js` añade `FOLLOW_THROUGH_TEXT` solo en Claude Code; `project-suite-subagent.js` añade `SLOW_COMMANDS_TEXT`; la tabla de modelos nombra alias sin fijar versión.
 >
@@ -41,7 +43,7 @@ flowchart TB
         U1["👤 Desarrollador\n(Claude Code / opencode / Antigravity / Codex)"]
     end
 
-    subgraph Sistema["🖥️ project-suite v1.19.6"]
+    subgraph Sistema["🖥️ project-suite v1.20.0"]
         PLUGIN["Skills + Comandos + Hooks + Compiladores HTML"]
     end
 
@@ -452,3 +454,4 @@ flowchart LR
 | Fase 21 v1.14.0: motor unificado nativo CodeGraph (`code_graph.py`) + memoria graph-aware (`memory_store.py`, `memory migrate` desde `docs/logs/log.md`) CLI-primero vía `suite.py graph/memory`, MCP ligero propio `project_suite_mcp.py` (`project-suite-ctx`, 4 tools *progressive disclosure*, `startup: off`) y scopes `memory.scope`/`graphScope` en `.project-suite/config.json` | Depender de `codegraphcontext` (uvx/kuzu, ~250 MB RSS) y de `engram` externos como MCP siempre residentes | Un solo motor stdlib propio elimina procesos residentes y tokens fijos por turno (0 MB RAM, 0 tokens), reutiliza la bitácora versionada como fuente de verdad migrable y deja `playwright` como único MCP externo opt-in para web/UI |
 | Fase 27 v1.15.0: inspector CDP 0-deps `browser_check.mjs` y gate visual diferencial en `verificar_dod.py` | `@playwright/mcp` como oferta de inspección por defecto y evidencia visual en toda tarea | CDP bajo demanda evita ~5.082 tokens de schema por sesión; la evidencia visual se exige solo si el diff modifica UI, manteniendo `npx playwright test` para suites E2E propias |
 | v1.19.0: resolver scripts del repo y, si faltan, los del plugin; "sin comprobar" como tercer resultado visible | Copiar los scripts a cada repo consumidor, o seguir omitiendo en silencio lo que no se puede mirar | Las copias envejecen por separado; un PASS que no miró el tablero da confianza falsa |
+| v1.20.0: mediciones en un JSONL versionado de solo agregar, con la vigencia derivada de `reemplaza` y `merge=union` | Un informe por Fase, una base SQLite o editar el valor en su línea | Se consulta sin leer informes, git guarda la historia, dos ramas se unen sin conflicto de texto y el doble vigente se detecta |

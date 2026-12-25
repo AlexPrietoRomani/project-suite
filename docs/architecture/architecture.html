@@ -1,4 +1,4 @@
-<!-- source-sha256: d2b30505c4d6168a3a47076efae0c55ea8c40b9bef3d02109826bd1dc1fa0c3d -->
+<!-- source-sha256: bfac9306364a7e5eb127f1c5fb9b81dc7249fddd07b0247b468cb3556e5f378b -->
 <!DOCTYPE html>
 <html lang="es" data-theme="dark">
 <head>
@@ -1048,12 +1048,12 @@
   <script id="arch-data" type="application/json">
 {
   "meta": {
-    "title": "Arquitectura — project-suite (v1.19.6)",
+    "title": "Arquitectura — project-suite (v1.20.0)",
     "subtitle": "Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).",
     "flows_count": 8,
     "components_count": 73,
     "invariants_count": 23,
-    "adrs_count": 27
+    "adrs_count": 28
   },
   "views": [
     {
@@ -1150,7 +1150,7 @@
         },
         {
           "id": "Sistema",
-          "label": "🖥️ project-suite v1.19.6",
+          "label": "🖥️ project-suite v1.20.0",
           "color": "#4dabf7",
           "parent_id": null,
           "children": [
@@ -3575,7 +3575,7 @@
       "name": "ADRs",
       "description": "Registro de Decisiones Arquitectónicas tomadas y descartadas",
       "diagram_type": "adrs_table",
-      "badge": "27",
+      "badge": "28",
       "components": [],
       "boundaries": [],
       "connections": []
@@ -3803,6 +3803,11 @@
       "decision": "v1.19.0: resolver scripts del repo y, si faltan, los del plugin; \"sin comprobar\" como tercer resultado visible",
       "alternative": "Copiar los scripts a cada repo consumidor, o seguir omitiendo en silencio lo que no se puede mirar",
       "rationale": "Las copias envejecen por separado; un PASS que no miró el tablero da confianza falsa"
+    },
+    {
+      "decision": "v1.20.0: mediciones en un JSONL versionado de solo agregar, con la vigencia derivada de `reemplaza` y `merge=union`",
+      "alternative": "Un informe por Fase, una base SQLite o editar el valor en su línea",
+      "rationale": "Se consulta sin leer informes, git guarda la historia, dos ramas se unen sin conflicto de texto y el doble vigente se detecta"
     }
   ],
   "search_index": [
@@ -4947,6 +4952,13 @@
       "id": "adr-v1.19.0: resolver scripts del ",
       "title": "v1.19.0: resolver scripts del repo y, si faltan, los del plugin; \"sin comprobar\" como tercer resultado visible",
       "subtitle": "Las copias envejecen por separado; un PASS que no miró el tablero da confianza falsa",
+      "category": "adr",
+      "targetViewId": "adrs"
+    },
+    {
+      "id": "adr-v1.20.0: mediciones en un JSON",
+      "title": "v1.20.0: mediciones en un JSONL versionado de solo agregar, con la vigencia derivada de `reemplaza` y `merge=union`",
+      "subtitle": "Se consulta sin leer informes, git guarda la historia, dos ramas se unen sin conflicto de texto y el doble vigente se detecta",
       "category": "adr",
       "targetViewId": "adrs"
     }

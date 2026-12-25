@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.19.10-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.20.0-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837×style=flat-square" alt="npm package">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20opencode%20%7C%20Antigravity%20%7C%20Codex-111111?style=flat-square" alt="Works with Claude Code, opencode, Antigravity and Codex">
   <img src="https://img.shields.io/badge/skills-25-111111?style=flat-square" alt="25 skills">
@@ -80,6 +80,14 @@ Since **1.12.0**, one deterministic Node engine (`hooks/project-suite-guardrails
 - **Git-aware walk extended (1.15.2):** the same git-aware traversal that respects `.gitignore` and excludes worktrees now extends to `repo_map.py`, `auditar_coherencia.py`, `memory_store.py` and `code_graph.py`; `architecture.html` is resynchronized.
 - **Full reindex (1.17.1):** `code_graph.py index --force` / `--rebuild` ignores `mtime`/`sha256` for a complete rebuild, and the indexer auto-reindexes fully when `extractor_version` in `meta` changes; calls inside template strings are now indexed, TypeScript generics are distinguished from `RENDERS` edges, and `ctx_graph action=find` ranks multi-word queries matching `snake_case`/`camelCase` sub-tokens.
 - **Prompt-graph hook timeout (1.17.2):** to activate the opt-in `UserPromptSubmit` hook, set `hooks.promptGraphContext: true` and `hooks.promptGraphContextTimeoutMs: 500` in `.project-suite/config.json`; the hook reads `.project-suite/codegraph-prompt-index.json` directly (no Python) and stops at that time cap.
+
+### 1.20.0 — one registry for measurements, and an audit of the whole plugin
+
+- **Measurements registry:** `scripts/mediciones.py` keeps every measured value in `docs/mediciones/registro.jsonl`, versioned and append-only. A new value replaces the live one for its key and says so; queries show only what is live. When a Fase that declared `**Mediciones:**` closes, `verificar_dod.py --tarea F05` requires those values. Repos without the registry see no change.
+- **No more false passes:** the Definition of Done no longer accepts a run with zero tests, a RED proof from a command that never ran a test, or a visual proof that is not a real inspection. `mutar.py` reports "no verdict" instead of a killed mutant when nothing ran, and restores the file if it is interrupted.
+- **No lost work:** syncing two Fase worktrees keeps both indexes, closing a worktree keeps its data if git refuses, locks survive reused PIDs, installed git hooks no longer block repos that lack the plugin's scripts, and `memory prune` marks only what really disappeared.
+- **Spec guard:** it now protects repos with several plans and files edited from a subfolder. An approved change passes with `.project-suite/permiso-specs` (2 hours).
+- **Commands that work as written:** `init` declares the MCP with the plugin's path, `construir` no longer combines options that exclude each other, and `suite.py html` and `status` look at your repo instead of the plugin.
 
 ### 1.19.6 — pages people understand, and fewer pauses
 
@@ -233,7 +241,7 @@ When each Sub fase closes, `construir` contrasts what was learned against the pe
 
 ## Deterministic CLI Suite & Governance
 
-`project-suite` does not rely solely on LLMs for mechanical invariants. It ships 26 deterministic, zero-dependency CLI tools (Python standard library only) under `scripts/` to govern the repository, enforce quality gates, and operate directly from the terminal or CI/CD pipelines — including the native graph/memory engine:
+`project-suite` does not rely solely on LLMs for mechanical invariants. It ships deterministic, zero-dependency CLI tools (Python standard library only) under `scripts/` to govern the repository, enforce quality gates, and operate directly from the terminal or CI/CD pipelines — including the native graph/memory engine:
 
 | Script | Responsibility | Key Flags / Commands |
 |---|---|---|
@@ -244,7 +252,8 @@ When each Sub fase closes, `construir` contrasts what was learned against the pe
 | `scripts/doctor.py` | Repo diagnosis and minimal activation without scaffolding. | `--activar [mode]` |
 | `scripts/scaffold_project.py` | Deterministic spec-driven project scaffolder. Generates templates, rules, and configuration. | `--visibility`, `--agent`, `--orchestration`, `--stack`, `--rules` |
 | `scripts/nueva_fase.py` | Deterministic new Fase generator. Scaffolds `fases/FNN-slug.md`, updates `plan_maestro.md`, and rebuilds the board index with zero drift. | `--title`, `--objetivo`, `--subfases` |
-| `scripts/verificar_dod.py` | Deterministic Definition of Done gate. Evaluates tests, coverage, DB drift, and emits auditable JSONL receipts. | `--fase`, `--subfase`, `--tarea`, `--json` (writes to `docs/logs/recibos/`) |
+| `scripts/verificar_dod.py` | Deterministic Definition of Done gate. Runs tests, Python syntax, docs sync, board and declared measurements, and emits auditable JSONL receipts; coverage and lint are reported as not checked. | `--tarea`, `--test-cmd`, `--tdd`, `--json` (writes to `docs/logs/recibos/`) |
+| `scripts/mediciones.py` | Single registry of measured values (`docs/mediciones/registro.jsonl`): append-only, one live value per key. | `agregar`, `consultar`, `verificar` |
 | `scripts/auditar_coherencia.py` | Static drift auditor between `architecture.md`/`diseno_db.md` and real application/SQL code. | `--strict`, `--fix` |
 | `scripts/log_index.py` | Indexer for transferable engineering `Cues` and classification of `DOM` (domain) vs `INV` (invariants) in a legacy `docs/logs/log.md` (Harness² foundation). | `--resumen`, `--formato json` |
 | `scripts/install_hooks.py` | Native Git Hooks manager (`pre-commit` and `pre-push`) with built-in secret and forbidden artifact scanning. | `--check`, `--uninstall` |
@@ -395,7 +404,7 @@ Example `.codex-plugin/plugin.json`:
 ```json
 {
   "name": "project-suite",
-  "version": "1.19.10",
+  "version": "1.20.0",
   "description": "Spec-driven project scaffolder and governor",
   "skills": "./skills/",
   "commands": "./commands/",
