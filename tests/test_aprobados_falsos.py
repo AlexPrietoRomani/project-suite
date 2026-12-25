@@ -136,6 +136,8 @@ def test_no_aparece_lo_que_la_prueba_quito_de_la_ruta(tmp_path, monkeypatch):
 """),
             "init": ({"tests/__init__.py": "", "tests/ayuda.py": ""}, "import ayuda\ndef test_x(): pass\n"),
             "raiz": ({"app_demo.py": "", "tests/ayuda.py": ""}, chdir + "    import app_demo, ayuda\n"),
+            "resumen_cortado": ({"app_demo.py": "", "pytest.ini": "[pytest]\naddopts = --tb=no\n"},
+                                chdir.replace("test_x", "test_" + "un_nombre_muy_largo_" * 4) + "    import app_demo\n"),
             "homonimo": ({"app_demo/__init__.py": "V = 1\n", "datos/app_demo/x.txt": ""},
                          "def test_x(monkeypatch):\n    monkeypatch.chdir('datos')\n    import app_demo\n    assert app_demo.V\n"),
         }
@@ -145,28 +147,50 @@ def test_no_aparece_lo_que_la_prueba_quito_de_la_ruta(tmp_path, monkeypatch):
             with self.subTest(nombre):
                 res = verificar_dod.run_project_tests(self.root / nombre)
                 self.assertEqual(res["status"], "PASS", res["output_summary"])
-                self.assertEqual("-m pytest tests" in res["command"], nombre in ("raiz", "homonimo"))
-                self.assertEqual("nota" in res, nombre in ("raiz", "homonimo"))
+                self.assertEqual("-m pytest tests" in res["command"], nombre not in ("actual", "init"))
+                self.assertEqual("nota" in res, nombre not in ("actual", "init"))
 
     @unittest.skipUnless(importlib.util.find_spec("pytest"), "necesita pytest")
-    def test_una_roja_sigue_roja_con_las_dos_formas(self) -> None:
+    def test_una_roja_sigue_roja(self) -> None:
         self.escribir("app_demo.py", "")
         self.escribir("tests/test_a.py", (
             "def test_raiz(tmp_path, monkeypatch):\n    monkeypatch.chdir(tmp_path)\n    import app_demo\n"
             "def test_roja(): assert 1 == 2\n"))
         res = verificar_dod.run_project_tests(self.root)
-        self.assertEqual((res["status"], res["conteo"]["fallidos"]), ("FAIL", 2), res["output_summary"])
-        self.assertRegex(res["nota"], "No module named 'app_demo'; con python -m pytest tests: FAIL")
+        self.assertEqual((res["status"], res["conteo"]["fallidos"], "nota" in res), ("FAIL", 2, False), res["output_summary"])
         self.escribir("tests/test_a.py", "import no_existe\ndef test_x(): pass\n")
         self.assertEqual(verificar_dod.run_project_tests(self.root)["status"], "FAIL")
 
     @unittest.skipUnless(importlib.util.find_spec("pytest"), "necesita pytest")
-    def test_un_fallo_que_no_es_de_importacion_no_se_repite(self) -> None:
-        self.escribir("tests/test_a.py", (
-            "import pathlib\ndef test_inestable():\n    veces = pathlib.Path('veces')\n"
-            "    antes = veces.exists()\n    veces.write_text('')\n    assert antes, 'ImportError en un texto'\n"))
-        res = verificar_dod.run_project_tests(self.root)
-        self.assertEqual((res["status"], "nota" in res), ("FAIL", False), res["output_summary"])
+    def test_la_segunda_forma_no_tapa_una_roja(self) -> None:
+        raiz = "def test_raiz(tmp_path, monkeypatch):\n    monkeypatch.chdir(tmp_path)\n    import app_demo\n"
+        inestable = ("import logging, pathlib\ndef test_x():\n    try:\n        import app_demo.nada\n"
+                     "    except ImportError:\n        logging.exception('sin extra')\n"
+                     "    veces = pathlib.Path('veces')\n    antes = veces.exists()\n    veces.write_text('')\n    assert antes\n")
+        casos = {  # archivos de tests/, si se corre la segunda forma
+            "omitida": ({"ayuda.py": "", "unit/test_a.py": "import pytest\npytest.importorskip('ayuda')\ndef test_x(): assert 1 == 2\n",
+                         "unit/test_b.py": raiz}, False),
+            "omitida_sin_roja": ({"ayuda.py": "", "unit/test_a.py": "import pytest\npytest.importorskip('ayuda')\ndef test_x(): pass\n",
+                                  "unit/test_b.py": raiz}, True),
+            "archivo_que_deja_la_primera": ({
+                "test_a.py": "import pathlib\ndef test_x(): assert pathlib.Path('salida').exists()\n",
+                "test_b.py": "import pathlib\ndef test_x(): pathlib.Path('salida').write_text('')\n", "test_c.py": raiz}, False),
+            "modulo_que_deja_la_primera": ({
+                "test_a.py": "def test_x():\n    import generado\n",
+                "test_b.py": "import pathlib\ndef test_x(): pathlib.Path('generado.py').write_text('')\n"}, False),
+            "submodulo_que_deja_la_primera": ({
+                "test_a.py": "def test_x():\n    import paq.generado\n",
+                "test_b.py": "import pathlib\ndef test_x(): pathlib.Path('paq/generado.py').write_text('')\n",
+                "../paq/__init__.py": ""}, False),
+            "inestable_con_registro": ({"test_a.py": inestable}, False),
+        }
+        for nombre, (archivos, repite) in casos.items():
+            self.escribir(f"{nombre}/app_demo.py", "")
+            for ruta, texto in archivos.items():
+                self.escribir(f"{nombre}/tests/{ruta}", texto)
+            with self.subTest(nombre):
+                res = verificar_dod.run_project_tests(self.root / nombre)
+                self.assertEqual((res["status"], "nota" in res), ("FAIL", repite), res["output_summary"])
 
     @unittest.skipUnless(importlib.util.find_spec("pytest"), "necesita pytest")
     def test_el_recibo_y_la_salida_dicen_que_forma_paso(self) -> None:
@@ -176,7 +200,7 @@ def test_no_aparece_lo_que_la_prueba_quito_de_la_ruta(tmp_path, monkeypatch):
             self.assertEqual(verificar_dod.main(["--root", str(self.root), "--tarea", "T1"]), 0)
         recibo = json.loads((self.root / "docs/logs/recibos/dod-receipts.jsonl").read_text(encoding="utf-8"))
         self.assertIn("-m pytest tests", recibo["comando"])
-        self.assertRegex(recibo["nota_pruebas"], "No module named 'app_demo'.*PASS")
+        self.assertRegex(recibo["nota_pruebas"], "No module named 'app_demo'.*es la que cuenta")
         self.assertIn(recibo["nota_pruebas"], salida.getvalue())
 
     @unittest.skipUnless(importlib.util.find_spec("pytest"), "necesita pytest")

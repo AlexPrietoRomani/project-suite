@@ -479,16 +479,40 @@ def _resultado_tests(comando: str, returncode: int, salida: str) -> dict[str, An
     }
 
 
-def _correr_suite(cmd: list[str], root: Path) -> tuple[dict[str, Any], str]:
-    """Corre la suite entera y da su veredicto y, si fallo al importar, la primera linea de ese error."""
+def _correr_suite(cmd: list[str], root: Path) -> dict[str, Any]:
+    """Corre la suite entera desde la raiz y da su veredicto."""
     res = subprocess.run(cmd, cwd=str(root), capture_output=True, text=True, encoding="utf-8", errors="replace")
-    salida = (res.stdout + "\n" + res.stderr).strip()
-    resultado = _resultado_tests(subprocess.list2cmdline(cmd), res.returncode, salida)
-    # AttributeError en un modulo: se importo otro del mismo nombre. Otros fallos no se repiten: podrian pasar por suerte.
-    error = resultado["status"] == "FAIL" and re.search(
-        r"^(?:E +|.* - |.*:\d+: )?((?:ModuleNotFoundError: |ImportError: |AttributeError: module ').*)",
-        re.sub(r"\x1b\[[0-9;]*m", "", salida), re.M)
-    return resultado, error.group(1).strip() if error else ""
+    return _resultado_tests(subprocess.list2cmdline(cmd), res.returncode, (res.stdout + "\n" + res.stderr).strip())
+
+
+def _correr_pytest(root: Path) -> dict[str, Any]:
+    """Pytest como en la 1.20.4 y, si solo fallo por no encontrar modulos de la raiz, la suite entera como a mano.
+
+    Ninguna ruta de modulos sirve a todos los repos. La primera forma deja la carpeta actual delante y tests/ al final
+    (en PYTHONPATH, un tests/logging taparia al modulo estandar). Con un solo fallo de otro tipo no se repite: una roja
+    podria pasar por suerte. La segunda tampoco vale si omite mas pruebas que la primera o corre menos.
+    """
+    opciones = ["tests", *(f"--ignore-glob=*/{c}/*" for c in sorted(CARPETAS_SIN_PRUEBAS))]
+    arranque = (
+        "import sys, pytest; codigo, aviso = sys.argv[1:3]; del sys.argv[1:3]; ns = {}; "
+        "exec(open(codigo, encoding='utf-8').read(), ns); sys.path.append('tests'); "
+        "sys.exit(pytest.main(sys.argv[1:], plugins=[ns['Importaciones'](aviso)]))"
+    )
+    with tempfile.TemporaryDirectory() as temporal:
+        aviso = Path(temporal) / "aviso.txt"
+        codigo = Path(__file__).resolve().with_name("pytest_importaciones.py")
+        primero = _correr_suite([sys.executable, "-c", arranque, str(codigo), str(aviso), *opciones], root)
+        motivo = aviso.read_text(encoding="utf-8") if aviso.is_file() else ""
+    if primero["status"] != "FAIL" or not motivo:
+        return primero
+    segundo = _correr_suite([sys.executable, "-m", "pytest", *opciones], root)
+    nota = f"la primera no encontro un modulo de la raiz ({motivo}); python -m pytest tests: "
+    antes, ahora = primero["conteo"], segundo["conteo"]
+    if segundo["status"] != "PASS":
+        return {**primero, "nota": nota + ("no pasa" if ahora else "no dice cuantas pruebas corrio")}
+    if not antes or ahora["omitidos"] > antes["omitidos"] or ahora["corridos"] < antes["corridos"]:
+        return {**primero, "nota": nota + "pasa, pero omite pruebas que la primera corrio, asi que no cuenta"}
+    return {**segundo, "nota": nota + "pasa completa, y es la que cuenta"}
 
 
 def _invisibles_para_unittest(tests_dir: Path, con_dudas: bool = False) -> list[str]:
@@ -532,8 +556,7 @@ def run_project_tests(
     Si se proporciona `test_cmd`, lo ejecuta directamente. De lo contrario, detecta si
     existen archivos test_*.py o *_test.py bajo tests/ y los corre con unittest, o con
     pytest si unittest dejaría alguno fuera. Si hace falta pytest y no está instalado, falla.
-    Si pytest falla al importar, repite la suite entera una vez con `python -m pytest tests`:
-    vale si pasa completa, y `nota` dice qué pasó con cada forma.
+    `nota` aparece si pytest se corrió de dos formas: ver `_correr_pytest`.
     Serializa la ejecución concurrente con `FileLock(root, "test-runner")`.
     """
     effective_timeout = 0.0 if no_wait else float(lock_timeout)
@@ -573,27 +596,12 @@ def run_project_tests(
 
     # unittest corre tambien donde no hay pytest y arranca antes; pytest, solo si unittest dejaria pruebas fuera.
     fuera = _invisibles_para_unittest(tests_dir)
-    otra_forma: list[str] = []
-    if _invisibles_para_unittest(tests_dir, con_dudas=True) and importlib.util.find_spec("pytest"):
-        # Dos formas, porque ninguna ruta de modulos sirve a todos los repos. La primera deja la carpeta actual delante
-        # y tests/ al final (en PYTHONPATH, un tests/logging taparia al modulo estandar); la segunda es pytest a mano.
-        opciones = ["tests", *(f"--ignore-glob=*/{c}/*" for c in sorted(CARPETAS_SIN_PRUEBAS))]
-        arranque = "import sys, pytest; sys.path.append('tests'); sys.exit(pytest.main(sys.argv[1:]))"
-        cmd = [sys.executable, "-c", arranque, *opciones]
-        otra_forma = [sys.executable, "-m", "pytest", *opciones]
-    else:
-        cmd = [sys.executable, "-m", "unittest", "discover", "-s", "tests"]
+    con_pytest = bool(_invisibles_para_unittest(tests_dir, con_dudas=True) and importlib.util.find_spec("pytest"))
+    cmd = [sys.executable, "-m", *(("pytest", "tests") if con_pytest else ("unittest", "discover", "-s", "tests"))]
     command_str = subprocess.list2cmdline(cmd)
     try:
         with FileLock(root, "test-runner", timeout_s=effective_timeout, owner="verificar_dod", cmd=command_str):
-            resultado, motivo = _correr_suite(cmd, root)
-            if motivo and otra_forma:
-                segundo, motivo_2 = _correr_suite(otra_forma, root)
-                nota = f"dentro del cierre: {motivo}; con python -m pytest tests: "
-                if segundo["status"] == "PASS":
-                    resultado = {**segundo, "nota": nota + "PASS, y esa corrida completa es la que cuenta"}
-                else:
-                    resultado["nota"] = nota + (motivo_2 or "FAIL")
+            resultado = _correr_pytest(root) if con_pytest else _correr_suite(cmd, root)
     except LockBusyError as exc:
         return {
             "status": "FAIL",
@@ -601,7 +609,7 @@ def run_project_tests(
             "returncode": 2,
             "output_summary": str(exc),
         }
-    if fuera and "unittest" in cmd:
+    if fuera and not con_pytest:
         resultado["status"] = "FAIL"
         resultado["output_summary"] = (
             f"unittest no corre {len(fuera)} archivo(s) de prueba ({', '.join(fuera[:5])}): "

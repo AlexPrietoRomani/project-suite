@@ -83,7 +83,7 @@ Since **1.12.0**, one deterministic Node engine (`hooks/project-suite-guardrails
 
 ### 1.20.5 — two fixes: closing with pytest and the empty architecture viewer
 
-- The Definition of Done no longer fails a repo whose tests pass when one of them changes directory and then imports a module from the root. If pytest fails to import a module, closing reruns the whole suite once with `python -m pytest tests`, and only a full pass counts. The output and the receipt say what happened with each form. Whatever already passed in 1.20.4 is unchanged.
+- The Definition of Done no longer fails a repo whose tests pass when one of them changes directory and then imports a module from the root. If every pytest failure is a root module that could not be found, closing reruns the whole suite once with `python -m pytest tests`, and only a full pass that skips no extra tests counts. The output and the receipt say what happened with each form. Whatever already passed in 1.20.4 is unchanged.
 - The architecture viewer no longer opens empty when the document contains backslashes or a closing script tag. If yours is already empty, regenerate it once: `--check` only compares the `.md` and does not notice.
 
 ### 1.20.4 — one registry for measurements, and an audit of the whole plugin
