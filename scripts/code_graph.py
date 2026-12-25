@@ -50,6 +50,12 @@ from collections import deque
 from datetime import datetime
 from pathlib import Path
 
+_SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+from locks import atomic_write_text  # noqa: E402
+
 IGNORED_DIRS = frozenset(
     {
         ".git",
@@ -1736,7 +1742,7 @@ def _write_prompt_index(con: sqlite3.Connection, db_path: Path) -> Path:
     Agrupa los nodos (sin `<module>`) por `name.lower()` con su conteo de
     aristas entrantes, ordenados por `callers_count DESC, file_path ASC,
     line_start ASC` y limitado a 5 homologos por nombre. La escritura es
-    atomica (`.tmp` + `os.replace`) y el JSON va minificado en UTF-8.
+    atomica y el JSON va minificado en UTF-8.
 
     Args:
         con (sqlite3.Connection): Conexion abierta a la base del grafo.
@@ -1775,13 +1781,8 @@ def _write_prompt_index(con: sqlite3.Connection, db_path: Path) -> Path:
     }
     target = Path(db_path).parent / PROMPT_INDEX_FILENAME
     target.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = target.with_name(target.name + ".tmp")
-    tmp_path.write_text(
-        json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
-        encoding="utf-8",
-    )
-    os.replace(tmp_path, target)
-    return target
+    # Nombre temporal unico: dos sincronizaciones a la vez no se pisan el archivo a medio escribir.
+    return atomic_write_text(target, json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
 
 
 def sync_graph(

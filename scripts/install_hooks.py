@@ -14,6 +14,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 from typing import Any
@@ -59,6 +60,41 @@ def find_repo_root(start_path: Path | None = None) -> Path:
         if (parent / ".git").exists():
             return parent
     return current
+
+
+def _git_salida(repo_root: Path, *args: str) -> str:
+    """Salida de un comando git, o '' si falla."""
+    try:
+        res = subprocess.run(["git", *args], cwd=repo_root, capture_output=True, text=True,
+                             encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    return res.stdout.strip() if res.returncode == 0 else ""
+
+
+def carpeta_de_hooks(repo_root: Path) -> Path:
+    """La carpeta de hooks que git usa de verdad (worktrees y core.hooksPath incluidos)."""
+    ruta = _git_salida(repo_root, "rev-parse", "--git-path", "hooks")
+    return (repo_root / ruta).resolve() if ruta else repo_root / ".git" / "hooks"
+
+
+def _script_de_hook(accion: str) -> str:
+    """Hook con rutas absolutas: los scripts viven en el plugin, no en el repo del usuario.
+
+    Si el plugin se movio (por ejemplo, al actualizarse) avisa y deja pasar, en vez de bloquear cada commit.
+    """
+    script = shlex.quote(Path(__file__).resolve().as_posix())
+    return (
+        "#!/usr/bin/env sh\n"
+        f"{MANAGED_MARKER}\n"
+        f"py={shlex.quote(Path(sys.executable).as_posix())}\n"
+        '[ -x "$py" ] || py=$(command -v python3 || command -v python)\n'
+        f"if [ ! -f {script} ]; then\n"
+        "  echo '[project-suite] No encuentro install_hooks.py: este control NO corrio. Reinstala los hooks.' >&2\n"
+        "  exit 0\n"
+        "fi\n"
+        f'exec "$py" {script} {accion} "$@"\n'
+    )
 
 
 def is_forbidden_filename(rel_path_str: str) -> bool:
@@ -171,7 +207,22 @@ def install_git_hooks(repo_root: Path, force: bool = False) -> dict[str, Any]:
             "errors": [f"No existe el directorio .git en {repo_root}."],
         }
 
-    hooks_dir = git_dir / "hooks"
+    hooks_path = _git_salida(repo_root, "config", "--get", "core.hooksPath")
+    if hooks_path:
+        # Esa carpeta es de otra herramienta (husky...) o de todos los repos: no se escribe en ella.
+        ejecutable, script = Path(sys.executable).as_posix(), Path(__file__).resolve().as_posix()
+        return {
+            "success": False,
+            "installed": [],
+            "skipped": [],
+            "errors": [
+                f"git usa core.hooksPath={hooks_path}, asi que los hooks de .git/hooks no correrian. "
+                f'Agrega a tu hook pre-commit: "{ejecutable}" "{script}" --run-pre-commit '
+                "(y --run-pre-push en pre-push)."
+            ],
+        }
+
+    hooks_dir = carpeta_de_hooks(repo_root)
     try:
         hooks_dir.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
@@ -187,16 +238,8 @@ def install_git_hooks(repo_root: Path, force: bool = False) -> dict[str, Any]:
     errors: list[str] = []
 
     hook_scripts = {
-        "pre-commit": (
-            "#!/usr/bin/env sh\n"
-            f"{MANAGED_MARKER}\n"
-            "python scripts/install_hooks.py --run-pre-commit \"$@\"\n"
-        ),
-        "pre-push": (
-            "#!/usr/bin/env sh\n"
-            f"{MANAGED_MARKER}\n"
-            "python scripts/install_hooks.py --run-pre-push \"$@\"\n"
-        ),
+        "pre-commit": _script_de_hook("--run-pre-commit"),
+        "pre-push": _script_de_hook("--run-pre-push"),
     }
 
     for hook_name, script_content in hook_scripts.items():
@@ -241,7 +284,7 @@ def check_hooks_installed(repo_root: Path) -> dict[str, Any]:
     Returns:
         Diccionario con el estado global (installed: bool) y detalle por hook individual.
     """
-    hooks_dir = repo_root / ".git" / "hooks"
+    hooks_dir = carpeta_de_hooks(repo_root)
     hooks_status: dict[str, dict[str, bool]] = {}
 
     for hook_name in HOOK_NAMES:
@@ -280,7 +323,7 @@ def uninstall_git_hooks(repo_root: Path) -> dict[str, Any]:
     Returns:
         Diccionario con listas de hooks desinstalados, omitidos y errores.
     """
-    hooks_dir = repo_root / ".git" / "hooks"
+    hooks_dir = carpeta_de_hooks(repo_root)
     uninstalled: list[str] = []
     skipped: list[str] = []
     errors: list[str] = []

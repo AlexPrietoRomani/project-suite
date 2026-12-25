@@ -153,8 +153,8 @@ class TestInstallHooksLifecycle(unittest.TestCase):
         pre_push_content = pre_push_file.read_text(encoding="utf-8")
         self.assertIn(MANAGED_MARKER, pre_commit_content)
         self.assertIn(MANAGED_MARKER, pre_push_content)
-        self.assertIn("scripts/install_hooks.py --run-pre-commit", pre_commit_content)
-        self.assertIn("scripts/install_hooks.py --run-pre-push", pre_push_content)
+        self.assertRegex(pre_commit_content, r"/scripts/install_hooks\.py'? --run-pre-commit")
+        self.assertRegex(pre_push_content, r"/scripts/install_hooks\.py'? --run-pre-push")
 
         # 5. Desinstalación
         uninstall_res = uninstall_git_hooks(self.repo_root)

@@ -23,6 +23,7 @@ import sys
 import tempfile
 import time
 from typing import Any
+import uuid
 
 STILL_ACTIVE = 259
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
@@ -71,6 +72,29 @@ def is_pid_alive(pid: int) -> bool:
         return True
     except OSError:
         return False
+
+
+def inicio_de_proceso(pid: int) -> str:
+    """Marca de arranque del proceso; '' si no se puede saber. Distingue un PID que el sistema reutilizo."""
+    try:
+        if sys.platform == "win32":
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
+            if not handle:
+                return ""
+            try:
+                tiempos = [ctypes.c_ulonglong() for _ in range(4)]
+                ok = kernel32.GetProcessTimes(handle, *(ctypes.byref(t) for t in tiempos))
+                return str(tiempos[0].value) if ok else ""
+            finally:
+                kernel32.CloseHandle(handle)
+        stat = Path(f"/proc/{int(pid)}/stat")
+        if stat.exists():
+            return stat.read_text(encoding="utf-8", errors="replace").rsplit(")", 1)[1].split()[19]
+        return subprocess.run(["ps", "-o", "lstart=", "-p", str(int(pid))], capture_output=True, text=True,
+                              env={**os.environ, "LC_ALL": "C"}, timeout=5).stdout.strip()
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return ""
 
 
 def _sanitize_lock_name(name: str) -> str:
@@ -169,6 +193,15 @@ def _respaldar(raiz: Path, archivo: Path) -> Path | None:
     return destino
 
 
+def dueno_vivo(info: dict[str, Any]) -> bool:
+    """True si el proceso que tomo el lock sigue vivo y no es otro con el mismo PID."""
+    if not is_pid_alive(info.get("pid")):
+        return False
+    esperado = info.get("inicio")
+    actual = inicio_de_proceso(info["pid"]) if esperado else ""
+    return not actual or actual == esperado
+
+
 class FileLock:
     """Context manager de lock cooperativo atomico sobre disco."""
 
@@ -190,6 +223,7 @@ class FileLock:
         self.locks_dir = self.root / LOCKS_REL_DIR
         self.lock_path = self.locks_dir / f"{_sanitize_lock_name(name)}.lock"
         self._acquired = False
+        self._token = ""
 
     def _read_lock_info(self) -> dict[str, Any]:
         """Lee el contenido JSON del lock existente de forma tolerante."""
@@ -197,39 +231,57 @@ class FileLock:
             raw = self.lock_path.read_text(encoding="utf-8")
             data = json.loads(raw)
             return data if isinstance(data, dict) else {}
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
             return {}
 
-    def _try_cleanup_orphan(self) -> bool:
-        """Limpia el lock si su PID dueno esta muerto o si el lock esta corrupto y viejo."""
+    def _es_huerfano(self) -> bool:
+        """True si el dueno ya no existe, o si el archivo quedo a medio escribir hace rato."""
         info = self._read_lock_info()
-        pid = info.get("pid")
-        if pid is not None:
-            if not is_pid_alive(pid):
-                try:
-                    self.lock_path.unlink(missing_ok=True)
-                    return True
-                except OSError:
-                    return False
+        if info.get("pid") is not None:
+            return not dueno_vivo(info)
+        try:
+            self.lock_path.read_bytes()  # ilegible (otro proceso lo esta tocando) no es lo mismo que corrupto
+            return time.time() - self.lock_path.stat().st_mtime >= 1.0
+        except OSError:
             return False
 
-        # Lock sin JSON valido (posible corte abrupto); esperar breve margen antes de limpiar
+    def _try_cleanup_orphan(self) -> bool:
+        """Borra el lock huerfano. Solo un proceso limpia a la vez, para no borrar el lock que otro acaba de tomar."""
+        if not self._es_huerfano():
+            return False
+        guardia = self.lock_path.with_name(self.lock_path.name + ".limpieza")
         try:
-            age_s = time.time() - self.lock_path.stat().st_mtime
-            if age_s >= 1.0:
-                self.lock_path.unlink(missing_ok=True)
-                return True
+            os.close(os.open(str(guardia), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644))
         except OSError:
+            try:
+                if time.time() - guardia.stat().st_mtime > 10.0:  # el que limpiaba murio a medias
+                    guardia.unlink(missing_ok=True)
+            except OSError:
+                pass
+            return False
+        try:
+            if not self._es_huerfano():
+                return False
+            self.lock_path.unlink(missing_ok=True)
             return True
-        return False
+        except OSError:
+            return False
+        finally:
+            try:
+                guardia.unlink(missing_ok=True)
+            except OSError:
+                pass
 
     def acquire(self) -> "FileLock":
         """Adquiere el lock respetando timeout_s (0 = --no-wait) y limpiando huerfanos."""
         self.locks_dir.mkdir(parents=True, exist_ok=True)
         deadline = time.monotonic() + max(0.0, self.timeout_s)
+        self._token = uuid.uuid4().hex
         payload = json.dumps(
             {
                 "pid": os.getpid(),
+                "inicio": inicio_de_proceso(os.getpid()),
+                "token": self._token,
                 "owner": self.owner,
                 "acquired_at": datetime.now(timezone.utc).isoformat(),
                 "cmd": self.cmd,
@@ -240,8 +292,11 @@ class FileLock:
         while True:
             try:
                 fd = os.open(str(self.lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
-            except FileExistsError:
-                if self._try_cleanup_orphan():
+            except (FileExistsError, PermissionError) as exc:
+                # En Windows, crear sobre un archivo que se esta borrando da PermissionError.
+                if isinstance(exc, PermissionError) and sys.platform != "win32":
+                    raise
+                if self._try_cleanup_orphan() or (isinstance(exc, FileExistsError) and not self.lock_path.exists()):
                     continue
                 info = self._read_lock_info()
                 holder_pid = info.get("pid", "desconocido")
@@ -267,17 +322,21 @@ class FileLock:
             return self
 
     def release(self) -> None:
-        """Libera el lock unicamente si pertenece al proceso actual."""
+        """Libera el lock unicamente si es el que tomo este objeto."""
         if not self._acquired:
             return
-        try:
-            info = self._read_lock_info()
-            if not info or info.get("pid") == os.getpid():
+        self._acquired = False
+        for _ in range(40):  # En Windows, un lector con el archivo abierto impide borrarlo un instante.
+            if self._read_lock_info().get("token") not in (None, self._token):
+                return
+            try:
                 self.lock_path.unlink(missing_ok=True)
-        except OSError:
-            pass
-        finally:
-            self._acquired = False
+                return
+            except OSError as exc:
+                error = exc
+                time.sleep(0.05)
+        print(f"AVISO: no se pudo liberar {self.lock_path}: {error}. Se libera solo al terminar este proceso.",
+              file=sys.stderr)
 
     def __enter__(self) -> "FileLock":
         return self.acquire()
@@ -319,7 +378,7 @@ def main(argv: list[str] | None = None) -> int:
     lock_root = Path.home() if args.machine else root_path
     if args.status:
         info = FileLock(root=lock_root, name=args.name)._read_lock_info()
-        if info and is_pid_alive(info.get("pid")):
+        if info and dueno_vivo(info):
             print(f"OCUPADO por {info.get('owner')} (PID {info.get('pid')}) desde {info.get('acquired_at')}: {info.get('cmd')}")
         else:
             print("LIBRE")

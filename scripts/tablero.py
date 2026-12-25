@@ -185,6 +185,17 @@ def calc_rollup_estado(items: list) -> str:
     return " "
 
 
+def _fuera_de_codigo(lineas: list) -> list:
+    """[(indice, linea)] sin lo que esta dentro de bloques ```: ahi los checkboxes son ejemplos."""
+    salida, en_codigo = [], False
+    for i, linea in enumerate(lineas):
+        if linea.strip().startswith("```"):
+            en_codigo = not en_codigo
+        elif not en_codigo:
+            salida.append((i, linea))
+    return salida
+
+
 def parse_and_rollup_texto(contenido: str) -> str:
     """Aplica roll-up de checkboxes e inyecta/actualiza el indice interno de la Fase."""
     # Retirar temporalmente el bloque de indice interno para no alterar el parseo
@@ -203,7 +214,7 @@ def parse_and_rollup_texto(contenido: str) -> str:
     current_sf = None
     current_tarea = None
 
-    for i, line in enumerate(lineas):
+    for i, line in _fuera_de_codigo(lineas):
         mf = PATRON_FASE.match(line)
         if mf and fase_idx is None:
             fase_idx = i
@@ -324,7 +335,7 @@ def entradas_de_las_fases(carpeta: Path) -> list:
         estado_fase = etiqueta_fase = None
         subfases = []
         en_indice_fase = False
-        for linea in archivo.read_text(encoding="utf-8").splitlines():
+        for _, linea in _fuera_de_codigo(archivo.read_text(encoding="utf-8").splitlines()):
             if linea.strip() == MARCA_FASE_INICIO:
                 en_indice_fase = True
                 continue
@@ -413,7 +424,7 @@ def partir(r: dict) -> list:
     """
     texto = r["tablero"].read_text(encoding="utf-8")
     lineas = texto.splitlines(keepends=True)
-    cortes = [(i, PATRON_FASE.match(l)) for i, l in enumerate(lineas) if PATRON_FASE.match(l)]
+    cortes = [(i, PATRON_FASE.match(l)) for i, l in _fuera_de_codigo(lineas) if PATRON_FASE.match(l)]
     if not cortes:
         raise SystemExit("no se encontro ninguna Fase (`## [ ] Fase N — ...`) en el tablero")
 
@@ -444,6 +455,16 @@ def sha256(p: Path) -> str:
         return hashlib.sha256(p.read_bytes()).hexdigest()
     except OSError:
         return ""
+
+
+def huella(p: Path) -> str:
+    """Como sha256, pero ignora el indice de tareas.md: cada checkout lo genera con las Fases que tiene."""
+    if p.name == "tareas.md" and p.is_file():
+        try:
+            return hashlib.sha256(_reemplazar_bloque(p.read_text(encoding="utf-8"), "").encode("utf-8")).hexdigest()
+        except (SystemExit, UnicodeDecodeError):  # sin marcadores no hay indice que ignorar
+            pass
+    return sha256(p)
 
 
 def resolver_objetivo(r: dict, pedido: str) -> tuple:
@@ -513,7 +534,7 @@ def copiar_a_worktree(r: dict, worktree: Path, pedido: str) -> list:
             "subfase": subfase,
             "archivo": archivo.name,
         },
-        "archivos": {rel.as_posix(): sha256(r["raiz"] / rel) for rel in relativos},
+        "archivos": {rel.as_posix(): huella(r["raiz"] / rel) for rel in relativos},
         "estado": estado,  # aparte de `archivos`: --sync no lo devuelve
     }, indent=2, ensure_ascii=False), encoding="utf-8")
     return relativos
@@ -555,7 +576,7 @@ REGENERABLES = {"node_modules", "__pycache__", ".venv", "venv", ".pytest_cache",
 RECIBOS = "docs/logs/recibos/dod-receipts.jsonl"
 #: Historial: ni --descartar-ignorados permite perderlo.
 HISTORIAL = ("docs/logs/", ".project-suite/memory")
-ESTADO_DESCARTABLE = ("codegraph", "locks", "respaldos", "mode", "track")
+ESTADO_DESCARTABLE = ("codegraph", "locks", "respaldos", "mode", "track", "mutacion", "permiso-specs", "aviso-pendiente")
 
 
 def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess:
@@ -626,8 +647,8 @@ def motivos_para_no_cerrar(raiz: Path, worktree: Path, descartar_ignorados: bool
             continue
         if rel.as_posix() == RECIBOS and recibos_ya.issuperset(ruta.read_text(encoding="utf-8").splitlines()):
             continue
-        hash_aqui = sha256(ruta)  # vacio = ilegible: ante la duda, cuenta como unico
-        if not hash_aqui or hash_aqui not in (sha256(raiz / rel), copiados.get(rel.as_posix())):
+        hash_aqui = huella(ruta)  # vacio = ilegible: ante la duda, cuenta como unico
+        if not hash_aqui or hash_aqui not in (huella(raiz / rel), copiados.get(rel.as_posix())):
             solo_aqui.append(rel.as_posix())
     historial = [rel for rel in solo_aqui if rel.startswith(HISTORIAL)]
     otros = [rel for rel in solo_aqui if rel not in historial]
@@ -670,16 +691,30 @@ def cerrar_worktree(raiz: Path, pedido: str, descartar_ignorados: bool = False) 
     rama = _git(destino, "branch", "--show-current").stdout.strip()
     registro = (destino / ORIGEN).read_bytes() if (destino / ORIGEN).is_file() else None
     (destino / ORIGEN).unlink(missing_ok=True)
-    if not _git(destino, "ls-files", "--", ".project-suite").stdout.strip():
-        shutil.rmtree(destino / ".project-suite", ignore_errors=True)
+    # .project-suite/ se aparta, no se borra: si git no puede quitar la worktree, vuelve a su sitio.
+    estado, apartado = destino / ".project-suite", destino.parent / f".{destino.name}.project-suite"
+    if estado.is_dir() and not _git(destino, "ls-files", "--", ".project-suite").stdout.strip():
+        try:
+            os.rename(estado, apartado)
+        except OSError as exc:
+            if registro is not None:
+                (destino / ORIGEN).write_bytes(registro)
+            print(f"no se pudo apartar {estado}: {exc}\nCierra lo que lo tenga abierto y repite.", file=sys.stderr)
+            return 1
+    else:
+        apartado = None
     res = _git(principal, "-c", "core.longpaths=true", "worktree", "remove", str(destino))
     if res.returncode != 0:
         if registro is not None and destino.is_dir():
             (destino / ORIGEN).write_bytes(registro)
+        if apartado and destino.is_dir():
+            os.rename(apartado, estado)
         print(f"git no pudo quitarla: {res.stderr.strip()}\n"
               "Suele ser un proceso con archivos abiertos ahi (servidor, watcher, terminal): cierralo y repite.",
               file=sys.stderr)
         return 1
+    if apartado:
+        shutil.rmtree(apartado, ignore_errors=True)
     print(f"worktree {destino.name} cerrada. La rama {rama or '(ninguna)'} sigue existiendo.")
     return 0
 
@@ -717,24 +752,29 @@ def sincronizar(worktree: Path, raiz: Path = None) -> tuple:
         aplicados, divergentes = [], []
         for rel, hash_origen in registro["archivos"].items():
             origen, destino = worktree / rel, raiz / rel
-            if not origen.exists():
-                continue
-            hash_actual = sha256(destino)
-            if hash_actual != hash_origen and hash_actual != sha256(origen):
+            if not origen.exists() or huella(origen) == hash_origen:
+                continue  # la worktree no lo toco: lo que haya cambiado en el principal no es divergencia
+            hash_actual = huella(destino)
+            if hash_actual not in (hash_origen, huella(origen)) and sha256(destino) != hash_origen:
                 divergentes.append(rel)
                 continue
             destino.parent.mkdir(parents=True, exist_ok=True)
+            es_portada = destino.name == "tareas.md"
+            if es_portada and hash_actual == huella(origen):
+                registro["archivos"][rel] = hash_actual  # solo cambia el indice, que se regenera abajo
+                aplicados.append(rel)
+                continue
             respaldar(raiz, destino)
             atomic_write_text(
                 destino,
                 origen.read_text(encoding="utf-8"),
                 encoding="utf-8",
-                expected_sha256=hash_actual,
+                expected_sha256=sha256(destino),
             )
             if destino.name.endswith(".md") and "fases" in destino.parts:
                 _actualizar_rollup_unlocked(destino, raiz)
-            registro["archivos"][rel] = sha256(destino)
-            if sha256(origen) != registro["archivos"][rel]:  # el roll-up vuelve a la worktree
+            registro["archivos"][rel] = huella(destino)
+            if not es_portada and sha256(origen) != sha256(destino):  # el roll-up vuelve a la worktree
                 shutil.copy2(destino, origen)
             aplicados.append(rel)
 
@@ -743,6 +783,9 @@ def sincronizar(worktree: Path, raiz: Path = None) -> tuple:
             json.dumps(registro, indent=2, ensure_ascii=False),
             encoding="utf-8",
         )
+    principal = rutas(raiz, registro.get("track"))
+    if aplicados and principal["tablero"].is_file() and MARCA_INICIO in principal["tablero"].read_text(encoding="utf-8"):
+        escribir_indice(principal)
     devolver_recibos(worktree, raiz)
     return aplicados, divergentes
 

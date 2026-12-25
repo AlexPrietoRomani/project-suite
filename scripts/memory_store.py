@@ -272,9 +272,25 @@ def _insert_one(conn: sqlite3.Connection, repo_id: str, kind: str, title: str, b
     existing = conn.execute(
         "SELECT id FROM memories WHERE repo_id=? AND content_hash=?", (repo_id, content_hash)
     ).fetchone()
-    if existing:
-        return int(existing["id"]), True
     now = _now_iso()
+
+    def reemplazar_anclajes(memory_id: int) -> None:
+        conn.execute("DELETE FROM memory_anchors WHERE memory_id=?", (memory_id,))
+        for anchor in anchors:
+            conn.execute(
+                "INSERT INTO memory_anchors(memory_id,file_path,symbol_name) VALUES (?,?,?)",
+                (memory_id, anchor["file_path"], anchor["symbol_name"]),
+            )
+
+    if existing:
+        # Volver a guardar una memoria obsoleta la reactiva; si no, `save` diria que si y `search` no la mostraria.
+        reactivada = conn.execute(
+            "UPDATE memories SET status='active', updated_at=? WHERE id=? AND status='stale'",
+            (now, int(existing["id"])),
+        ).rowcount
+        if reactivada and anchors:
+            reemplazar_anclajes(int(existing["id"]))
+        return int(existing["id"]), True
     if source_key:
         edited = conn.execute(
             "SELECT id, content_hash FROM memories WHERE repo_id=? AND source_key=?",
@@ -296,12 +312,7 @@ def _insert_one(conn: sqlite3.Connection, repo_id: str, kind: str, title: str, b
                     (repo_id, content_hash),
                 ).fetchone()
                 return int(clash["id"]), True
-            conn.execute("DELETE FROM memory_anchors WHERE memory_id=?", (edited_id,))
-            for anchor in anchors:
-                conn.execute(
-                    "INSERT INTO memory_anchors(memory_id,file_path,symbol_name) VALUES (?,?,?)",
-                    (edited_id, anchor["file_path"], anchor["symbol_name"]),
-                )
+            reemplazar_anclajes(edited_id)
             return edited_id, True
     cursor = conn.execute(
         "INSERT INTO memories(repo_id,kind,title,body,cue,scope_class,status,content_hash,"
@@ -365,6 +376,11 @@ def save_memory(root: Path, *, kind: str = "lesson", title: str = "", body: str 
         "saved_to": written,
         "anchors": normalized_anchors,
     }
+
+
+def _ref(label: str, memory_id: int) -> str:
+    """ID sin ambiguedad: L1 es la memoria 1 de este repo y G1 la 1 de la base global."""
+    return {"local": "L", "global": "G"}.get(label, "") + str(memory_id)
 
 
 def _db_paths_for_read(root: Path, scope: str, db_path: Path | None,
@@ -488,7 +504,7 @@ def search_memories(root: Path, query: str, *, target: str | None = None, scope:
     results: list[dict] = []
     now = datetime.now(timezone.utc)
 
-    for _label, path in _db_paths_for_read(root, scope, db_path, local_db_path, global_db_path):
+    for label, path in _db_paths_for_read(root, scope, db_path, local_db_path, global_db_path):
         if not path.exists():
             continue
         rows_by_id: dict[int, dict] = {}
@@ -549,6 +565,7 @@ def search_memories(root: Path, query: str, *, target: str | None = None, scope:
             score = base * graph_factor * recency_factor * use_factor
 
             result = dict(row)
+            result["ref"] = _ref(label, int(row["id"]))
             result["score"] = score
             result["bm25"] = raw_score
             result["hops"] = hops
@@ -573,20 +590,19 @@ def search_memories(root: Path, query: str, *, target: str | None = None, scope:
     return ranked
 
 
-def _anchor_alive(anchor: dict, existing_files: set[str], existing_symbols: set[str]) -> bool:
-    """Indica si un anclaje sigue presente en el grafo/filesystem."""
+def _anchor_alive(anchor: dict, existing_files: set[str], existing_symbols: set[str], root: Path) -> bool:
+    """Indica si un anclaje sigue presente. Lo que el grafo no indexa (.md, .yml...) se mira en disco."""
     file_path = _norm_rel(anchor.get("file_path") or "")
     symbol_name = (anchor.get("symbol_name") or "").strip()
     if file_path and symbol_name:
-        file_ok = file_path in existing_files
-        symbol_ok = symbol_name in existing_symbols if existing_symbols else True
-        return file_ok and symbol_ok
+        if file_path not in existing_files:
+            return (root / file_path).exists()
+        return symbol_name in existing_symbols if existing_symbols else True
     if file_path:
-        return file_path in existing_files
+        return file_path in existing_files or (root / file_path).exists()
     if symbol_name:
-        if existing_symbols:
-            return symbol_name in existing_symbols or symbol_name in existing_files
-        return symbol_name in existing_files
+        # Sin grafo no hay forma de saber si un simbolo suelto desaparecio.
+        return not existing_symbols or symbol_name in existing_symbols or symbol_name in existing_files
     return False
 
 
@@ -626,7 +642,7 @@ def prune_memories(root: Path, *, scope: str = "both", graph_scope: str = "local
             anchors = row.get("anchors") or []
             if not anchors:
                 continue
-            if all(not _anchor_alive(a, existing_files, existing_symbols) for a in anchors):
+            if all(not _anchor_alive(a, existing_files, existing_symbols, root) for a in anchors):
                 stale_in_db.append(int(row["id"]))
                 stale_ids.append(int(row["id"]))
         if stale_in_db and not dry_run:
@@ -1019,17 +1035,18 @@ def migrate_log_md(root: Path, *, log_path: Path | None = None, scope: str = "gl
             "archived": archived, "archive_error": archive_error, "archive": archive_info}
 
 
-def get_memory_details(ids: list[int], *, root: Path | None = None, scope: str = "both",
+def get_memory_details(ids: list[int | str], *, root: Path | None = None, scope: str = "both",
                        db_path: Path | None = None, local_db_path: Path | None = None,
                        global_db_path: Path | None = None, **kwargs) -> list[dict]:
-    """Devuelve el detalle completo de las memorias indicadas."""
+    """Devuelve el detalle completo de las memorias indicadas (`L1`, `G1`, o `1` en todas las bases del scope)."""
     root_path = root or kwargs.get("root") or Path.cwd()
-    wanted = {int(i) for i in ids}
+    wanted = [str(i).strip().upper() for i in ids]
     found: list[dict] = []
     seen_keys: set[tuple[str, str]] = set()
-    for _label, path in _db_paths_for_read(root_path, scope, db_path, local_db_path, global_db_path):
+    for label, path in _db_paths_for_read(root_path, scope, db_path, local_db_path, global_db_path):
         for row in _read_rows(path):
-            if int(row["id"]) not in wanted:
+            ref = _ref(label, int(row["id"]))
+            if ref not in wanted and str(row["id"]) not in wanted:
                 continue
             key = (str(row.get("repo_id") or ""), str(row.get("content_hash") or row.get("id")))
             if key in seen_keys:
@@ -1037,9 +1054,9 @@ def get_memory_details(ids: list[int], *, root: Path | None = None, scope: str =
             seen_keys.add(key)
             clean = dict(row)
             clean.pop("_db_path", None)
+            clean["ref"] = ref
             found.append(clean)
-    order = {int(mid): idx for idx, mid in enumerate(ids)}
-    found.sort(key=lambda r: order.get(int(r["id"]), 0))
+    found.sort(key=lambda r: wanted.index(r["ref"] if r["ref"] in wanted else str(r["id"])))
     return found
 
 
@@ -1086,7 +1103,7 @@ def format_search_compact(rows: list[dict]) -> str:
         hops_value = row.get("hops")
         hops_text = "-" if hops_value is None else str(hops_value)
         score = float(row.get("score") or 0.0)
-        lines.append(f"{row.get('id')} | {score:.3f} | {row.get('kind', '')} | {hops_text} | {row.get('repo_id', '')} | {row.get('title', '')}")
+        lines.append(f"{row.get('ref') or row.get('id')} | {score:.3f} | {row.get('kind', '')} | {hops_text} | {row.get('repo_id', '')} | {row.get('title', '')}")
     return "\n".join(lines)
 
 
@@ -1134,7 +1151,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_detail = sub.add_parser("detail")
     _common(p_detail)
-    p_detail.add_argument("ids", nargs="+", type=int)
+    p_detail.add_argument("ids", nargs="+", help="IDs de search: L1 (este repo), G1 (global) o 1 (ambas)")
 
     p_prune = sub.add_parser("prune")
     _common(p_prune)
