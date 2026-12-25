@@ -565,10 +565,13 @@ def run_project_tests(
         cmd = [sys.executable, "-m", "unittest", "discover", "-s", "tests"]
     command_str = " ".join(cmd)
     try:
+        # Como `unittest discover -s tests`: con tests/__init__.py, pytest no encontraria los modulos de tests/.
+        ruta = os.pathsep.join(filter(None, [str(tests_dir), os.environ.get("PYTHONPATH")]))
         with FileLock(root, "test-runner", timeout_s=effective_timeout, owner="verificar_dod", cmd=command_str):
             res = subprocess.run(
                 cmd,
                 cwd=str(root),
+                env={**os.environ, "PYTHONPATH": ruta},
                 capture_output=True,
                 text=True,
                 encoding="utf-8",

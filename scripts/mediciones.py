@@ -205,13 +205,22 @@ def claves_declaradas(texto: str) -> tuple[list[str], list[str]]:
         if not (inicio := PATRON_DECLARACION.match(linea)):
             continue
         sangria, vineta, resto = inicio.groups()
+        if resto.strip().rstrip(".").lower() in ("ninguna", "no aplica", "-", "—"):
+            continue
+        en_lista, tras_blanco = bool(vineta), False
         for sigue in lineas[i + 1:]:
-            hermana = vineta and re.match(r"[-*+]\s", sigue.lstrip()) and len(sigue) - len(sigue.lstrip()) <= len(sangria)
-            if PATRON_FIN.match(sigue) or hermana or not sigue.strip() and resto.strip():
+            if not sigue.strip():
+                tras_blanco = True
+                continue
+            item = re.match(r"\s*[-*+]\s", sigue)
+            hermana = vineta and item and len(sigue) - len(sigue.lstrip()) <= len(sangria)
+            otro_parrafo = tras_blanco and resto.strip() and not (item and en_lista)
+            if PATRON_FIN.match(sigue) or hermana or otro_parrafo:
                 break
+            en_lista, tras_blanco = en_lista or bool(item), False
             resto += " " + sigue
         halladas = re.findall(r"`([^`]+)`", resto)
-        if not halladas and resto.strip().rstrip(".").lower() not in ("ninguna", "no aplica", "-", "—"):
+        if not halladas:
             malas.append(resto.strip())
         claves.extend(halladas)
     return list(dict.fromkeys(claves)), malas

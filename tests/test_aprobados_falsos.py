@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from contextlib import redirect_stdout
+import importlib.util
 import io
 import json
 from pathlib import Path
@@ -90,6 +91,17 @@ class TestSuite(Temporal):
         self.escribir("tests/test_d.py", "from base import DemoTestCase\nclass TestX(DemoTestCase): pass\n")
         self.assertEqual(verificar_dod._invisibles_para_unittest(tests), ["test_a.py"])
         self.assertEqual(verificar_dod._invisibles_para_unittest(tests, con_dudas=True), ["test_a.py", "test_c.py"])
+
+    @unittest.skipUnless(importlib.util.find_spec("pytest"), "necesita pytest")
+    def test_una_base_importada_se_corre_con_pytest(self) -> None:
+        self.escribir("tests/__init__.py", "")
+        self.escribir("tests/base.py", "import unittest\nclass Base(unittest.TestCase): pass\nclass Suelta: pass\n")
+        caso = "from base import Base, Suelta\nclass TestA({}):\n    def test_x(self): assert {}\n"
+        self.escribir("tests/test_a.py", caso.format("Base", True))
+        res = verificar_dod.run_project_tests(self.root)
+        self.assertEqual((res["status"], res["conteo"]["corridos"]), ("PASS", 1), res["output_summary"])
+        self.escribir("tests/test_a.py", caso.format("Suelta", False))
+        self.assertEqual(verificar_dod.run_project_tests(self.root)["status"], "FAIL")
 
     def test_una_mutacion_en_curso_no_deja_cerrar(self) -> None:
         self.escribir(f"{mutar.RESPALDO_REL.as_posix()}/estado.json", "{}")

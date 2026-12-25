@@ -137,11 +137,14 @@ class TestMediciones(_Consumidor):
         casos = {
             "- **Mediciones:**\n  - `a.x`\n  - `b.y`\n- **Entregable:** `foo.py`": ["a.x", "b.y"],
             "- **Mediciones:** `a.x`,\n  - `b.y`": ["a.x", "b.y"],
-            "**Mediciones:**\n- `a.x`\n- `b.y`\n\n- `foo.py`": ["a.x", "b.y"],
+            "**Mediciones:**\n- `a.x`\n\n- `b.y`\n\nVer `foo.py`": ["a.x", "b.y"],
+            "- **Mediciones:**\n  - `a.x`\n\n  - `b.y`\n\n- `foo.py`": ["a.x", "b.y"],
             "- **Mediciones:**\n\n  - `a.x` con una nota\n    larga\n  - `b.y`\n## Otra `foo.py`": ["a.x", "b.y"],
             "- **Mediciones:** `a.x`,\n  `b.y`\n- Ver `foo.py`": ["a.x", "b.y"],
             "```x```\n- **Mediciones:** `a.x`\n```\n`foo.py`\n```": ["a.x"],
             "- **Mediciones:** ninguna": [],
+            "- **Mediciones:** ninguna\n  (solo documentos)": [],
+            "**Mediciones:** Ninguna.\n- [ ] Paso 1 con `foo.py`": [],
             "**Mediciones:** `a.x`\n\n- `foo.py`": ["a.x"],
         }
         for texto, claves in casos.items():
