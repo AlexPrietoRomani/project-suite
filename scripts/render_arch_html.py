@@ -1241,7 +1241,7 @@ def compile_architecture_to_html(
     md_hash = hashlib.sha256(md_content.encode("utf-8")).hexdigest()
 
     parsed_data = parse_architecture_markdown(md_content)
-    json_str = json.dumps(parsed_data, ensure_ascii=False, indent=2).replace("</", "<\\/")
+    json_str = json.dumps(parsed_data, ensure_ascii=False, indent=2).replace("<", "\\u003c")
 
     template_content = template_path.read_text(encoding="utf-8")
 

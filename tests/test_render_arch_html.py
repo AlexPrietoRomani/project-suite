@@ -410,13 +410,14 @@ class TestCliAndDriftVerification(unittest.TestCase):
         self.assertTrue(verify_html_sync(sample_md, sample_html))
 
     def test_el_json_sobrevive_a_barras_invertidas_y_cierres_de_script(self) -> None:
-        regla = r"C\d{4} en C:\nueva\1 y </script>"
-        sample_md = self.temp_dir / "arch_barras.md"
+        regla = r"C\d{4} en C:\nueva\1 y </script> y <!-- <script>"
+        sample_md = self.test_dir / "arch_barras.md"
         sample_md.write_text(
             f"# Demo\n\n## 1. Flujo 1 — A\n\n### 1.1 Reglas e invariantes\n\n| Regla | Descripción |\n|---|---|\n| **R** | {regla} |\n",
             encoding="utf-8")
         html_out, _ = compile_architecture_to_html(sample_md, self.template_path)
         datos = re.search(r'<script id="arch-data"[^>]*>(.*?)</script>', html_out, re.DOTALL).group(1)
+        self.assertNotIn("<", datos)  # ni cierre ni <!-- <script>: el navegador no debe ver etiquetas
         self.assertIn(regla, json.dumps(json.loads(datos), ensure_ascii=False).replace("\\\\", "\\"))
 
     def test_drift_detection_on_markdown_change(self) -> None:

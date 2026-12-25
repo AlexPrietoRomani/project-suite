@@ -1227,7 +1227,7 @@
           "from_node": "PLUGIN",
           "to_node": "MODE",
           "label": "lee/escribe (hooks)",
-          "arrow_type": "<-->",
+          "arrow_type": "\u003c-->",
           "dashed": false,
           "bidirectional": true,
           "thick": false,
@@ -2758,7 +2758,7 @@
         },
         {
           "name": "Gate TDD opcional (`scripts/verificar_dod.py`)",
-          "description": "Permite registrar el fallo Red previo a la implementación (`--record-red --tarea <ID> --test-cmd \"...\"`) y exigir la evidencia Red→Green al cerrar (`--tarea <ID> --tdd`)."
+          "description": "Permite registrar el fallo Red previo a la implementación (`--record-red --tarea \u003cID> --test-cmd \"...\"`) y exigir la evidencia Red→Green al cerrar (`--tarea \u003cID> --tdd`)."
         },
         {
           "name": "Jerarquía de 3 niveles",
@@ -2787,7 +2787,7 @@
           },
           {
             "name": "Gate TDD opcional (`scripts/verificar_dod.py`)",
-            "description": "Permite registrar el fallo Red previo a la implementación (`--record-red --tarea <ID> --test-cmd \"...\"`) y exigir la evidencia Red→Green al cerrar (`--tarea <ID> --tdd`)."
+            "description": "Permite registrar el fallo Red previo a la implementación (`--record-red --tarea \u003cID> --test-cmd \"...\"`) y exigir la evidencia Red→Green al cerrar (`--tarea \u003cID> --tdd`)."
           },
           {
             "name": "Jerarquía de 3 niveles",
@@ -3043,7 +3043,7 @@
         },
         {
           "name": "Sello anti-drift SHA-256",
-          "description": "Ambos compiladores estampan `<!-- source-sha256: <hash> -->` y fallan con código `1` en modo `--check` si el `.md` cambió sin regenerar el `.html`."
+          "description": "Ambos compiladores estampan `\u003c!-- source-sha256: \u003chash> -->` y fallan con código `1` en modo `--check` si el `.md` cambió sin regenerar el `.html`."
         },
         {
           "name": "100% offline y stdlib pura",
@@ -3065,7 +3065,7 @@
           },
           {
             "name": "Sello anti-drift SHA-256",
-            "description": "Ambos compiladores estampan `<!-- source-sha256: <hash> -->` y fallan con código `1` en modo `--check` si el `.md` cambió sin regenerar el `.html`."
+            "description": "Ambos compiladores estampan `\u003c!-- source-sha256: \u003chash> -->` y fallan con código `1` en modo `--check` si el `.md` cambió sin regenerar el `.html`."
           },
           {
             "name": "100% offline y stdlib pura",
@@ -3277,7 +3277,7 @@
         {
           "id": "CACHE",
           "label": "Cache de Claude Code",
-          "sublabel": "~/.claude/plugins/cache/<marketplace>/project-suite/<version>/",
+          "sublabel": "~/.claude/plugins/cache/\u003cmarketplace>/project-suite/\u003cversion>/",
           "role": "database",
           "color": "#f5c842",
           "icon": "🗄️",
@@ -3755,7 +3755,7 @@
       "rationale": "Garantiza cero auto-aprobación: todo cierre no trivial y toda nueva Fase/plan/spec se valida contra diff real, tests re-ejecutados por un Ejecutor distinto y lectura en frío sin contexto"
     },
     {
-      "decision": "Política MCP v2 (CLI/Script primero + `\"x-project-suite\": {\"startup\": \"off\"}` bajo demanda) y compactación de descripciones `always-on` (<= 200 chars/skill, `< 5500` chars totales)",
+      "decision": "Política MCP v2 (CLI/Script primero + `\"x-project-suite\": {\"startup\": \"off\"}` bajo demanda) y compactación de descripciones `always-on` (\u003c= 200 chars/skill, `\u003c 5500` chars totales)",
       "alternative": "Activar servidores MCP pesados (`enabled: true`) en cada sesión y mantener descripciones frontmatter extensas con referencias incrustadas",
       "rationale": "Reduce drásticamente el overhead de tokens `always-on` en el catálogo de skills, evita procesos/tools MCP ociosos mediante carga perezosa / Tool Search y prioriza CLIs deterministas (`npx playwright test`, `scripts/suite.py`)"
     },
@@ -3782,12 +3782,12 @@
     {
       "decision": "Fase 19 v1.13.0: aterrizaje v1.12.1 en Antigravity (CLI N3 `agy -p --model flash`, `EnableSubagentTools` para `invoke_subagent`) y Orca (`--model` explícito, worker N2 vs N3), más Unhobbling (poda de boosters verbales apoyada en los hooks deterministas de Fase 18)",
       "alternative": "Mantener el texto always-on como ritual verbal y despachos multi-harness sin modelo explícito",
-      "rationale": "Los hooks refuerzan los gates por código, así que el texto fija criterios: flexibilidad `N1 → N3` en tareas simples, Auditoría en Frío acotada y presupuesto `always_on_chars <= 15500` verificable por censo"
+      "rationale": "Los hooks refuerzan los gates por código, así que el texto fija criterios: flexibilidad `N1 → N3` en tareas simples, Auditoría en Frío acotada y presupuesto `always_on_chars \u003c= 15500` verificable por censo"
     },
     {
       "decision": "Fase 20 v1.13.1: skill `frontend-design` (25ª skill) con vocabulario compacto `pbakaus/impeccable` (Apache-2.0) y referencias progresivas para UI y reportes HTML",
       "alternative": "Extender `frontend-standards` con el vocabulario completo o copiar la implementación de Impeccable",
-      "rationale": "Un vocabulario corto y accionable (critique/polish/distill) con referencias bajo demanda mejora el diseño sin inflar la superficie always-on (`always_on_chars <= 15500`) ni arrastrar código ajeno más allá de la atribución Apache-2.0"
+      "rationale": "Un vocabulario corto y accionable (critique/polish/distill) con referencias bajo demanda mejora el diseño sin inflar la superficie always-on (`always_on_chars \u003c= 15500`) ni arrastrar código ajeno más allá de la atribución Apache-2.0"
     },
     {
       "decision": "Fase 21 v1.14.0: motor unificado nativo CodeGraph (`code_graph.py`) + memoria graph-aware (`memory_store.py`, `memory migrate` desde `docs/logs/log.md`) CLI-primero vía `suite.py graph/memory`, MCP ligero propio `project_suite_mcp.py` (`project-suite-ctx`, 4 tools *progressive disclosure*, `startup: off`) y scopes `memory.scope`/`graphScope` en `.project-suite/config.json`",
@@ -4455,7 +4455,7 @@
     {
       "id": "inv-Gate TDD opcional (`scripts/verificar_dod.py`)",
       "title": "Gate TDD opcional (`scripts/verificar_dod.py`)",
-      "subtitle": "Permite registrar el fallo Red previo a la implementación (`--record-red --tarea <ID> --test-cmd \"...\"`) y exigir la evidencia Red→Green al cerrar (`--tarea <ID> --tdd`). · Flujo 4",
+      "subtitle": "Permite registrar el fallo Red previo a la implementación (`--record-red --tarea \u003cID> --test-cmd \"...\"`) y exigir la evidencia Red→Green al cerrar (`--tarea \u003cID> --tdd`). · Flujo 4",
       "category": "invariante",
       "targetViewId": "flow-4"
     },
@@ -4647,7 +4647,7 @@
     {
       "id": "inv-Sello anti-drift SHA-256",
       "title": "Sello anti-drift SHA-256",
-      "subtitle": "Ambos compiladores estampan `<!-- source-sha256: <hash> -->` y fallan con código `1` en modo `--check` si el `.md` cambió sin regenerar el `.html`. · Flujo 8",
+      "subtitle": "Ambos compiladores estampan `\u003c!-- source-sha256: \u003chash> -->` y fallan con código `1` en modo `--check` si el `.md` cambió sin regenerar el `.html`. · Flujo 8",
       "category": "invariante",
       "targetViewId": "flow-8"
     },
@@ -4684,7 +4684,7 @@
     {
       "id": "comp-CACHE",
       "title": "Cache de Claude Code",
-      "subtitle": "~/.claude/plugins/cache/<marketplace>/project-suite/<version>/ · Despliegue",
+      "subtitle": "~/.claude/plugins/cache/\u003cmarketplace>/project-suite/\u003cversion>/ · Despliegue",
       "category": "componente",
       "targetViewId": "despliegue",
       "nodeId": "CACHE"
@@ -4887,7 +4887,7 @@
     },
     {
       "id": "adr-Política MCP v2 (CLI/Script pr",
-      "title": "Política MCP v2 (CLI/Script primero + `\"x-project-suite\": {\"startup\": \"off\"}` bajo demanda) y compactación de descripciones `always-on` (<= 200 chars/skill, `< 5500` chars totales)",
+      "title": "Política MCP v2 (CLI/Script primero + `\"x-project-suite\": {\"startup\": \"off\"}` bajo demanda) y compactación de descripciones `always-on` (\u003c= 200 chars/skill, `\u003c 5500` chars totales)",
       "subtitle": "Reduce drásticamente el overhead de tokens `always-on` en el catálogo de skills, evita procesos/tools MCP ociosos mediante carga perezosa / Tool Search y prioriza CLIs deterministas (`npx playwright test`, `scripts/suite.py`)",
       "category": "adr",
       "targetViewId": "adrs"
@@ -4923,14 +4923,14 @@
     {
       "id": "adr-Fase 19 v1.13.0: aterrizaje v1",
       "title": "Fase 19 v1.13.0: aterrizaje v1.12.1 en Antigravity (CLI N3 `agy -p --model flash`, `EnableSubagentTools` para `invoke_subagent`) y Orca (`--model` explícito, worker N2 vs N3), más Unhobbling (poda de boosters verbales apoyada en los hooks deterministas de Fase 18)",
-      "subtitle": "Los hooks refuerzan los gates por código, así que el texto fija criterios: flexibilidad `N1 → N3` en tareas simples, Auditoría en Frío acotada y presupuesto `always_on_chars <= 15500` verificable por censo",
+      "subtitle": "Los hooks refuerzan los gates por código, así que el texto fija criterios: flexibilidad `N1 → N3` en tareas simples, Auditoría en Frío acotada y presupuesto `always_on_chars \u003c= 15500` verificable por censo",
       "category": "adr",
       "targetViewId": "adrs"
     },
     {
       "id": "adr-Fase 20 v1.13.1: skill `fronte",
       "title": "Fase 20 v1.13.1: skill `frontend-design` (25ª skill) con vocabulario compacto `pbakaus/impeccable` (Apache-2.0) y referencias progresivas para UI y reportes HTML",
-      "subtitle": "Un vocabulario corto y accionable (critique/polish/distill) con referencias bajo demanda mejora el diseño sin inflar la superficie always-on (`always_on_chars <= 15500`) ni arrastrar código ajeno más allá de la atribución Apache-2.0",
+      "subtitle": "Un vocabulario corto y accionable (critique/polish/distill) con referencias bajo demanda mejora el diseño sin inflar la superficie always-on (`always_on_chars \u003c= 15500`) ni arrastrar código ajeno más allá de la atribución Apache-2.0",
       "category": "adr",
       "targetViewId": "adrs"
     },
