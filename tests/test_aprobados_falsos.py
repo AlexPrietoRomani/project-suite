@@ -9,7 +9,6 @@ import io
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
 import sys
 import tempfile
@@ -166,6 +165,11 @@ class TestSuite(Temporal):
         with redirect_stdout(io.StringIO()) as salida:
             verificar_dod.main(["--root", str(self.root), "--tarea", "T1"])
         self.assertRegex(salida.getvalue(), r"AVISO: tests.unit.test_a.py:3 puede haber quedado sin correr")
+        (self.root / "tests/otra/test_b.py").unlink()  # todas omitidas: no corrio ninguna y no es verde, pero dice por que
+        res = verificar_dod.run_project_tests(self.root)
+        self.assertEqual((res["status"], res["conteo"]["corridos"]), ("FAIL", 0), res["output_summary"])
+        self.assertIn("puede haber quedado sin correr", res["aviso"])
+        self.escribir("tests/otra/test_b.py", "def test_x(): pass\n")
         with mock.patch.object(verificar_dod, "_aviso_de_modulos", side_effect=RuntimeError):
             res = verificar_dod.run_project_tests(self.root)
         self.assertEqual((res["status"], "aviso" in res), ("PASS", False))

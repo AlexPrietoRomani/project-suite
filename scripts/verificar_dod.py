@@ -495,11 +495,11 @@ def _aviso_de_modulos(resultado: dict[str, Any], salida: str, root: Path) -> str
         if otros := [m for m in faltan if not es_de_tests(m)]:
             avisos.append(f"pytest no encontro {', '.join(otros[:3])}; si la prueba cambia de carpeta, "
                           "mira la seccion 1.20.5 del README de project-suite")
-    elif (resultado.get("conteo") or {}).get("omitidos"):
+    if (resultado.get("conteo") or {}).get("omitidos"):  # tambien en FAIL: si se omitieron todas, no corrio ninguna
         # Se leen las pruebas en vez de pedir -rs: esa opcion mete el motivo en el conteo y puede romper pytest.
         for archivo in sorted((root / "tests").rglob("*.py")):
             partes = archivo.relative_to(root).parts
-            if CARPETAS_SIN_PRUEBAS & set(partes) or not re.fullmatch(r"test_.*|.*_test", archivo.stem):
+            if not archivo.is_file() or CARPETAS_SIN_PRUEBAS & set(partes) or not re.fullmatch(r"test_.*|.*_test", archivo.stem):
                 continue
             if len(partes) == 2 and not archivo.with_name("__init__.py").exists():
                 continue  # pytest agrega tests/ a la ruta: esta si encuentra sus modulos
