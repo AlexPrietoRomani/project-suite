@@ -143,6 +143,8 @@ class TestMediciones(_Consumidor):
             "- **Mediciones:** `a.x`,\n  `b.y`\n- Ver `foo.py`": ["a.x", "b.y"],
             "```x```\n- **Mediciones:** `a.x`\n```\n`foo.py`\n```": ["a.x"],
             "- **Mediciones:** ninguna": [],
+            "- **Mediciones:**\n  ninguna": [],
+            "**Mediciones:**\n1. `a.x`\n\n2. `b.y`": ["a.x", "b.y"],
             "- **Mediciones:** ninguna\n  (solo documentos)": [],
             "**Mediciones:** Ninguna.\n- [ ] Paso 1 con `foo.py`": [],
             "**Mediciones:** `a.x`\n\n- `foo.py`": ["a.x"],

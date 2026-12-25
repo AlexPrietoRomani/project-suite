@@ -95,6 +95,7 @@ class TestSuite(Temporal):
     @unittest.skipUnless(importlib.util.find_spec("pytest"), "necesita pytest")
     def test_una_base_importada_se_corre_con_pytest(self) -> None:
         self.escribir("tests/__init__.py", "")
+        self.escribir("tests/logging/__init__.py", "")  # no debe tapar al modulo estandar
         self.escribir("tests/base.py", "import unittest\nclass Base(unittest.TestCase): pass\nclass Suelta: pass\n")
         caso = "from base import Base, Suelta\nclass TestA({}):\n    def test_x(self): assert {}\n"
         self.escribir("tests/test_a.py", caso.format("Base", True))

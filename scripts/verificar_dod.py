@@ -560,18 +560,18 @@ def run_project_tests(
     # unittest corre tambien donde no hay pytest y arranca antes; pytest, solo si unittest dejaria pruebas fuera.
     fuera = _invisibles_para_unittest(tests_dir)
     if _invisibles_para_unittest(tests_dir, con_dudas=True) and importlib.util.find_spec("pytest"):
-        cmd = [sys.executable, "-m", "pytest", "tests", *(f"--ignore-glob=*/{c}/*" for c in sorted(CARPETAS_SIN_PRUEBAS))]
+        # Con tests/__init__.py, pytest no encuentra los modulos de tests/ y unittest si. Al final de la ruta y no en
+        # PYTHONPATH: una carpeta tests/logging taparia al modulo estandar.
+        arranque = "import sys, pytest; sys.path.append('tests'); sys.exit(pytest.main(sys.argv[1:]))"
+        cmd = [sys.executable, "-c", arranque, "tests", *(f"--ignore-glob=*/{c}/*" for c in sorted(CARPETAS_SIN_PRUEBAS))]
     else:
         cmd = [sys.executable, "-m", "unittest", "discover", "-s", "tests"]
-    command_str = " ".join(cmd)
+    command_str = subprocess.list2cmdline(cmd)
     try:
-        # Como `unittest discover -s tests`: con tests/__init__.py, pytest no encontraria los modulos de tests/.
-        ruta = os.pathsep.join(filter(None, [str(tests_dir), os.environ.get("PYTHONPATH")]))
         with FileLock(root, "test-runner", timeout_s=effective_timeout, owner="verificar_dod", cmd=command_str):
             res = subprocess.run(
                 cmd,
                 cwd=str(root),
-                env={**os.environ, "PYTHONPATH": ruta},
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
