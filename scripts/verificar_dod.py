@@ -560,18 +560,9 @@ def run_project_tests(
     # unittest corre tambien donde no hay pytest y arranca antes; pytest, solo si unittest dejaria pruebas fuera.
     fuera = _invisibles_para_unittest(tests_dir)
     if _invisibles_para_unittest(tests_dir, con_dudas=True) and importlib.util.find_spec("pytest"):
-        # Con tests/__init__.py, pytest no encuentra los modulos de tests/ y unittest si. Al final de la ruta y no en
-        # PYTHONPATH: una carpeta tests/logging taparia al modulo estandar.
-        # Una prueba puede cambiar de carpeta: lo que nadie mas encuentre se busca en la raiz y en tests/. No va en
-        # sys.path porque repetiria la raiz, que ya esta como '', y cambiaria que modulo gana.
-        arranque = (
-            "import os, sys, pytest; from importlib.machinery import PathFinder; "
-            "rutas = [os.getcwd(), os.path.abspath('tests')]; "
-            "buscar = lambda nombre, path=None, target=None: PathFinder.find_spec(nombre, rutas) if path is None else None; "
-            "sys.meta_path.append(type('Respaldo', (), {'find_spec': staticmethod(buscar)})); "
-            "sys.path.append('tests'); sys.exit(pytest.main(sys.argv[1:]))"
-        )
-        cmd = [sys.executable, "-c", arranque, "tests", *(f"--ignore-glob=*/{c}/*" for c in sorted(CARPETAS_SIN_PRUEBAS))]
+        # shortcut: con tests/__init__.py pytest no encuentra los modulos de tests/ y da FAIL; para eso esta --test-cmd.
+        # Retocar aqui sys.path rompio otros casos tres veces: ver TestSuite en tests/test_aprobados_falsos.py.
+        cmd = [sys.executable, "-m", "pytest", "tests", *(f"--ignore-glob=*/{c}/*" for c in sorted(CARPETAS_SIN_PRUEBAS))]
     else:
         cmd = [sys.executable, "-m", "unittest", "discover", "-s", "tests"]
     command_str = subprocess.list2cmdline(cmd)
