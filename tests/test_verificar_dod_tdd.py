@@ -136,6 +136,7 @@ class TestCheckTddRedEvidenceAndDod(unittest.TestCase):
                 skip_tests=True,
                 write_receipt=True,
                 tdd=True,
+                sin_pruebas="solo se prueba --tdd",
             )
             self.assertEqual(pass_report["overall_status"], "PASS")
             self.assertEqual(pass_report["items"]["tdd_red_evidence"]["status"], "PASS")

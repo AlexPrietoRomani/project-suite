@@ -121,7 +121,8 @@ class TestMediciones(_Consumidor):
 
     def test_cerrar_la_fase_exige_lo_que_declaro(self) -> None:
         self.fase("- **Mediciones:** `modelo.mae`, `modelo.sesgo`")
-        self.assertIsNone(self.item(), "sin registro no aplica")
+        sin_registro = verificar_dod.check_mediciones(self.root, "F01")
+        self.assertEqual((sin_registro["status"], sin_registro["sin_comprobar"]), ("SKIP", True))
         self.medir()
         self.assertEqual(self.item(), "FAIL")
         self.assertEqual(verificar_dod.run_dod_verification(
@@ -131,6 +132,24 @@ class TestMediciones(_Consumidor):
         self.assertIsNone(self.item("T1.1.1"))
         self.fase("- **Mediciones:** mae")
         self.assertEqual(self.item(), "FAIL", "clave mal escrita")
+
+    def test_la_declaracion_admite_sublista_y_no_toma_la_linea_siguiente(self) -> None:
+        casos = {
+            "- **Mediciones:**\n  - `a.x`\n  - `b.y`\n- **Entregable:** `foo.py`": ["a.x", "b.y"],
+            "- **Mediciones:** `a.x`,\n  - `b.y`": ["a.x", "b.y"],
+            "- **Mediciones:**\n- **Entregable:** `foo.py`": [],
+            "  - **Mediciones:**\n  - **Entregable:** `foo.py`": [],
+            "**Mediciones:** `a.x`\n\n- `foo.py`": ["a.x"],
+        }
+        for texto, claves in casos.items():
+            with self.subTest(texto):
+                self.assertEqual(mediciones.claves_declaradas(texto), (claves, []))
+
+    def test_coma_decimal_se_rechaza_y_negativo_con_exponente_entra(self) -> None:
+        self.assertIn("punto decimal", self.medir(valor="3,1").stderr)
+        self.assertEqual(self.correr("agregar", "--clave", "a.b", "--valor=-1e-5", "--unidad", "-", "--datos", "c",
+                                     "--fase", "F1", "--comando", "x").returncode, 0)
+        self.assertEqual(self.filas()[0]["valor"], -1e-5)
 
     def test_sin_declaracion_no_estorba_aunque_el_registro_este_danado(self) -> None:
         self.fase("```\n- **Mediciones:** `ejemplo`\n```")

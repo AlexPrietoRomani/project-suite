@@ -104,18 +104,6 @@ class TestInstallHooksLifecycle(unittest.TestCase):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.repo_root = Path(self.temp_dir.name)
         subprocess.run(["git", "init"], cwd=self.repo_root, capture_output=True, check=True)
-        subprocess.run(
-            ["git", "config", "user.name", "Test Subagent"],
-            cwd=self.repo_root,
-            capture_output=True,
-            check=True,
-        )
-        subprocess.run(
-            ["git", "config", "user.email", "subagent@test.local"],
-            cwd=self.repo_root,
-            capture_output=True,
-            check=True,
-        )
 
     def tearDown(self) -> None:
         """Limpia el entorno temporal tras finalizar cada prueba."""
@@ -200,18 +188,6 @@ class TestStagedSecretsAndGatesSimulation(unittest.TestCase):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.repo_root = Path(self.temp_dir.name)
         subprocess.run(["git", "init"], cwd=self.repo_root, capture_output=True, check=True)
-        subprocess.run(
-            ["git", "config", "user.name", "Test Subagent"],
-            cwd=self.repo_root,
-            capture_output=True,
-            check=True,
-        )
-        subprocess.run(
-            ["git", "config", "user.email", "subagent@test.local"],
-            cwd=self.repo_root,
-            capture_output=True,
-            check=True,
-        )
 
     def tearDown(self) -> None:
         """Limpia el repositorio temporal."""

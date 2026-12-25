@@ -111,6 +111,7 @@ test('long rules are cut with a notice', () => {
   const repo = mkRepo();
   write(repo, '.project-suite/reglas.md', 'x'.repeat(9000));
   const text = buildSubagentText(repo);
+  assert.match(text, /Nunca `git config` en una worktree/);
   assert.ok(text.length < 5000);
   assert.match(text, /recortado/);
 });

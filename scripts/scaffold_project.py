@@ -149,7 +149,7 @@ BASE_IGNORES: list[str] = [
     ".env.*.local",
     "",
     "# Salidas crudas de mediciones: los valores van a docs/mediciones/registro.jsonl",
-    "outputs/",
+    "/outputs/",
 ]
 
 # Presets de modelos de 3 niveles (Orquestrador -> Especialista -> Ejecutor)

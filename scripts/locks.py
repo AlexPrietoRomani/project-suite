@@ -92,7 +92,7 @@ def inicio_de_proceso(pid: int) -> str:
         if stat.exists():
             return stat.read_text(encoding="utf-8", errors="replace").rsplit(")", 1)[1].split()[19]
         return subprocess.run(["ps", "-o", "lstart=", "-p", str(int(pid))], capture_output=True, text=True,
-                              env={**os.environ, "LC_ALL": "C"}, timeout=5).stdout.strip()
+                              env={**os.environ, "LC_ALL": "C", "TZ": "UTC"}, timeout=5).stdout.strip()
     except (OSError, ValueError, IndexError, subprocess.SubprocessError):
         return ""
 

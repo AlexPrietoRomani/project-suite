@@ -223,12 +223,12 @@ class TestRunProjectTests(unittest.TestCase):
             self.assertEqual(result["returncode"], 0)
 
     def test_custom_command_passing(self) -> None:
-        """Verifica que un comando custom exitoso retorne PASS."""
+        """Verifica que un comando custom con pruebas en verde retorne PASS."""
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             result = run_project_tests(
                 root,
-                test_cmd=f'"{sys.executable}" -c "assert 1 + 1 == 2"',
+                test_cmd=f'"{sys.executable}" -c "print(\'Ran 3 tests in 0.1s\')"',
             )
             self.assertEqual(result["status"], "PASS")
             self.assertEqual(result["returncode"], 0)
@@ -382,12 +382,10 @@ class TestCheckVisualGate(unittest.TestCase):
     def _make_git_repo(self, root: Path) -> None:
         def _git(*args: str) -> None:
             subprocess.run(
-                ["git", *args], cwd=str(root), capture_output=True, text=True, check=True
+                ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], cwd=str(root), capture_output=True, text=True, check=True
             )
 
         _git("init", "-q")
-        _git("config", "user.email", "test@example.com")
-        _git("config", "user.name", "Test")
         (root / "README.md").write_text("base\n", encoding="utf-8")
         _git("add", ".")
         _git("commit", "-q", "-m", "init")

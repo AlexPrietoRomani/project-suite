@@ -164,11 +164,17 @@ def _mutar(
             "message": f"SIN VEREDICTO: {motivo}\n{salida[-500:].strip()}",
         }
 
+    mutated_bytes = original_text.replace(target, replacement, 1).encode("utf-8")
+    if resolved_file.suffix == ".py":
+        try:
+            compile(mutated_bytes, str(resolved_file), "exec", dont_inherit=True)
+        except (SyntaxError, ValueError) as exc:
+            return sin_veredicto(f"el reemplazo no compila ({exc}): cualquier test caeria.", 1, "")
+
     returncode, combined = _correr(test_cmd, resolved_root)
     if returncode != 0:
         return sin_veredicto(f"las pruebas ya fallan sin mutar (codigo {returncode}); corrige el comando o el test.", returncode, combined)
 
-    mutated_bytes = original_text.replace(target, replacement, 1).encode("utf-8")
     carpeta = resolved_root / RESPALDO_REL
     carpeta.mkdir(parents=True, exist_ok=True)
     (carpeta / ".gitignore").write_text("*\n", encoding="utf-8")

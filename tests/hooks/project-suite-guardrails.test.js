@@ -372,5 +372,9 @@ test('a relative pythonBin in a worktree resolves to the main checkout', () => {
   fs.mkdirSync(path.join(main, '.venv'));
   fs.writeFileSync(path.join(main, '.venv', 'python'), '');
   assert.equal(resolvePythonBin({ pythonBin: '.venv/python' }, worktree), path.join(main, '.venv', 'python'));
+  // A plain worktree has no .project-suite/: the main checkout's settings still apply.
+  fs.mkdirSync(path.join(main, '.project-suite'), { recursive: true });
+  fs.writeFileSync(path.join(main, '.project-suite', 'config.json'), '{"hooks":{"protectSpecs":false}}');
+  assert.equal(require('../../hooks/project-suite-config').getToolsConfig(worktree).hooks.protectSpecs, false);
   assert.equal(resolvePythonBin({ pythonBin: '.venv/python' }, main), '.venv/python');
 });

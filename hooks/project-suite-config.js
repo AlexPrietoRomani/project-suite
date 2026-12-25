@@ -207,7 +207,7 @@ function getToolsConfig(repoRoot) {
 
   let raw = null;
   try {
-    raw = JSON.parse(fs.readFileSync(getToolsConfigPath(repoRoot), 'utf8').replace(/^\uFEFF/, ''));
+    raw = JSON.parse(readStateFile(repoRoot, 'config.json'));
   } catch (e) {
     return defaults;
   }

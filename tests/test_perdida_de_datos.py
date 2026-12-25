@@ -8,6 +8,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import unittest
@@ -86,6 +87,22 @@ class TestTablero(_Consumidor):
         self.assertTrue((wt / tablero.ORIGEN).is_file())
         self.assertNotIn(tablero.ORIGEN, git(wt, "status", "--porcelain"))
 
+    def test_un_bloque_de_codigo_no_esconde_tareas_pendientes(self) -> None:
+        for bloque in ("```python x.py```", "```python\nx = 1"):
+            with self.subTest(bloque):
+                texto = tablero.parse_and_rollup_texto(
+                    "## [ ] Fase 1 — A\n\n### [ ] SF1.1 — B\n\n#### [X] T1.1.1 — C\n  - [X] a\n\n"
+                    f"{bloque}\n\n#### [ ] T1.1.2 — D\n  - [ ] b\n")
+                self.assertIn("## [/] Fase 1", texto)
+
+    def test_un_estado_apartado_viejo_no_impide_cerrar(self) -> None:
+        wt = self.abrir("F01")
+        (wt / ".project-suite").mkdir(exist_ok=True)
+        viejo = wt.parent / f".{wt.name}.project-suite"
+        viejo.mkdir()
+        (viejo / "x").write_text("x", encoding="utf-8")
+        self.assertEqual(self.cerrar(wt), 0)
+
     def test_no_toca_los_ejemplos_en_bloques_de_codigo(self) -> None:
         ejemplo = "```md\n### [ ] SF9.9 — Ejemplo\n#### [X] T9.9.9 — Ejemplo\n```\n"
         nuevo = tablero.parse_and_rollup_texto(FASE.format(n=1, t="Alfa") + "\n" + ejemplo)
@@ -162,6 +179,24 @@ class TestInstallHooks(_Consumidor):
         with mock.patch.object(install_hooks, "__file__", str(self.root / "ya-no-existe.py")):
             install_hooks.install_git_hooks(self.root)
         res = self.commit(self.root)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("NO corrio", res.stderr)
+
+    def test_check_no_da_por_instalado_un_hook_que_ya_no_protege(self) -> None:
+        install_hooks.install_git_hooks(self.root)
+        self.assertTrue(install_hooks.check_hooks_installed(self.root)["installed"])
+        hook = install_hooks.carpeta_de_hooks(self.root) / "pre-commit"
+        hook.write_text(hook.read_text(encoding="utf-8").replace("/scripts/install_hooks.py", "/otra/install_hooks.py"),
+                        encoding="utf-8")
+        self.assertFalse(install_hooks.check_hooks_installed(self.root)["installed"])
+
+    def test_sin_python_avisa_y_no_bloquea(self) -> None:
+        sh = shutil.which("sh")
+        if not sh:
+            self.skipTest("no hay sh")
+        guion = install_hooks._script_de_hook("--run-pre-commit").replace(Path(sys.executable).as_posix(), "/no/python")
+        res = subprocess.run([sh, "-c", guion], cwd=self.root, env={**os.environ, "PATH": ""},
+                             capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn("NO corrio", res.stderr)
 

@@ -187,13 +187,14 @@ def calc_rollup_estado(items: list) -> str:
 
 def _fuera_de_codigo(lineas: list) -> list:
     """[(indice, linea)] sin lo que esta dentro de bloques ```: ahi los checkboxes son ejemplos."""
-    salida, en_codigo = [], False
+    salida, bloque = [], None
     for i, linea in enumerate(lineas):
-        if linea.strip().startswith("```"):
-            en_codigo = not en_codigo
-        elif not en_codigo:
-            salida.append((i, linea))
-    return salida
+        texto = linea.strip()
+        if texto.startswith("```") and "```" not in texto.lstrip("`"):  # abierto y cerrado en la misma linea no cuenta
+            bloque = [] if bloque is None else None
+        else:
+            (salida if bloque is None else bloque).append((i, linea))
+    return salida + (bloque or [])  # sin cerrar no es un bloque: que no esconda Tareas
 
 
 def parse_and_rollup_texto(contenido: str) -> str:
@@ -706,7 +707,7 @@ def cerrar_worktree(raiz: Path, pedido: str, descartar_ignorados: bool = False) 
     registro = (destino / ORIGEN).read_bytes() if (destino / ORIGEN).is_file() else None
     (destino / ORIGEN).unlink(missing_ok=True)
     # .project-suite/ se aparta, no se borra: si git no puede quitar la worktree, vuelve a su sitio.
-    estado, apartado = destino / ".project-suite", destino.parent / f".{destino.name}.project-suite"
+    estado, apartado = destino / ".project-suite", destino.parent / f".{destino.name}.project-suite-{os.getpid()}"
     if estado.is_dir() and not _git(destino, "ls-files", "--", ".project-suite").stdout.strip():
         try:
             os.rename(estado, apartado)

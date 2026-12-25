@@ -87,14 +87,26 @@ def _script_de_hook(accion: str) -> str:
     return (
         "#!/usr/bin/env sh\n"
         f"{MANAGED_MARKER}\n"
-        f"py={shlex.quote(Path(sys.executable).as_posix())}\n"
-        '[ -x "$py" ] || py=$(command -v python3 || command -v python)\n'
+        "py=\n"
+        f"for c in {shlex.quote(Path(sys.executable).as_posix())} python3 python; do\n"
+        '  if "$c" -c "" >/dev/null 2>&1; then py=$c; break; fi\n'
+        "done\n"
+        'if [ -z "$py" ]; then\n'
+        "  echo '[project-suite] No encuentro Python: este control NO corrio.' >&2\n"
+        "  exit 0\n"
+        "fi\n"
         f"if [ ! -f {script} ]; then\n"
         "  echo '[project-suite] No encuentro install_hooks.py: este control NO corrio. Reinstala los hooks.' >&2\n"
         "  exit 0\n"
         "fi\n"
         f'exec "$py" {script} {accion} "$@"\n'
     )
+
+
+def _script_existe(contenido: str, repo_root: Path) -> bool:
+    """False si el hook apunta a un install_hooks.py que ya no esta: avisa, pero no protege."""
+    ruta = re.search(r"^if \[ ! -f (.+) \]; then$", contenido, re.M)
+    return Path(shlex.split(ruta.group(1))[0]).is_file() if ruta else (repo_root / "scripts/install_hooks.py").is_file()
 
 
 def is_forbidden_filename(rel_path_str: str) -> bool:
@@ -290,20 +302,22 @@ def check_hooks_installed(repo_root: Path) -> dict[str, Any]:
     for hook_name in HOOK_NAMES:
         hook_path = hooks_dir / hook_name
         exists = hook_path.is_file()
-        managed = False
+        managed = vigente = False
         if exists:
             try:
                 content = hook_path.read_text(encoding="utf-8", errors="ignore")
                 managed = MANAGED_MARKER in content
+                vigente = managed and _script_existe(content, repo_root)
             except OSError:
                 managed = False
         hooks_status[hook_name] = {
             "exists": exists,
             "managed": managed,
+            "vigente": vigente,
         }
 
     all_installed = len(hooks_status) > 0 and all(
-        item["exists"] and item["managed"] for item in hooks_status.values()
+        item["vigente"] for item in hooks_status.values()
     )
 
     return {

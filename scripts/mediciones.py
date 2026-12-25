@@ -28,7 +28,8 @@ from locks import FileLock, LockBusyError, atomic_write_text  # noqa: E402
 REGISTRO = Path("docs") / "mediciones" / "registro.jsonl"
 TEXTOS = ("id", "clave", "unidad", "datos", "fase", "commit", "comando", "fecha")
 PATRON_CLAVE = re.compile(r"[a-z0-9][a-z0-9_./:-]*")
-PATRON_DECLARACION = re.compile(r"^\s*(?:[-*]\s+)?\*\*Mediciones:\*\*\s*(.*)$", re.MULTILINE)
+PATRON_DECLARACION = re.compile(  # el resto de la línea y su sublista
+    r"^([ \t]*)(?:[-*][ \t]+)?\*\*Mediciones:\*\*[ \t]*(.*(?:\n\1[ \t]+[-*][ \t].*)*)", re.MULTILINE)
 MAX_LINEAS = 50
 
 
@@ -129,6 +130,8 @@ def agregar(raiz: Path, campos: dict, reemplaza: list[str]) -> tuple[dict, list[
             "fase": normalizar_fase(campos["fase"]), "fecha": datetime.date.today().isoformat(), "reemplaza": ""}
     if not fila.get("nota"):
         fila.pop("nota", None)
+    if isinstance(fila["valor"], str) and re.fullmatch(r"[-+]?\d+,\d+", fila["valor"].strip()):
+        raise ErrorDeRegistro(f"{fila['valor']} se guardaría como texto: usa punto decimal")
     if defecto := _defecto(fila):
         raise ErrorDeRegistro(defecto)
 
@@ -196,7 +199,7 @@ def verificar(raiz: Path) -> tuple[list[str], list[str]]:
 def claves_declaradas(texto: str) -> tuple[list[str], list[str]]:
     """Claves entre comillas invertidas de las líneas `**Mediciones:**` de una Fase, y las líneas mal escritas."""
     claves, malas = [], []
-    for resto in PATRON_DECLARACION.findall(re.sub(r"^\s*```.*?^\s*```", "", texto, flags=re.MULTILINE | re.DOTALL)):
+    for _, resto in PATRON_DECLARACION.findall(re.sub(r"^\s*```.*?^\s*```", "", texto, flags=re.MULTILINE | re.DOTALL)):
         halladas = re.findall(r"`([^`]+)`", resto)
         if not halladas and resto.strip().rstrip(".").lower() not in ("", "ninguna", "no aplica", "-", "—"):
             malas.append(resto.strip())
@@ -210,6 +213,9 @@ def comprobar_fase(raiz: Path, fase: str, texto_fase: str) -> dict:
     claves, malas = claves_declaradas(texto_fase)
     if not claves and not malas:
         return {"status": "SKIP", "message": f"{fase} no declaró mediciones"}
+    if not (raiz / REGISTRO).is_file():
+        return {"status": "SKIP", "sin_comprobar": True,
+                "message": f"{fase} declaró mediciones y el repo no tiene {REGISTRO.as_posix()}"}
     errores, _ = verificar(raiz)
     medidas = {f["clave"] for f in leer(raiz)[0] if normalizar_fase(f["fase"]) == fase}
     errores += [f"{fase} declaró {clave} y no está en el registro" for clave in claves if clave not in medidas]
@@ -251,7 +257,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("agregar", parents=[comun], help="agrega un valor; nunca edita los anteriores")
     p.add_argument("--clave", required=True, help="qué se midió; estable entre Fases (ej. modelo.mae)")
-    p.add_argument("--valor", required=True)
+    p.add_argument("--valor", required=True, help="con punto decimal; si es negativo, --valor=-1e-5")
     p.add_argument("--unidad", required=True, help="'-' si no tiene")
     p.add_argument("--datos", required=True, help="corte o huella de los datos")
     p.add_argument("--fase", required=True)

@@ -156,10 +156,14 @@ function buildSessionText(repoRoot, track = getTrack(repoRoot)) {
   return joinNotes(reminder, scriptsNote(repoRoot), rulesNote(repoRoot), pendingNote(repoRoot));
 }
 
+// Worktrees share the repo's .git/config: one rehearsal identity there signs everyone's commits.
+const GIT_IDENTITY_TEXT =
+  'Nunca `git config` en una worktree: cambia la identidad de todo el repo. En ensayos, `git -c user.email=… <comando>`.';
+
 // Subagents get the repo rules and where the scripts are, not the orchestrator's mode.
 function buildSubagentText(repoRoot) {
   if (!usesProjectSuite(repoRoot) || modeIsOff(repoRoot)) return '';
-  return joinNotes(scriptsNote(repoRoot), rulesNote(repoRoot));
+  return joinNotes(GIT_IDENTITY_TEXT, scriptsNote(repoRoot), rulesNote(repoRoot));
 }
 
 function writeHookOutput(context) {

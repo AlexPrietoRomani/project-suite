@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from contextlib import redirect_stdout
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -55,6 +57,69 @@ class TestSuite(Temporal):
             root=self.root, tarea_id="T1", test_cmd=f'{PY} -c "pass"', write_receipt=False)
         self.assertIn("pruebas", informe["sin_comprobar"])
 
+    def test_con_codigo_no_se_cierra_sin_pruebas_salvo_motivo_en_el_recibo(self) -> None:
+        self.escribir("docs/guia.md", "# Guia\n")
+        base = ["--root", str(self.root), "--tarea", "T1"]
+        casos = ([], ["--skip-tests"], ["--test-cmd", "echo nada"])
+        self.assertEqual(verificar_dod.main(base), 0, "un repo solo de documentos no se bloquea")
+        self.escribir("src/app.ts", "export const a = 1\n")
+        for extra in casos:
+            with self.subTest(extra), redirect_stdout(io.StringIO()) as salida:
+                self.assertEqual(verificar_dod.main([*base, *extra]), 1)
+                self.assertNotIn("[PASS] Suite de pruebas", salida.getvalue())
+                self.assertIn("--sin-pruebas", salida.getvalue())
+        with redirect_stdout(io.StringIO()) as salida:
+            self.assertEqual(verificar_dod.main([*base, *casos[2], "--sin-pruebas", "corredor propio, 12 en verde"]), 0)
+        self.assertNotIn("[PASS] Suite de pruebas", salida.getvalue())
+        recibos = (self.root / "docs/logs/recibos/dod-receipts.jsonl").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(json.loads(recibos[-1])["sin_pruebas"], "corredor propio, 12 en verde")
+        self.assertEqual(len(recibos), 2)
+
+    def test_el_motivo_no_tapa_pruebas_que_fallan(self) -> None:
+        self.escribir("src/app.py", "")
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(verificar_dod.main(
+                ["--root", str(self.root), "--test-cmd", f'{PY} -c "raise SystemExit(1)"', "--sin-pruebas", "x"]), 1)
+
+    def test_una_clase_sin_unittest_se_detecta_y_los_fixtures_no_cuentan(self) -> None:
+        tests = self.root / "tests"
+        self.escribir("tests/test_a.py", "import unittest\nclass B: pass\nclass TestX(B):\n    def test_y(self): assert False\n")
+        self.escribir("tests/test_b.py", "import unittest\nclass B(unittest.TestCase): pass\nclass TestX(B): pass\n")
+        self.escribir("tests/fixtures/demo/test_demo.py", "def test_x():\n    assert False\n")
+        self.assertEqual(verificar_dod._invisibles_para_unittest(tests), ["test_a.py"])
+
+    def test_una_mutacion_en_curso_no_deja_cerrar(self) -> None:
+        self.escribir(f"{mutar.RESPALDO_REL.as_posix()}/estado.json", "{}")
+        with mutar.FileLock(self.root, mutar.LOCK_MUTACION):
+            informe = verificar_dod.run_dod_verification(self.root, "T1", skip_tests=True)
+        self.assertEqual((informe["overall_status"], informe["receipt_path"]), ("FAIL", None))
+
+    def test_un_mutante_que_no_compila_no_cuenta_como_muerto(self) -> None:
+        archivo = self.escribir("m.py", "x = 1 + 2\n")
+        codigo, res = mutar.run_mutation_check(self.root, archivo, "1 + 2", "1 +* 2", f'{PY} -c "pass"')
+        self.assertEqual((codigo, archivo.read_text(encoding="utf-8")), (3, "x = 1 + 2\n"), res)
+
+    def test_atribuir_rojos_cuenta_los_que_no_tienen_nombre(self) -> None:
+        guion = "import sys; n = open('n').read(); print(f'# tests 5\\n# fail {n}'); sys.exit(1)"
+        self.escribir("correr.py", guion)
+        self.escribir("n", "1")
+        git(self.root, "init", "-q")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "base")
+        cmd = f"{PY} correr.py"
+        self.assertEqual(verificar_dod.attribute_red_tests(self.root, "HEAD", cmd)["rojo_nuevo"], [])
+        self.escribir("n", "2")
+        self.assertEqual(verificar_dod.attribute_red_tests(self.root, "HEAD", cmd)["rojo_nuevo"], ["<suite>"])
+
+    def test_gate_visual_ignora_visores_generados_y_avisa_sin_commits(self) -> None:
+        git(self.root, "init", "-q")
+        self.assertTrue(verificar_dod.check_visual_gate(self.root).get("sin_comprobar"))
+        self.escribir("docs/a.html", "<!-- source-sha256: abc -->")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "base")
+        self.escribir("docs/a.html", "<!-- source-sha256: def -->")
+        self.assertEqual(verificar_dod.check_visual_gate(self.root)["status"], "SKIP")
+
     def test_sin_pytest_falla_si_unittest_deja_archivos_fuera(self) -> None:
         self.escribir("tests/test_ok.py", TEST_CASE.format(cuerpo="pass"))
         self.escribir("tests/unit/test_roto.py", "def test_x():\n    assert False\n")
@@ -85,6 +150,12 @@ class TestSuite(Temporal):
             "test result: FAILED. 1 passed; 2 failed; 1 ignored; 0 measured\n": (6, 2, 1),
             "error: could not compile `x` (test) due to 1 previous error\n": (0, 1, 0),
             "[ FAIL 1 | WARN 0 | SKIP 2 | PASS 7 ]\n": (8, 1, 2),
+            "--- FAIL: TestA (0.00s)\n    a_test.go:5: mal\nFAIL\nFAIL\tdemo\t0.2s\nok  \tdemo/b\t(cached)\n": (2, 1, 0),
+            "FAIL\tdemo [build failed]\n": (1, 1, 0),
+            "ok  \tdemo\t0.1s [no tests to run]\n": (0, 0, 0),
+            "  3 passing (5ms)\n  1 pending\n  2 failing\n": (5, 2, 1),
+            "Failed!  - Failed:     1, Passed:     2, Skipped:     0, Total:     3, Duration: 5 ms": (3, 1, 0),
+            " 3 pass\n 1 fail\nRan 4 tests across 1 file. [9.00ms]\n": (4, 1, 0),
         }
         for texto, (corridos, fallidos, omitidos) in casos.items():
             with self.subTest(texto):
