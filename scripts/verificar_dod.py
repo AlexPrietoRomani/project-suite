@@ -562,7 +562,10 @@ def run_project_tests(
     if _invisibles_para_unittest(tests_dir, con_dudas=True) and importlib.util.find_spec("pytest"):
         # Con tests/__init__.py, pytest no encuentra los modulos de tests/ y unittest si. Al final de la ruta y no en
         # PYTHONPATH: una carpeta tests/logging taparia al modulo estandar.
-        arranque = "import sys, pytest; sys.path.append('tests'); sys.exit(pytest.main(sys.argv[1:]))"
+        arranque = (
+            "import os, sys, pytest; sys.path.insert(0, os.getcwd()); sys.path.append(os.path.abspath('tests')); "
+            "sys.exit(pytest.main(sys.argv[1:]))"  # rutas absolutas: una prueba puede cambiar de carpeta
+        )
         cmd = [sys.executable, "-c", arranque, "tests", *(f"--ignore-glob=*/{c}/*" for c in sorted(CARPETAS_SIN_PRUEBAS))]
     else:
         cmd = [sys.executable, "-m", "unittest", "discover", "-s", "tests"]

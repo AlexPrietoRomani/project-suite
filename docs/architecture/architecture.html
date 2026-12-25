@@ -1,4 +1,4 @@
-<!-- source-sha256: 985127d89041b1c2b88cf8112c6747d6c90e13a37214882172cc97b6c7dd4da9 -->
+<!-- source-sha256: cc8323eb84c369d2397cac5975a1dd51c3b90de97783b33c3d257161d2656bd7 -->
 <!DOCTYPE html>
 <html lang="es" data-theme="dark">
 <head>
@@ -1048,7 +1048,7 @@
   <script id="arch-data" type="application/json">
 {
   "meta": {
-    "title": "Arquitectura — project-suite (v1.20.4)",
+    "title": "Arquitectura — project-suite (v1.20.5)",
     "subtitle": "Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).",
     "flows_count": 8,
     "components_count": 73,
@@ -1150,7 +1150,7 @@
         },
         {
           "id": "Sistema",
-          "label": "🖥️ project-suite v1.20.4",
+          "label": "🖥️ project-suite v1.20.5",
           "color": "#4dabf7",
           "parent_id": null,
           "children": [
@@ -2589,7 +2589,7 @@
         },
         {
           "name": "Deteccion determinista del cambio de modo",
-          "description": "`UserPromptSubmit` regexea el prompt crudo (`^/project-suite:modo\b`) y persiste por código, sin depender de que el modelo obedezca."
+          "description": "`UserPromptSubmit` regexea el prompt crudo (`^/project-suite:modo\\b`) y persiste por código, sin depender de que el modelo obedezca."
         },
         {
           "name": "Nunca lanza sin capturar",
@@ -2614,7 +2614,7 @@
           },
           {
             "name": "Deteccion determinista del cambio de modo",
-            "description": "`UserPromptSubmit` regexea el prompt crudo (`^/project-suite:modo\b`) y persiste por código, sin depender de que el modelo obedezca."
+            "description": "`UserPromptSubmit` regexea el prompt crudo (`^/project-suite:modo\\b`) y persiste por código, sin depender de que el modelo obedezca."
           },
           {
             "name": "Nunca lanza sin capturar",
@@ -3308,7 +3308,7 @@
         {
           "from_node": "SRC",
           "to_node": "NPM",
-          "label": ".github/workflows/publish-npm.yml\n(tags v* / workflow_dispatch)",
+          "label": ".github/workflows/publish-npm.yml\\n(tags v* / workflow_dispatch)",
           "arrow_type": "-->",
           "dashed": false,
           "bidirectional": false,
@@ -3323,7 +3323,7 @@
         {
           "from_node": "SRC",
           "to_node": "CACHE",
-          "label": "/plugin marketplace add + install\n(copia versionada)",
+          "label": "/plugin marketplace add + install\\n(copia versionada)",
           "arrow_type": "-->",
           "dashed": false,
           "bidirectional": false,
@@ -4389,7 +4389,7 @@
     {
       "id": "inv-Deteccion determinista del cambio de modo",
       "title": "Deteccion determinista del cambio de modo",
-      "subtitle": "`UserPromptSubmit` regexea el prompt crudo (`^/project-suite:modo\b`) y persiste por código, sin depender de que el modelo obedezca. · Flujo 3",
+      "subtitle": "`UserPromptSubmit` regexea el prompt crudo (`^/project-suite:modo\\b`) y persiste por código, sin depender de que el modelo obedezca. · Flujo 3",
       "category": "invariante",
       "targetViewId": "flow-3"
     },

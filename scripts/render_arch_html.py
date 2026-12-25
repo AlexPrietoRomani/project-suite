@@ -1241,7 +1241,7 @@ def compile_architecture_to_html(
     md_hash = hashlib.sha256(md_content.encode("utf-8")).hexdigest()
 
     parsed_data = parse_architecture_markdown(md_content)
-    json_str = json.dumps(parsed_data, ensure_ascii=False, indent=2)
+    json_str = json.dumps(parsed_data, ensure_ascii=False, indent=2).replace("</", "<\\/")
 
     template_content = template_path.read_text(encoding="utf-8")
 
@@ -1254,7 +1254,7 @@ def compile_architecture_to_html(
 
     injected_html = re.sub(
         r"<!-- ARCH_DATA_START -->.*?<!-- ARCH_DATA_END -->",
-        data_script_block,
+        lambda _: data_script_block,  # como texto, re.sub alteraria las barras invertidas del JSON
         template_content,
         flags=re.DOTALL,
     )
