@@ -170,9 +170,11 @@ class TestSuite(Temporal):
         self.assertEqual((res["status"], res["conteo"]["corridos"]), ("FAIL", 0), res["output_summary"])
         self.assertIn("puede haber quedado sin correr", res["aviso"])
         self.escribir("tests/otra/test_b.py", "def test_x(): pass\n")
-        with mock.patch.object(verificar_dod, "_aviso_de_modulos", side_effect=RuntimeError):
+        with mock.patch.object(verificar_dod, "_aviso_de_modulos", side_effect=[RuntimeError, "carpeta_\udcf1"]):
             res = verificar_dod.run_project_tests(self.root)
-        self.assertEqual((res["status"], "aviso" in res), ("PASS", False))
+            self.assertEqual((res["status"], "aviso" in res), ("PASS", False))
+            res = verificar_dod.run_project_tests(self.root)
+            self.assertEqual((res["status"], res["aviso"]), ("PASS", "carpeta_?"))  # se puede imprimir
 
     @unittest.skipUnless(importlib.util.find_spec("pytest"), "necesita pytest")
     def test_el_motivo_o_la_forma_de_una_omitida_no_cambia_el_veredicto(self) -> None:

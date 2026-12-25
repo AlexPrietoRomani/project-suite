@@ -621,6 +621,7 @@ def run_project_tests(
     if "pytest" in cmd:
         try:
             aviso = _aviso_de_modulos(resultado, salida, root)
+            aviso = aviso.encode("utf-8", "replace").decode("utf-8")  # un nombre de archivo raro no se podria imprimir
         except Exception:  # un aviso que falla no puede tumbar el cierre
             aviso = ""
         if aviso:
