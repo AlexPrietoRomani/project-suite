@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.20.4-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.20.5-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837×style=flat-square" alt="npm package">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20opencode%20%7C%20Antigravity%20%7C%20Codex-111111?style=flat-square" alt="Works with Claude Code, opencode, Antigravity and Codex">
   <img src="https://img.shields.io/badge/skills-25-111111?style=flat-square" alt="25 skills">
@@ -80,6 +80,11 @@ Since **1.12.0**, one deterministic Node engine (`hooks/project-suite-guardrails
 - **Git-aware walk extended (1.15.2):** the same git-aware traversal that respects `.gitignore` and excludes worktrees now extends to `repo_map.py`, `auditar_coherencia.py`, `memory_store.py` and `code_graph.py`; `architecture.html` is resynchronized.
 - **Full reindex (1.17.1):** `code_graph.py index --force` / `--rebuild` ignores `mtime`/`sha256` for a complete rebuild, and the indexer auto-reindexes fully when `extractor_version` in `meta` changes; calls inside template strings are now indexed, TypeScript generics are distinguished from `RENDERS` edges, and `ctx_graph action=find` ranks multi-word queries matching `snake_case`/`camelCase` sub-tokens.
 - **Prompt-graph hook timeout (1.17.2):** to activate the opt-in `UserPromptSubmit` hook, set `hooks.promptGraphContext: true` and `hooks.promptGraphContextTimeoutMs: 500` in `.project-suite/config.json`; the hook reads `.project-suite/codegraph-prompt-index.json` directly (no Python) and stops at that time cap.
+
+### 1.20.5 — two fixes: closing with pytest and the empty architecture viewer
+
+- The Definition of Done no longer fails a repo whose tests pass when one of them changes directory and then imports a module from the root. It now runs plain `python -m pytest tests`, without touching the module path. Two known limits, neither of which failed in 1.20.4. If a test or a `conftest.py` imports a loose module from `tests/` and `tests/__init__.py` exists, the test sits in a subfolder, or you use `--import-mode=importlib`, pytest may not find it: closing gives FAIL and names the module. Import it as `tests.helper` instead of `helper`; if another package named `tests` is installed, also create `tests/__init__.py`. Do not solve it by putting `tests` in `pythonpath`: that folder would come ahead of your code, and a test double could hide a broken module. If the test is skipped by `pytest.importorskip` and that module is a file in `tests/`, closing still gives PASS, as by hand, but warns that it may not have run and where; it reads the calls with the name written literally, so it may warn when nothing is wrong or, with `--import-mode=importlib`, not warn. If that skips every test, closing gives FAIL even though pytest by hand ends without error: with no test run, it is not green. That rule already existed, but 1.20.4 could find the module and give PASS. If the test catches the `ImportError` and skips itself, there is no warning. And if a test changes directory and imports a module there that shares its name with one in the root, the root one wins, and one that exists only in that folder is not found; if the module is missing, closing names it; if the other one was loaded, it cannot tell. Fix it in the test with `monkeypatch.syspath_prepend(folder)`.
+- The architecture viewer no longer opens empty when the document contains backslashes or a closing script tag. If yours is already empty, regenerate it once: `--check` only compares the `.md` and does not notice.
 
 ### 1.20.4 — one registry for measurements, and an audit of the whole plugin
 
@@ -405,7 +410,7 @@ Example `.codex-plugin/plugin.json`:
 ```json
 {
   "name": "project-suite",
-  "version": "1.20.4",
+  "version": "1.20.5",
   "description": "Spec-driven project scaffolder and governor",
   "skills": "./skills/",
   "commands": "./commands/",

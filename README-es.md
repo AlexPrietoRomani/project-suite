@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.20.4-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.20.5-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837×style=flat-square" alt="paquete npm">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20opencode%20%7C%20Antigravity%20%7C%20Codex-111111?style=flat-square" alt="Works with Claude Code, opencode, Antigravity and Codex">
   <img src="https://img.shields.io/badge/skills-25-111111?style=flat-square" alt="25 skills">
@@ -80,6 +80,11 @@ Desde **1.12.0**, un único motor Node determinista (`hooks/project-suite-guardr
 - **Recorrido git-aware extendido (1.15.2):** el mismo recorrido git-aware que respeta `.gitignore` y excluye worktrees se extiende ahora a `repo_map.py`, `auditar_coherencia.py`, `memory_store.py` y `code_graph.py`; se resincroniza `architecture.html`.
 - **Reindexado completo (1.17.1):** `code_graph.py index --force` / `--rebuild` ignora `mtime`/`sha256` para reconstruir todo, y el indexador se reindexa automáticamente por completo cuando cambia `extractor_version` en `meta`; ahora se indexan las llamadas dentro de template strings, los genéricos de TypeScript se distinguen de las aristas `RENDERS`, y `ctx_graph action=find` ordena por ranking consultas multi-palabra que coinciden con sub-tokens `snake_case`/`camelCase`.
 - **Tope de tiempo del hook de contexto por prompt (1.17.2):** para activar el hook opt-in `UserPromptSubmit`, pon `hooks.promptGraphContext: true` y `hooks.promptGraphContextTimeoutMs: 500` en `.project-suite/config.json`; el hook lee directamente `.project-suite/codegraph-prompt-index.json` (sin Python) y se detiene en ese tope de tiempo.
+
+### 1.20.5 — dos arreglos: cierre con pytest y visor de arquitectura vacío
+
+- El Definition of Done ya no falla en un repo cuyas pruebas pasan cuando una de ellas cambia de carpeta y después importa un módulo de la raíz. Ahora llama a `python -m pytest tests` sin tocar la ruta de módulos. Dos límites conocidos, que en la 1.20.4 no daban FAIL. Si una prueba o un `conftest.py` importa un módulo suelto de `tests/` y existe `tests/__init__.py`, la prueba está en una subcarpeta o usas `--import-mode=importlib`, pytest puede no encontrarlo: el cierre da FAIL y nombra el módulo. Impórtalo como `tests.ayuda` en vez de `ayuda`; si tienes instalado otro paquete llamado `tests`, crea también `tests/__init__.py`. No lo resuelvas poniendo `tests` en `pythonpath`: esa carpeta quedaría delante de tu código y un doble de prueba podría tapar un módulo roto. Si la prueba se omite con `pytest.importorskip` y ese módulo es un archivo de `tests/`, el cierre sigue en PASS, igual que a mano, pero avisa de que puede haber quedado sin correr y dónde; para eso lee las llamadas con el nombre escrito tal cual, así que puede avisar de más o, con `--import-mode=importlib`, no avisar. Si por eso se omiten todas, el cierre da FAIL aunque a mano pytest termine sin error: sin ninguna prueba corrida no es verde. Esa regla ya existía, pero la 1.20.4 sí podía encontrar el módulo y dar PASS. Si la prueba atrapa el `ImportError` y se omite sola, no hay aviso. Y si una prueba cambia de carpeta e importa allí un módulo que se llama igual que uno de la raíz, gana el de la raíz, y uno que solo existe en esa carpeta no se encuentra; si falta el módulo, el cierre lo nombra; si se cargó el otro, no puede reconocerlo. Se corrige en la prueba con `monkeypatch.syspath_prepend(carpeta)`.
+- El visor de arquitectura ya no abre vacío si el documento lleva barras invertidas o un cierre de script. Si el tuyo ya está vacío, regenéralo una vez: `--check` solo compara el `.md` y no lo detecta.
 
 ### 1.20.4 — un registro para las mediciones y una auditoría del plugin completo
 
@@ -416,7 +421,7 @@ Estructura de `.codex-plugin/plugin.json`:
 ```json
 {
   "name": "project-suite",
-  "version": "1.20.4",
+  "version": "1.20.5",
   "description": "Spec-driven project scaffolder and governor",
   "skills": "./skills/",
   "commands": "./commands/",

@@ -409,6 +409,23 @@ class TestCliAndDriftVerification(unittest.TestCase):
 
         self.assertTrue(verify_html_sync(sample_md, sample_html))
 
+    def test_el_json_sobrevive_a_barras_invertidas_y_cierres_de_script(self) -> None:
+        regla = r"C\d{4} en C:\nueva\1 y </script> y <!-- <script>"
+        sample_md = self.test_dir / "arch_barras.md"
+        sample_md.write_text(
+            f"# Demo\n\n## 1. Flujo 1 — A\n\n### 1.1 Reglas e invariantes\n\n| Regla | Descripción |\n|---|---|\n| **R** | {regla} |\n",
+            encoding="utf-8")
+        html_out, _ = compile_architecture_to_html(sample_md, self.template_path)
+        datos = re.search(r'<script id="arch-data"[^>]*>(.*?)</script>', html_out, re.DOTALL).group(1)
+        self.assertNotIn("<", datos)  # ni cierre ni <!-- <script>: el navegador no debe ver etiquetas
+        self.assertIn(regla, json.dumps(json.loads(datos), ensure_ascii=False).replace("\\\\", "\\"))
+
+    def test_el_salto_de_mermaid_no_se_ve_como_texto(self) -> None:
+        flujo = parse_mermaid_flowchart('flowchart LR\nsubgraph S["Zona\\nuno"]\nA["Uno"] -->|"va\\na"| B["Dos"]\nend')
+        sec = parse_mermaid_sequence("sequenceDiagram\nparticipant A as Ana\\nLa\nA->>B: hola\\nmundo")
+        self.assertEqual((flujo["boundaries"][0].label, flujo["connections"][0].label), ("Zona uno", "va a"))
+        self.assertEqual((sec["participants"][0]["label"], sec["messages"][0]["label"]), ("Ana La", "hola mundo"))
+
     def test_drift_detection_on_markdown_change(self) -> None:
         """Verifica que cualquier modificación en el Markdown fuente active la detección de drift."""
         sample_md = self.test_dir / "test_arch.md"

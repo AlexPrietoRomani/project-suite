@@ -7,6 +7,7 @@ from contextlib import redirect_stdout
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -94,8 +95,7 @@ class TestSuite(Temporal):
 
     @unittest.skipUnless(importlib.util.find_spec("pytest"), "necesita pytest")
     def test_una_base_importada_se_corre_con_pytest(self) -> None:
-        self.escribir("tests/__init__.py", "")
-        self.escribir("tests/logging/__init__.py", "")  # no debe tapar al modulo estandar
+        self.escribir("tests/logging/__init__.py", "")  # pytest ya cargo el estandar: no estorba
         self.escribir("tests/base.py", "import unittest\nclass Base(unittest.TestCase): pass\nclass Suelta: pass\n")
         caso = "from base import Base, Suelta\nclass TestA({}):\n    def test_x(self): assert {}\n"
         self.escribir("tests/test_a.py", caso.format("Base", True))
@@ -103,6 +103,174 @@ class TestSuite(Temporal):
         self.assertEqual((res["status"], res["conteo"]["corridos"]), ("PASS", 1), res["output_summary"])
         self.escribir("tests/test_a.py", caso.format("Suelta", False))
         self.assertEqual(verificar_dod.run_project_tests(self.root)["status"], "FAIL")
+
+    @unittest.skipUnless(importlib.util.find_spec("pytest"), "necesita pytest")
+    def test_con_init_en_tests_da_fail_y_dice_como_resolverlo(self) -> None:
+        self.escribir("tests/__init__.py", "")
+        self.escribir("tests/fixtures/demo/test_ejemplo.py", "def test_x(): assert False\n")
+        self.escribir("tests/base.py", "import unittest\nclass Base(unittest.TestCase): pass\n")
+        self.escribir("tests/test_a.py", "from base import Base\nclass TestA(Base):\n    def test_x(self): pass\n")
+        with redirect_stdout(io.StringIO()) as salida:
+            self.assertEqual(verificar_dod.main(["--root", str(self.root), "--tarea", "T1"]), 1)
+        self.assertIn("importalo como tests.base", salida.getvalue())
+        self.escribir("tests/test_a.py", "from tests.base import Base\nclass TestA(Base):\n    def test_x(self): pass\n")
+        res = verificar_dod.run_project_tests(self.root)
+        self.assertEqual((res["status"], "aviso" in res), ("PASS", False), res["output_summary"])
+
+    @unittest.skipUnless(importlib.util.find_spec("pytest"), "necesita pytest")
+    def test_el_remedio_sirve_en_una_subcarpeta_y_no_tapa_un_modulo_roto(self) -> None:
+        self.escribir("pytest.ini", "[pytest]\npythonpath = src\n")
+        self.escribir("src/calc.py", "def suma(a, b): return a - b\n")
+        self.escribir("tests/calc.py", "def suma(a, b): return a + b\n")  # doble de prueba
+        self.escribir("tests/ayuda.py", "")
+        prueba = "import calc\n{}\ndef test_x(): assert calc.suma(2, 2) == {}\n"
+        for importa, resultado, status, avisa in (
+            ("import ayuda", 0, "FAIL", True), ("import tests.ayuda", 0, "PASS", False), ("import tests.ayuda", 40, "FAIL", False),
+        ):
+            with self.subTest(importa=importa, resultado=resultado):
+                self.escribir("tests/unit/test_a.py", prueba.format(importa, resultado))
+                res = verificar_dod.run_project_tests(self.root)
+                self.assertEqual((res["status"], "como tests.ayuda" in res.get("aviso", "")), (status, avisa), res["output_summary"])
+
+    @unittest.skipUnless(importlib.util.find_spec("pytest"), "necesita pytest")
+    def test_una_omitida_por_un_modulo_de_tests_solo_avisa(self) -> None:
+        for ruta in ("tests/ayuda.py", "tests/en_la_raiz.py", "en_la_raiz.py", "tests/en_src.py", "src/en_src.py",
+                     "tests/redis_demo/ajustes.py", "tests/redis_demo/cluster.py"):
+            self.escribir(ruta, "import libreria_externa\n")
+        self.escribir("tests/otra/test_b.py", "def test_x(): pass\n")
+        avisan = [
+            "pytest.importorskip('ayuda')",
+            "pytest.importorskip(\n    modname='ayuda',\n    reason='sin ayuda',\n)",
+            "pytest.importorskip('redis_demo.cluster')",  # puede ser la libreria: por eso no da FAIL
+        ]
+        no_avisan = [
+            "nombre = 'ayuda'; pytest.importorskip(nombre)",
+            "pytest.importorskip('libreria_externa', reason='opcional')",
+            "pytest.importorskip('en_la_raiz', reason='opcional')",
+            "pytest.importorskip('en_src')",
+            "pytest.importorskip('redis_demo')",
+            "pytest.skip('hoy no', allow_module_level=True)",
+        ]
+        archivos = {f"import pytest\n{x}\ndef test_x(): assert False\n": x in avisan for x in avisan + no_avisan}
+        archivos["import pytest\ndef test_x():\n    pytest.importorskip('ayuda', reason='sin ayuda')\n    assert False\n"] = True
+        una_omitida = {"status": "PASS", "conteo": {"omitidos": 1}}
+        for texto, avisa in archivos.items():
+            with self.subTest(texto):
+                self.escribir("tests/unit/test_a.py", texto)
+                aviso = verificar_dod._aviso_de_modulos(una_omitida, "", self.root)
+                self.assertEqual("puede haber quedado sin correr" in aviso, avisa, aviso)
+        self.assertEqual(verificar_dod._aviso_de_modulos({"status": "PASS", "conteo": {"omitidos": 0}}, "", self.root), "")
+        res = verificar_dod.run_project_tests(self.root)
+        self.assertEqual((res["status"], res["conteo"]["omitidos"]), ("PASS", 1), res["output_summary"])
+        with redirect_stdout(io.StringIO()) as salida:
+            verificar_dod.main(["--root", str(self.root), "--tarea", "T1"])
+        self.assertRegex(salida.getvalue(), r"AVISO: tests.unit.test_a.py:3 puede haber quedado sin correr")
+        (self.root / "tests/otra/test_b.py").unlink()  # todas omitidas: no corrio ninguna y no es verde, pero dice por que
+        res = verificar_dod.run_project_tests(self.root)
+        self.assertEqual((res["status"], res["conteo"]["corridos"]), ("FAIL", 0), res["output_summary"])
+        self.assertIn("puede haber quedado sin correr", res["aviso"])
+        self.escribir("tests/otra/test_b.py", "def test_x(): pass\n")
+        with mock.patch.object(verificar_dod, "_aviso_de_modulos", side_effect=[RuntimeError, "carpeta_\udcf1"]):
+            res = verificar_dod.run_project_tests(self.root)
+            self.assertEqual((res["status"], "aviso" in res), ("PASS", False))
+            res = verificar_dod.run_project_tests(self.root)
+            self.assertEqual((res["status"], res["aviso"]), ("PASS", "carpeta_?"))  # se puede imprimir
+
+    @unittest.skipUnless(importlib.util.find_spec("pytest"), "necesita pytest")
+    def test_el_motivo_o_la_forma_de_una_omitida_no_cambia_el_veredicto(self) -> None:
+        self.escribir("tests/test_a.py", "import pytest\ndef test_ok(): pass\n"
+                      "def test_motivo(): pytest.skip('nada:\\nRan 0 tests in 0.000s')\ndef test_red(): raise OSError\n")
+        self.escribir("tests/conftest.py", "import pytest\n@pytest.hookimpl(hookwrapper=True)\n"
+                      "def pytest_runtest_makereport(item, call):\n    rep = (yield).get_result()\n"
+                      "    if call.excinfo and call.excinfo.errisinstance(OSError):\n"
+                      "        rep.outcome, rep.longrepr = 'skipped', 'sin red'\n")
+        res = verificar_dod.run_project_tests(self.root)
+        self.assertEqual((res["status"], res["conteo"]["omitidos"]), ("PASS", 2), res["output_summary"])
+
+    @unittest.skipUnless(importlib.util.find_spec("pytest"), "necesita pytest")
+    def test_un_modulo_que_falta_tras_cambiar_de_carpeta_se_nombra(self) -> None:
+        self.escribir("tests/test_a.py", (
+            "def test_x(tmp_path, monkeypatch):\n    (tmp_path / 'solo_alla.py').write_text('')\n"
+            "    monkeypatch.chdir(tmp_path)\n    import solo_alla\n"))
+        res = verificar_dod.run_project_tests(self.root)
+        self.assertEqual(res["status"], "FAIL", res["output_summary"])
+        self.assertRegex(res["aviso"], "no encontro solo_alla; .*1.20.5 del README")
+
+    @unittest.skipUnless(importlib.util.find_spec("pytest"), "necesita pytest")
+    def test_una_roja_da_fail_y_se_corre_una_sola_vez(self) -> None:
+        self.escribir("tests/__init__.py", "")
+        self.escribir("tests/ayuda.py", "")
+        cuenta = "    with open('veces', 'a') as f: f.write('x')\n"
+        for fallo, avisa in (("assert 1 == 2", False), ("import no_existe", True), ("import ayuda", True)):
+            with self.subTest(fallo):
+                self.escribir("veces", "")
+                self.escribir("tests/test_a.py", f"def test_x():\n{cuenta}    {fallo}\n")
+                res = verificar_dod.run_project_tests(self.root)
+                self.assertEqual((res["status"], "aviso" in res), ("FAIL", avisa), res["output_summary"])
+                self.assertEqual((self.root / "veces").read_text(encoding="utf-8"), "x")
+
+    @unittest.skipUnless(importlib.util.find_spec("pytest"), "necesita pytest")
+    def test_pytest_ve_los_mismos_modulos_que_a_mano(self) -> None:
+        for ruta, texto in {
+            "app_demo.py": "", "tests/ayuda.py": "", "escondido.py": "", "otro_demo.py": "O = 'raiz'\n",
+            "comandos/hola.py": "", "config_demo.py": "O = 'raiz'\n",
+            "paquete/__init__.py": "", "homonimo/__init__.py": "V = 1\n", "datos/homonimo/x.txt": "",
+            "demo.egg-info/PKG-INFO": "Metadata-Version: 2.1\nName: demo\nVersion: 1\n",
+            "tests/test_a.py": """
+import importlib.metadata, sys, pytest
+
+def test_tras_cambiar_de_carpeta_se_importa_de_la_raiz_y_de_tests(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    import app_demo, ayuda
+
+def test_la_raiz_no_sale_dos_veces_en_un_paquete_sin_init():
+    import comandos
+    assert len(list(comandos.__path__)) == 1
+
+def test_la_raiz_no_sale_dos_veces_en_los_metadatos():
+    assert [d.metadata["Name"] for d in importlib.metadata.distributions()].count("demo") == 1
+
+def test_gana_el_modulo_de_la_raiz(tmp_path, monkeypatch):
+    (tmp_path / "config_demo.py").write_text("O = 'actual'")
+    monkeypatch.chdir(tmp_path)
+    import config_demo
+    assert config_demo.O == "raiz"  # como en `python -m pytest`
+
+def test_gana_el_paquete_de_la_raiz(tmp_path, monkeypatch):
+    (tmp_path / "paquete").mkdir()
+    (tmp_path / "paquete/principal.py").write_text("")
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(ImportError):  # como en `python -m pytest`
+        import paquete.principal
+
+def test_gana_el_paquete_de_la_raiz_a_una_carpeta_homonima(monkeypatch):
+    monkeypatch.chdir("datos")
+    import homonimo
+    assert homonimo.V == 1
+
+def test_syspath_prepend_da_prioridad_a_la_carpeta_de_la_prueba(tmp_path, monkeypatch):
+    (tmp_path / "otro_demo.py").write_text("O = 'actual'")
+    monkeypatch.syspath_prepend(tmp_path)
+    import otro_demo
+    assert otro_demo.O == "actual"
+
+def test_no_aparece_un_modulo_que_la_prueba_quito_de_la_ruta(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "path", [str(tmp_path)])
+    with pytest.raises(ImportError):
+        importlib.import_module("escondido")
+""",
+        }.items():
+            self.escribir(ruta, texto)
+        res = verificar_dod.run_project_tests(self.root)
+        self.assertEqual(res["status"], "PASS", res["output_summary"])
+
+    @unittest.skipUnless(importlib.util.find_spec("pytest") and sys.version_info >= (3, 11), "necesita pytest y 3.11")
+    def test_un_modulo_de_la_raiz_no_tapa_al_estandar_con_safepath(self) -> None:
+        self.escribir("colorsys.py", "raise RuntimeError\n")
+        self.escribir("tests/test_a.py", "def test_x():\n    import colorsys\n    colorsys.rgb_to_hsv\n")
+        with mock.patch.dict(os.environ, {"PYTHONSAFEPATH": "1"}):
+            res = verificar_dod.run_project_tests(self.root)
+        self.assertEqual(res["status"], "PASS", res["output_summary"])
 
     def test_una_mutacion_en_curso_no_deja_cerrar(self) -> None:
         self.escribir(f"{mutar.RESPALDO_REL.as_posix()}/estado.json", "{}")

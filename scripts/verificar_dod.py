@@ -479,6 +479,39 @@ def _resultado_tests(comando: str, returncode: int, salida: str) -> dict[str, An
     }
 
 
+def _aviso_de_modulos(resultado: dict[str, Any], salida: str, root: Path) -> str:
+    """Explica que modulos no encontro pytest o que pruebas pudo omitir por eso. No decide el veredicto."""
+    def es_de_tests(modulo: str) -> bool:
+        ruta = modulo.replace(".", "/")
+        return (root / "tests" / f"{ruta}.py").is_file() and not any(
+            (root / base / f"{ruta}{fin}").exists() for base in ("", "src") for fin in ("", ".py"))
+
+    # No se sugiere pythonpath ni --test-cmd: ponen tests/ delante y un doble de prueba taparia el modulo real.
+    salida = re.sub(r"\x1b\[[0-9;]*m", "", salida)
+    avisos: list[str] = []
+    if resultado["status"] == "FAIL":
+        faltan = list(dict.fromkeys(re.findall(r"No module named '([\w.]+)'", salida)))
+        avisos += [f"pytest no encuentra {m} de tests/; en las pruebas, importalo como tests.{m}" for m in faltan if es_de_tests(m)]
+        if otros := [m for m in faltan if not es_de_tests(m)]:
+            avisos.append(f"pytest no encontro {', '.join(otros[:3])}; si la prueba cambia de carpeta, "
+                          "mira la seccion 1.20.5 del README de project-suite")
+    if (resultado.get("conteo") or {}).get("omitidos"):  # tambien en FAIL: si se omitieron todas, no corrio ninguna
+        # Se leen las pruebas en vez de pedir -rs: esa opcion mete el motivo en el conteo y puede romper pytest.
+        for archivo in sorted((root / "tests").rglob("*.py")):
+            partes = archivo.relative_to(root).parts
+            if not archivo.is_file() or CARPETAS_SIN_PRUEBAS & set(partes) or not re.fullmatch(r"test_.*|.*_test", archivo.stem):
+                continue
+            if len(partes) == 2 and not archivo.with_name("__init__.py").exists():
+                continue  # pytest agrega tests/ a la ruta: esta si encuentra sus modulos
+            codigo = archivo.read_text(encoding="utf-8-sig", errors="replace")
+            for pedido in re.finditer(r"importorskip\(\s*(?:modname\s*=\s*)?['\"]([\w.]+)['\"]", codigo):
+                if es_de_tests(pedido[1]):
+                    linea = codigo.count("\n", 0, pedido.start()) + 1
+                    avisos.append(f"{'/'.join(partes)}:{linea} puede haber quedado sin correr si pytest no encuentra "
+                                  f"{pedido[1]} de tests/; en ese caso, usa importorskip(\"tests.{pedido[1]}\")")
+    return ". ".join(avisos[:3])
+
+
 def _invisibles_para_unittest(tests_dir: Path, con_dudas: bool = False) -> list[str]:
     """Archivos de prueba que `unittest discover` no corre: estilo pytest o subcarpeta sin __init__.py."""
     def es_unittest(clase: ast.ClassDef, locales: dict[str, ast.ClassDef]) -> bool:
@@ -560,10 +593,9 @@ def run_project_tests(
     # unittest corre tambien donde no hay pytest y arranca antes; pytest, solo si unittest dejaria pruebas fuera.
     fuera = _invisibles_para_unittest(tests_dir)
     if _invisibles_para_unittest(tests_dir, con_dudas=True) and importlib.util.find_spec("pytest"):
-        # Con tests/__init__.py, pytest no encuentra los modulos de tests/ y unittest si. Al final de la ruta y no en
-        # PYTHONPATH: una carpeta tests/logging taparia al modulo estandar.
-        arranque = "import sys, pytest; sys.path.append('tests'); sys.exit(pytest.main(sys.argv[1:]))"
-        cmd = [sys.executable, "-c", arranque, "tests", *(f"--ignore-glob=*/{c}/*" for c in sorted(CARPETAS_SIN_PRUEBAS))]
+        # shortcut: con tests/__init__.py, o desde una subcarpeta, pytest no encuentra los modulos de tests/: FAIL y `aviso`.
+        # No retocar aqui sys.path (rompe otros casos) ni correr la suite otra vez (puede tapar una roja).
+        cmd = [sys.executable, "-m", "pytest", "tests", *(f"--ignore-glob=*/{c}/*" for c in sorted(CARPETAS_SIN_PRUEBAS))]
     else:
         cmd = [sys.executable, "-m", "unittest", "discover", "-s", "tests"]
     command_str = subprocess.list2cmdline(cmd)
@@ -584,7 +616,16 @@ def run_project_tests(
             "returncode": 2,
             "output_summary": str(exc),
         }
-    resultado = _resultado_tests(command_str, res.returncode, (res.stdout + "\n" + res.stderr).strip())
+    salida = (res.stdout + "\n" + res.stderr).strip()
+    resultado = _resultado_tests(command_str, res.returncode, salida)
+    if "pytest" in cmd:
+        try:
+            aviso = _aviso_de_modulos(resultado, salida, root)
+            aviso = aviso.encode("utf-8", "replace").decode("utf-8")  # un nombre de archivo raro no se podria imprimir
+        except Exception:  # un aviso que falla no puede tumbar el cierre
+            aviso = ""
+        if aviso:
+            resultado["aviso"] = aviso
     if fuera and "unittest" in cmd:
         resultado["status"] = "FAIL"
         resultado["output_summary"] = (
@@ -1305,6 +1346,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"      * {conteo['corridos']} corridos, {conteo['fallidos']} fallidos, {conteo['omitidos']} omitidos")
         elif tests_info["status"] != "PASS":
             print(f"      * {report['sin_pruebas'] or (tests_info['output_summary'] or 'sin salida').splitlines()[0]}")
+        if tests_info.get("aviso"):
+            print(f"      * AVISO: {tests_info['aviso']}")
         if "tdd_red_evidence" in items:
             tdd_info = items["tdd_red_evidence"]
             print(f"  [{tdd_info['status']}] Evidencia TDD RED ({tdd_info.get('message', '')})")
