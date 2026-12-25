@@ -108,15 +108,28 @@ class TestSuite(Temporal):
     @unittest.skipUnless(importlib.util.find_spec("pytest"), "necesita pytest")
     def test_con_init_en_tests_da_fail_y_dice_el_comando(self) -> None:
         self.escribir("tests/__init__.py", "")
+        self.escribir("tests/fixtures/demo/test_ejemplo.py", "def test_x(): assert False\n")
         self.escribir("tests/base.py", "import unittest\nclass Base(unittest.TestCase): pass\n")
         self.escribir("tests/test_a.py", "from base import Base\nclass TestA(Base):\n    def test_x(self): pass\n")
         with redirect_stdout(io.StringIO()) as salida:
             self.assertEqual(verificar_dod.main(["--root", str(self.root), "--tarea", "T1"]), 1)
-        self.assertIn("tests/base porque", salida.getvalue())
+        self.assertIn("no encuentra el modulo base de tests/", salida.getvalue())
         sugerido = re.search(r'--test-cmd "python (.+?)"', salida.getvalue())[1]
         for cmd in (sugerido, "-m unittest discover -s tests"):  # el segundo lo da el README
             res = verificar_dod.run_project_tests(self.root, test_cmd=f"{PY} {cmd}")
             self.assertEqual(res["status"], "PASS", res["output_summary"])
+
+    @unittest.skipUnless(importlib.util.find_spec("pytest"), "necesita pytest")
+    def test_desde_una_subcarpeta_avisa_y_basta_agregar_tests_a_pythonpath(self) -> None:
+        self.escribir("src/app_demo.py", "")
+        self.escribir("tests/ayuda.py", "")
+        self.escribir("tests/unit/test_a.py", "import app_demo, ayuda\ndef test_x(): pass\n")
+        self.escribir("pytest.ini", "[pytest]\npythonpath = src\n")
+        res = verificar_dod.run_project_tests(self.root)
+        self.assertEqual((res["status"], "modulo ayuda de tests/" in res.get("aviso", "")), ("FAIL", True), res["output_summary"])
+        self.escribir("pytest.ini", "[pytest]\npythonpath = src tests\n")
+        res = verificar_dod.run_project_tests(self.root)
+        self.assertEqual((res["status"], "aviso" in res), ("PASS", False), res["output_summary"])
 
     @unittest.skipUnless(importlib.util.find_spec("pytest"), "necesita pytest")
     def test_una_roja_da_fail_y_se_corre_una_sola_vez(self) -> None:
@@ -186,7 +199,7 @@ def test_no_aparece_un_modulo_que_la_prueba_quito_de_la_ruta(tmp_path, monkeypat
         res = verificar_dod.run_project_tests(self.root)
         self.assertEqual(res["status"], "PASS", res["output_summary"])
 
-    @unittest.skipUnless(importlib.util.find_spec("pytest"), "necesita pytest")
+    @unittest.skipUnless(importlib.util.find_spec("pytest") and sys.version_info >= (3, 11), "necesita pytest y 3.11")
     def test_un_modulo_de_la_raiz_no_tapa_al_estandar_con_safepath(self) -> None:
         self.escribir("colorsys.py", "raise RuntimeError\n")
         self.escribir("tests/test_a.py", "def test_x():\n    import colorsys\n    colorsys.rgb_to_hsv\n")

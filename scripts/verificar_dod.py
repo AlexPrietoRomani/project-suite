@@ -560,7 +560,7 @@ def run_project_tests(
     # unittest corre tambien donde no hay pytest y arranca antes; pytest, solo si unittest dejaria pruebas fuera.
     fuera = _invisibles_para_unittest(tests_dir)
     if _invisibles_para_unittest(tests_dir, con_dudas=True) and importlib.util.find_spec("pytest"):
-        # shortcut: con tests/__init__.py pytest no encuentra los modulos de tests/ y da FAIL, con el comando en `aviso`.
+        # shortcut: con tests/__init__.py, o desde una subcarpeta, pytest no encuentra los modulos de tests/: FAIL y `aviso`.
         # No retocar aqui sys.path (rompe otros casos) ni correr la suite otra vez (puede tapar una roja).
         cmd = [sys.executable, "-m", "pytest", "tests", *(f"--ignore-glob=*/{c}/*" for c in sorted(CARPETAS_SIN_PRUEBAS))]
     else:
@@ -585,12 +585,14 @@ def run_project_tests(
         }
     salida = (res.stdout + "\n" + res.stderr).strip()
     resultado = _resultado_tests(command_str, res.returncode, salida)
-    if resultado["status"] == "FAIL" and "pytest" in cmd and (tests_dir / "__init__.py").is_file():
+    if resultado["status"] == "FAIL" and "pytest" in cmd:
         sueltos = [m for m in re.findall(r"No module named '(\w+)'", salida)
                    if (tests_dir / m).is_dir() or (tests_dir / f"{m}.py").is_file()]
         if sueltos:  # solo informa: el veredicto no cambia
-            resultado["aviso"] = (f"pytest no encuentra tests/{sueltos[0]} porque existe tests/__init__.py; "
-                                  'cierra con --test-cmd "python -m pytest -o pythonpath=tests tests"')
+            ignorar = "".join(f" --ignore-glob=*/{c}/*" for c in sorted(CARPETAS_SIN_PRUEBAS) if any(tests_dir.rglob(c)))
+            resultado["aviso"] = (f"pytest no encuentra el modulo {sueltos[0]} de tests/; cierra con "
+                                  f'--test-cmd "python -m pytest -o pythonpath=tests tests{ignorar}" o, si tu '
+                                  "configuracion de pytest ya tiene pythonpath, agrega tests a esa lista")
     if fuera and "unittest" in cmd:
         resultado["status"] = "FAIL"
         resultado["output_summary"] = (
