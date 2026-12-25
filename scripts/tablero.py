@@ -526,6 +526,7 @@ def copiar_a_worktree(r: dict, worktree: Path, pedido: str) -> list:
             shutil.copy2(r["raiz"] / rel, worktree / rel)
             estado[rel] = sha256(worktree / rel)
 
+    _ignorar_localmente(worktree, ORIGEN)
     (worktree / ORIGEN).write_text(json.dumps({
         "track": r["track"],
         "raiz": str(r["raiz"]),
@@ -538,6 +539,19 @@ def copiar_a_worktree(r: dict, worktree: Path, pedido: str) -> list:
         "estado": estado,  # aparte de `archivos`: --sync no lo devuelve
     }, indent=2, ensure_ascii=False), encoding="utf-8")
     return relativos
+
+
+def _ignorar_localmente(worktree: Path, patron: str) -> None:
+    """Anade `patron` a info/exclude, que comparten todas las worktrees y no se versiona."""
+    ruta = _git(worktree, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude").stdout.strip()
+    if not ruta:
+        return
+    exclude = Path(ruta)
+    previo = exclude.read_text(encoding="utf-8", errors="replace") if exclude.is_file() else ""
+    if patron not in previo.splitlines():
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        with exclude.open("a", encoding="utf-8") as f:
+            f.write(("\n" if previo and not previo.endswith("\n") else "") + patron + "\n")
 
 
 def devolver_recibos(worktree: Path, raiz: Path) -> int:

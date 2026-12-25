@@ -60,7 +60,7 @@ El paquete para el Especialista es contexto digerido y acotado más las fuentes 
 Ninguna entrega se aprueba por reporte verbal:
 1. Exige el formato de [`../construir/references/plantilla-entrega.md`](../construir/references/plantilla-entrega.md) («Listo para revisión», incluyendo *Qué NO se verificó*).
 2. Inspecciona independientemente `git diff --stat` y lee los archivos reales modificados.
-3. Ejecuta o delega en un **Ejecutor (Nivel 3)** distinto al autor la re-ejecución de tests, `python scripts/verificar_dod.py` y `python scripts/tablero.py --verificar`.
+3. Ejecuta o delega en un **Ejecutor (Nivel 3)** distinto al autor la re-ejecución de tests, `python scripts/verificar_dod.py` y `python scripts/tablero.py --verificar` (o el tablero propio del repo, si la sesión lo nombra).
 4. Despacha **Auditoría en Frío** (`../especificar/references/auditoria-en-frio.md`) solo al cerrar Sub fases/Fases, y en `/nueva-fase`, `especificar` y `planificar` — no por micro-tarea.
 5. Si falta algún AC, test o detalle, **devuelve la corrección al mismo Especialista** (no la parches tú mismo).
 

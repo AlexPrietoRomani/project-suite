@@ -291,7 +291,7 @@ Scripts: `hooks/project-suite-activate.js` (SessionStart), `hooks/project-suite-
 - **OpenCode v1:** `server()` retorna los hooks equivalentes para el binario anterior.
 - La persistencia de `/modo <nivel>` en v2 es determinista: el `execute` de la transformación de comandos detecta la invocación de `modo` y persiste por código via `persistMode()`, sin depender del modelo.
 - **Texto adaptado al repo (v1.19.0):** `buildSessionText()` (`project-suite-runtime.js`) arma el recordatorio con lo que el repo tiene de verdad y añade la ruta de los scripts del plugin, `.project-suite/reglas.md` (tope 4000 caracteres) y los pendientes abiertos. En una worktree sin esos archivos los lee del repo principal. `project-suite-subagent.js` (`SubagentStart`, solo Claude Code) entrega a cada subagente las reglas y la ruta de los scripts, no el modo.
-- **Prefijo estable (Fase 17):** sin datos del repo, cada modo emite un texto 100% estático (`ESTRICTO_TEXT` / `RELAJADO_TEXT` / `DELEGACION_TOTAL_TEXT`); el estado de sesión (track, `pythonBin`, `boardTool`) solo aparece en un bloque final `---\nEstado de sesión: ...`. Así el prefijo nunca cambia entre turnos y el prompt cache del proveedor acierta.
+- **Prefijo estable (Fase 17):** sin datos del repo, cada modo emite un texto estático que solo nombra lo que el repo tiene (`adaptText()` en `project-suite-runtime.js`); el estado de sesión (track, `pythonBin`, `boardTool`) solo aparece en un bloque final `---\nEstado de sesión: ...`. Así el prefijo nunca cambia entre turnos y el prompt cache del proveedor acierta.
 - **Hooks híbridos (Fase 18):** además del recordatorio, `PreToolUse` protege las specs aprobadas, `PostToolUse` corre lint rápido y `Stop` evalúa el gate de cierre en los tres arneses (ver §2.5).
 
 ### 5.1 Diagrama — resolución de modo y persistencia
@@ -330,7 +330,7 @@ sequenceDiagram
 
 ## 6. Flujo 4 — Ejecución del plan (`construir`)
 
-**Entrada → Proceso → Salida:** `plan_maestro.md` + `tareas.md` → `scripts/tablero.py --next --validar-deps --complejidad` → subagente por Tarea (jerarquía de 3 niveles: Orquestador -> Especialista -> Ejecutor) → Verificación Activa + `verificar-dod` (incluyendo gate TDD opcional `--record-red` / `--tdd`) → checkbox `[X]` solo si todo pasa.
+**Entrada → Proceso → Salida:** `plan_maestro.md` + `tareas.md` → `scripts/tablero.py --validar-deps`, `--next` y `--complejidad` (por separado) → subagente por Tarea (jerarquía de 3 niveles: Orquestador -> Especialista -> Ejecutor) → Verificación Activa + `verificar-dod` (incluyendo gate TDD opcional `--record-red` / `--tdd`) → checkbox `[X]` solo si todo pasa.
 
 ### 6.2 Reglas e invariantes
 

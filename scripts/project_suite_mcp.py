@@ -283,9 +283,12 @@ def _format_graph_with_code(
         except (OSError, UnicodeDecodeError, ValueError):
             continue
         start = max(1, int(line_start))
-        stop = min(len(lines), int(line_end or start))
+        stop = int(line_end or start)
+        if stop <= start and not str(file_path).endswith(".py"):
+            stop = start + 59  # fuera de Python el grafo solo guarda la linea inicial
         if not full:
             stop = min(stop, start + 11)
+        stop = min(len(lines), stop)
         snippet = "\n".join(
             f"{number}: {lines[number - 1]}"
             for number in range(start, stop + 1)
@@ -327,16 +330,6 @@ def _format_graph_with_code(
             f"de {max_chars} caracteres; los fragmentos restantes se omitieron."
         )
     return "\n".join(section for section in sections if section), truncated
-
-
-def _sync_graph_if_head_changed(config: dict) -> None:
-    """Compara HEAD antes de consultar; evita instalar hooks post-merge por harness."""
-    graph = _require_code_graph()
-    graph.sync_if_head_changed(
-        config["root"],
-        db_path=config["graph_db"],
-        scope=config["graph_scope"],
-    )
 
 
 def call_tool(name: str, arguments: dict, config: dict) -> dict:
@@ -387,7 +380,6 @@ def call_tool(name: str, arguments: dict, config: dict) -> dict:
 
         if name == "ctx_graph":
             graph = _require_code_graph()
-            _sync_graph_if_head_changed(config)
             action = arguments.get("action")
             if not isinstance(action, str):
                 raise ToolError("ctx_graph requiere action")

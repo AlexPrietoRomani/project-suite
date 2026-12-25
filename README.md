@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.19.9-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.19.10-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837×style=flat-square" alt="npm package">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20opencode%20%7C%20Antigravity%20%7C%20Codex-111111?style=flat-square" alt="Works with Claude Code, opencode, Antigravity and Codex">
   <img src="https://img.shields.io/badge/skills-25-111111?style=flat-square" alt="25 skills">
@@ -237,7 +237,7 @@ When each Sub fase closes, `construir` contrasts what was learned against the pe
 
 | Script | Responsibility | Key Flags / Commands |
 |---|---|---|
-| `scripts/suite.py` | Unified project governance CLI. Single entry point for status checks and maintenance. | `status`, `verify`, `sync`, `audit`, `hooks`, `dod`, `mcp-audit`, `graph`, `memory` |
+| `scripts/suite.py` | Unified project governance CLI. Single entry point for status checks and maintenance. | `status`, `validate`, `sync`, `audit`, `hooks`, `dod`, `mcp-audit`, `graph`, `memory` |
 | `scripts/code_graph.py` | Native code graph (SQLite WAL, stdlib only). | `index`, `callers`, `callees`, `impact`, `path`, `dead-code` |
 | `scripts/memory_store.py` | Graph-aware memory store (SQLite + FTS5, stdlib only); imports legacy `docs/logs/log.md`. | `search`, `detail`, `migrate`, `prune` |
 | `scripts/project_suite_mcp.py` | Optional lightweight MCP server `project-suite-ctx` (4 tools, `startup: "off"`). | stdio server, `--root .` |
@@ -395,7 +395,7 @@ Example `.codex-plugin/plugin.json`:
 ```json
 {
   "name": "project-suite",
-  "version": "1.19.9",
+  "version": "1.19.10",
   "description": "Spec-driven project scaffolder and governor",
   "skills": "./skills/",
   "commands": "./commands/",
@@ -429,7 +429,7 @@ It loads the rules as always-on context each session and registers the commands 
 
 #### Using `project-suite-ctx` from a git worktree
 
-If you run sessions inside Claude Code worktrees (`.claude/worktrees/<x>`), register `project-suite-ctx` in **project** scope (`.mcp.json` in the repo, shared by every worktree of that repo) or in **user** scope (available in all your repos) — and use `--root .` instead of a fixed absolute path:
+If you run sessions inside Claude Code worktrees (`.claude/worktrees/<x>`), register `project-suite-ctx` in **project** scope (`.mcp.json` in the repo, shared by every worktree of that repo) or in **user** scope (available in all your repos) — and use `--root .` instead of a fixed root:
 
 ```json
 {
@@ -437,13 +437,13 @@ If you run sessions inside Claude Code worktrees (`.claude/worktrees/<x>`), regi
     "project-suite-ctx": {
       "type": "stdio",
       "command": "python",
-      "args": ["scripts/project_suite_mcp.py", "--root", "."]
+      "args": ["C:/.../project-suite/scripts/project_suite_mcp.py", "--root", "."]
     }
   }
 }
 ```
 
-`.` resolves relative to the session's working directory, so the server serves the worktree the session is actually in — its own checkout, graph and memory — instead of always pointing at the main worktree. An absolute path such as `C:/.../project-suite/scripts/project_suite_mcp.py --root C:/.../main-checkout` would pin every worktree session to the main checkout; `--root .` is what makes one registration work unchanged in the main tree and in every `.claude/worktrees/<x>`.
+`.` resolves relative to the session's working directory, so the server serves the worktree the session is actually in — its own checkout, graph and memory — instead of always pointing at the main worktree. The script path is absolute because it lives in the plugin, not in your repo; it belongs to this machine, so keep that `.mcp.json` out of git or use user scope. `--root .` is what makes one registration work unchanged in the main tree and in every `.claude/worktrees/<x>`.
 
 ### What about the skills?
 

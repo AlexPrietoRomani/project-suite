@@ -81,6 +81,11 @@ class TestTablero(_Consumidor):
         self.assertEqual(self.cerrar(wt), 0)
         self.assertEqual(list(wt.parent.glob("*project-suite")) + list(wt.parent.glob(".*project-suite")), [])
 
+    def test_el_registro_de_origen_no_aparece_en_git_status(self) -> None:
+        wt = self.abrir("F01")
+        self.assertTrue((wt / tablero.ORIGEN).is_file())
+        self.assertNotIn(tablero.ORIGEN, git(wt, "status", "--porcelain"))
+
     def test_no_toca_los_ejemplos_en_bloques_de_codigo(self) -> None:
         ejemplo = "```md\n### [ ] SF9.9 — Ejemplo\n#### [X] T9.9.9 — Ejemplo\n```\n"
         nuevo = tablero.parse_and_rollup_texto(FASE.format(n=1, t="Alfa") + "\n" + ejemplo)

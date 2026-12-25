@@ -32,15 +32,15 @@ Los tracks **son** los directorios bajo `docs/plan/` que contienen un `plan_maes
 
 1. **Ubica la raíz del repo:** `git rev-parse --show-toplevel` (si falla, usa el directorio actual).
 
-2. **Sin `$ARGUMENTS` (consulta):**
+2. **Sin argumento (consulta):**
    - Corre `python scripts/tablero.py --tracks`. Si responde `(layout plano: un solo plan)`, reporta que el repo tiene un solo plan y que `/track nuevo <slug>` lo convertiría en multi-track.
    - Si hay tracks, por cada uno cuenta las Fases de su `docs/task/<track>/fases/` y cuántas están en `[X]`, y presenta una tabla: track · título (primer encabezado de su `plan_maestro.md`) · Fases cerradas/total, marcando el activo.
 
-3. **`$ARGUMENTS` es un slug existente (cambio):**
+3. **El argumento es un slug existente (cambio):**
    - Valida contra la lista de `--tracks`. Si no está, reporta el error listando los disponibles y no escribas nada.
    - Escribe el slug en `<raiz>/.project-suite/track` (crea el directorio si falta) y confirma: "Track activo: `<slug>`."
 
-4. **`$ARGUMENTS` empieza con `nuevo` (creación):**
+4. **El argumento empieza con `nuevo` (creación):**
    - **Si el repo está en layout plano, primero hay que promoverlo a multi-track.** Es la única operación destructiva de este comando y toca archivos que están gitignorados —es decir, **no recuperables por git**—, así que:
      - Pide confirmación explícita al usuario describiendo exactamente qué se va a mover.
      - Deja un `.bak` al lado de cada archivo antes de moverlo.

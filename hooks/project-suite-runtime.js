@@ -84,7 +84,7 @@ function adaptText(mode, repo) {
   }
   const audit = specs ? ' Si tocas ' + specs + ': auditar-coherencia antes del commit.' : '';
   if (mode === 'delegacion-total') {
-    return DELEGACION_TOTAL_TEXT.split('\n').slice(0, 4).join('\n') + '\n' +
+    return DELEGACION_TOTAL_TEXT + '\n' +
       '[X] solo con verificar-dod en verde. ' + board + audit + '\n' +
       'Bloqueo: skill bitacora. N2 tampoco redacta: delega en N3, revisa y commitea.';
   }
@@ -96,7 +96,8 @@ function adaptText(mode, repo) {
 // Skills say `python scripts/X.py`, but only this plugin's checkout has them there.
 function scriptsNote(repoRoot) {
   if (!fs.existsSync(path.join(PLUGIN_SCRIPTS, 'tablero.py'))) return '';
-  if (fs.existsSync(path.join(repoRoot, 'scripts', 'tablero.py'))) return '';
+  const has = (name) => fs.existsSync(path.join(repoRoot, 'scripts', name));
+  if (['tablero.py', 'mutar.py', 'verificar_dod.py'].every(has)) return '';
   return `Si una skill dice \`python scripts/X.py\` y el repo no lo tiene, está en \`${PLUGIN_SCRIPTS}\`; córrelo desde el repo. ` +
     'Útiles: mutar.py, verificar_dod.py --atribuir-rojos, locks.py --global.';
 }
@@ -115,9 +116,12 @@ function pendingNote(repoRoot, now = new Date()) {
   const pad = (n) => String(n).padStart(2, '0');
   const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
   const items = [];
-  for (const line of readStateFile(repoRoot, 'pendientes.md').split(/\r?\n/)) {
+  for (const [index, line] of readStateFile(repoRoot, 'pendientes.md').split(/\r?\n/).entries()) {
     const match = line.match(/^\s*[-*] \[ \] (?:(\d{4}-\d{2}-\d{2})[\s:—-]*)?(.+)$/);
-    if (match) items.push({ date: match[1] || '', text: match[2].trim().slice(0, 200) });
+    if (!match) continue;
+    const text = match[2].trim();
+    const cut = text.length > 200 ? `${text.slice(0, 200)}… [sigue en pendientes.md:${index + 1}]` : text;
+    items.push({ date: match[1] || '', text: cut });
   }
   if (items.length === 0) return '';
   items.sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));

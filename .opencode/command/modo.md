@@ -19,16 +19,16 @@ Cambia o consulta la intensidad del recordatorio ambiental de project-suite (iny
 
 1. **Ubica la raíz del repo:** `git rev-parse --show-toplevel` (si falla, usa el directorio actual).
 2. **Ubica el archivo de estado:** `<raiz>/.project-suite/mode` y `<raiz>/.project-suite/orchestration.json`.
-3. **Sin `$ARGUMENTS` (consulta de disciplina):**
-   - Si `$ARGUMENTS` está vacío o contiene solo espacios en blanco, procede como consulta (pasos siguientes).
+3. **Sin argumento (consulta de disciplina):**
+   - Si el argumento está vacío o contiene solo espacios en blanco, procede como consulta (pasos siguientes).
    - Si el archivo existe, léelo y reporta: "Modo activo: `<valor>`".
    - Si no existe, reporta: "Modo activo: `estricto` (default; aún no se ha creado `.project-suite/mode` en este repo)".
-4. **Con `$ARGUMENTS` de disciplina (`estricto`, `relajado`, `delegacion-total`, `off`):**
-   - Recorta espacios en blanco de `$ARGUMENTS` y conviértelo a minúsculas; valida que el resultado sea EXACTAMENTE uno de `estricto`, `relajado`, `delegacion-total`, `off`. Cualquier texto adicional (ej. "estricto por favor") o valor que no calce exacto es inválido — no hay coincidencias parciales ni interpretación de intención. Si no es válido (y no empieza por `orquestacion`), reporta: "Modo inválido: `<argumento>`. Valores permitidos: `estricto`, `relajado`, `delegacion-total`, `off` (o `orquestacion [topologia]`)." y no hagas nada más.
+4. **Con argumento de disciplina (`estricto`, `relajado`, `delegacion-total`, `off`):**
+   - Recorta espacios en blanco del argumento y conviértelo a minúsculas; valida que el resultado sea EXACTAMENTE uno de `estricto`, `relajado`, `delegacion-total`, `off`. Cualquier texto adicional (ej. "estricto por favor") o valor que no calce exacto es inválido — no hay coincidencias parciales ni interpretación de intención. Si no es válido (y no empieza por `orquestacion`), reporta: "Modo inválido: `<argumento>`. Valores permitidos: `estricto`, `relajado`, `delegacion-total`, `off` (o `orquestacion [topologia]`)." y no hagas nada más.
    - Crea el directorio `.project-suite/` si no existe.
    - Escribe el valor normalizado (minúsculas) en `.project-suite/mode`.
    - Confirma: "Modo project-suite cambiado a `<valor>`. Se aplicará automáticamente desde la próxima sesión (o ahora mismo, vía el recordatorio de este mismo turno)."
-5. **Con `$ARGUMENTS` de orquestación (`orquestacion ...`):**
+5. **Con argumento de orquestación (`orquestacion ...`):**
    - **Consulta (`orquestacion` sin más argumentos):**
      - Lee `.project-suite/orchestration.json`. Si no existe, reporta los valores por defecto (`visibilidad: private`, `topologia: single-agent`, `agent: claude`, modelos `opus -> sonnet -> haiku`).
      - Reporta la configuración actual: visibilidad (`private | public`), topología (`single-agent | multi-agent-orca | multi-agent-bridge`), agente activo y la jerarquía de modelos de 3 niveles (`orchestrator -> specialist -> executor`).

@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.19.9-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.19.10-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837×style=flat-square" alt="paquete npm">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20opencode%20%7C%20Antigravity%20%7C%20Codex-111111?style=flat-square" alt="Works with Claude Code, opencode, Antigravity and Codex">
   <img src="https://img.shields.io/badge/skills-25-111111?style=flat-square" alt="25 skills">
@@ -248,7 +248,7 @@ entregable global de la Fase.
 
 | Script | Responsabilidad | Comandos / Flags Clave |
 |---|---|---|
-| `scripts/suite.py` | CLI unificado de gobernanza del proyecto. Punto de entrada único para mantenimiento y verificación. | `status`, `verify`, `sync`, `audit`, `hooks`, `dod`, `mcp-audit`, `graph`, `memory` |
+| `scripts/suite.py` | CLI unificado de gobernanza del proyecto. Punto de entrada único para mantenimiento y verificación. | `status`, `validate`, `sync`, `audit`, `hooks`, `dod`, `mcp-audit`, `graph`, `memory` |
 | `scripts/code_graph.py` | Grafo de código nativo (SQLite WAL, solo stdlib). | `index`, `callers`, `callees`, `impact`, `path`, `dead-code` |
 | `scripts/memory_store.py` | Almacén de memoria graph-aware (SQLite + FTS5, solo stdlib); importa un `docs/logs/log.md` heredado. | `search`, `detail`, `migrate`, `prune` |
 | `scripts/project_suite_mcp.py` | Server MCP ligero opcional `project-suite-ctx` (4 tools, `startup: "off"`). | server stdio, `--root .` |
@@ -406,7 +406,7 @@ Estructura de `.codex-plugin/plugin.json`:
 ```json
 {
   "name": "project-suite",
-  "version": "1.19.9",
+  "version": "1.19.10",
   "description": "Spec-driven project scaffolder and governor",
   "skills": "./skills/",
   "commands": "./commands/",
@@ -440,7 +440,7 @@ Carga las reglas como contexto siempre activo cada sesión y registra los comand
 
 #### Usar `project-suite-ctx` desde una worktree git
 
-Si trabajas con sesiones dentro de worktrees de Claude Code (`.claude/worktrees/<x>`), registra `project-suite-ctx` en scope **project** (`.mcp.json` en el repo, compartido por todas las worktrees de ese repo) o en scope **user** (disponible en todos tus repos) — y usa `--root .` en lugar de una ruta absoluta fija:
+Si trabajas con sesiones dentro de worktrees de Claude Code (`.claude/worktrees/<x>`), registra `project-suite-ctx` en scope **project** (`.mcp.json` en el repo, compartido por todas las worktrees de ese repo) o en scope **user** (disponible en todos tus repos) — y usa `--root .` en lugar de una raíz fija:
 
 ```json
 {
@@ -448,13 +448,13 @@ Si trabajas con sesiones dentro de worktrees de Claude Code (`.claude/worktrees/
     "project-suite-ctx": {
       "type": "stdio",
       "command": "python",
-      "args": ["scripts/project_suite_mcp.py", "--root", "."]
+      "args": ["C:/.../project-suite/scripts/project_suite_mcp.py", "--root", "."]
     }
   }
 }
 ```
 
-`.` se resuelve relativo al directorio de trabajo de la sesión, así que el servidor sirve la worktree en la que la sesión realmente está — su propio checkout, grafo y memoria — en lugar de apuntar siempre a la worktree principal. Una ruta absoluta como `C:/.../project-suite/scripts/project_suite_mcp.py --root C:/.../checkout-principal` fijaría todas las sesiones de worktree al checkout principal; `--root .` es lo que hace que un único registro funcione sin cambios en el árbol principal y en cada `.claude/worktrees/<x>`.
+`.` se resuelve relativo al directorio de trabajo de la sesión, así que el servidor sirve la worktree en la que la sesión realmente está — su propio checkout, grafo y memoria — en lugar de apuntar siempre a la worktree principal. La ruta del script es absoluta porque vive en el plugin, no en tu repo; es de esta máquina, así que deja ese `.mcp.json` fuera de git o usa scope user. `--root .` es lo que hace que un único registro funcione sin cambios en el árbol principal y en cada `.claude/worktrees/<x>`.
 
 ### ¿Y las skills?
 

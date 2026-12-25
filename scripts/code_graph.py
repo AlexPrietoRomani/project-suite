@@ -1239,27 +1239,6 @@ def _store_last_head(conn: sqlite3.Connection, root: Path) -> None:
         )
 
 
-def sync_if_head_changed(
-    root: Path, db_path: Path | None = None, scope: str = "local"
-) -> dict | None:
-    """Sincroniza el grafo si su HEAD registrado quedó desactualizado."""
-    resolved_db = _resolve_db_path(root, scope, db_path)
-    if not resolved_db.is_file():
-        return None
-    current_head = _git_head(Path(root))
-    if current_head is None:
-        return None
-    conn = _connect(resolved_db)
-    try:
-        row = conn.execute("SELECT value FROM meta WHERE key = 'last_head'").fetchone()
-        last_head = row[0] if row else None
-    finally:
-        conn.close()
-    if last_head == current_head:
-        return None
-    return sync_graph(Path(root), db_path=resolved_db, scope=scope)
-
-
 def sync_file(
     root: Path,
     file_path: Path | str,

@@ -88,7 +88,7 @@ flowchart LR
     IN(["SessionStart\n(startup/resume/clear/compact)"]):::fuente
     CHECK["¿isProjectSuiteRepo?"]:::proc
     HEAL["ensureModeFile\n(self-heal si falta/es invalido)"]:::proc
-    EMIT(["Emite ESTRICTO_TEXT o RELAJADO_TEXT\n(vacio si off)"]):::out
+    EMIT(["Emite el texto del modo\n(vacio si off)"]):::out
 
     IN --> CHECK
     CHECK -->|"si"| HEAL --> EMIT

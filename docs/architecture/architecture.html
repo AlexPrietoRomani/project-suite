@@ -1,4 +1,4 @@
-<!-- source-sha256: ddb8fddc4bedc16e10e755322c40b837b6a7bb171e4bfd4edec48172b8daabac -->
+<!-- source-sha256: d2b30505c4d6168a3a47076efae0c55ea8c40b9bef3d02109826bd1dc1fa0c3d -->
 <!DOCTYPE html>
 <html lang="es" data-theme="dark">
 <head>
@@ -2741,7 +2741,7 @@
       "full_title": "6. Flujo 4 — Ejecución del plan (`construir`)",
       "is_flow": true,
       "flow_number": 4,
-      "description": "`plan_maestro.md` + `tareas.md` → `scripts/tablero.py --next --validar-deps --complejidad` → subagente por Tarea (jerarquía de 3 niveles: Orquestador -> Especialista -> Ejecutor) → Verificación Activa + `verificar-dod` (incluyendo gate TDD opcional `--record-red` / `--tdd`) → checkbox `[X]` solo si todo pasa.",
+      "description": "`plan_maestro.md` + `tareas.md` → `scripts/tablero.py --validar-deps`, `--next` y `--complejidad` (por separado) → subagente por Tarea (jerarquía de 3 niveles: Orquestador -> Especialista -> Ejecutor) → Verificación Activa + `verificar-dod` (incluyendo gate TDD opcional `--record-red` / `--tdd`) → checkbox `[X]` solo si todo pasa.",
       "scripts": [],
       "invariants": [
         {
@@ -2770,7 +2770,7 @@
         }
       ],
       "flow_meta": {
-        "pipeline": "`plan_maestro.md` + `tareas.md` → `scripts/tablero.py --next --validar-deps --complejidad` → subagente por Tarea (jerarquía de 3 niveles: Orquestador -> Especialista -> Ejecutor) → Verificación Activa + `verificar-dod` (incluyendo gate TDD opcional `--record-red` / `--tdd`) → checkbox `[X]` solo si todo pasa.",
+        "pipeline": "`plan_maestro.md` + `tareas.md` → `scripts/tablero.py --validar-deps`, `--next` y `--complejidad` (por separado) → subagente por Tarea (jerarquía de 3 niveles: Orquestador -> Especialista -> Ejecutor) → Verificación Activa + `verificar-dod` (incluyendo gate TDD opcional `--record-red` / `--tdd`) → checkbox `[X]` solo si todo pasa.",
         "scripts": [],
         "invariants": [
           {
@@ -3626,7 +3626,7 @@
       "id": "flow-4",
       "number": "4",
       "name": "6. Flujo 4 — Ejecución del plan (`construir`)",
-      "pipeline": "`plan_maestro.md` + `tareas.md` → `scripts/tablero.py --next --validar-deps --complejidad` → subagente por Tarea (jerarquía de 3 niveles: Orquestador -> Especialista -> Ejecutor) → Verificación Activa + `verificar-dod` (incluyendo gate TDD opcional `--record-red` / `--tdd`) → checkbox `[X]` solo si todo pasa.",
+      "pipeline": "`plan_maestro.md` + `tareas.md` → `scripts/tablero.py --validar-deps`, `--next` y `--complejidad` (por separado) → subagente por Tarea (jerarquía de 3 niveles: Orquestador -> Especialista -> Ejecutor) → Verificación Activa + `verificar-dod` (incluyendo gate TDD opcional `--record-red` / `--tdd`) → checkbox `[X]` solo si todo pasa.",
       "scripts": [],
       "invariants_count": 6
     },
@@ -4398,7 +4398,7 @@
     {
       "id": "view-flow-4",
       "title": "Flujo 4",
-      "subtitle": "`plan_maestro.md` + `tareas.md` → `scripts/tablero.py --next --validar-deps --complejidad` → subagente por Tarea (jerarquía de 3 niveles: Orquestador -> Especialista -> Ejecutor) → Verificación Activa + `verificar-dod` (incluyendo gate TDD opcional `--record-red` / `--tdd`) → checkbox `[X]` solo si todo pasa.",
+      "subtitle": "`plan_maestro.md` + `tareas.md` → `scripts/tablero.py --validar-deps`, `--next` y `--complejidad` (por separado) → subagente por Tarea (jerarquía de 3 niveles: Orquestador -> Especialista -> Ejecutor) → Verificación Activa + `verificar-dod` (incluyendo gate TDD opcional `--record-red` / `--tdd`) → checkbox `[X]` solo si todo pasa.",
       "category": "vista",
       "targetViewId": "flow-4"
     },
