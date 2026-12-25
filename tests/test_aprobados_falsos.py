@@ -106,41 +106,32 @@ class TestSuite(Temporal):
         self.assertEqual(verificar_dod.run_project_tests(self.root)["status"], "FAIL")
 
     @unittest.skipUnless(importlib.util.find_spec("pytest"), "necesita pytest")
-    def test_con_init_en_tests_da_fail_y_dice_el_comando(self) -> None:
+    def test_con_init_en_tests_da_fail_y_dice_como_resolverlo(self) -> None:
         self.escribir("tests/__init__.py", "")
         self.escribir("tests/fixtures/demo/test_ejemplo.py", "def test_x(): assert False\n")
         self.escribir("tests/base.py", "import unittest\nclass Base(unittest.TestCase): pass\n")
         self.escribir("tests/test_a.py", "from base import Base\nclass TestA(Base):\n    def test_x(self): pass\n")
         with redirect_stdout(io.StringIO()) as salida:
             self.assertEqual(verificar_dod.main(["--root", str(self.root), "--tarea", "T1"]), 1)
-        self.assertIn("no encuentra base de tests/", salida.getvalue())
-        sugerido = re.search(r'--test-cmd "python\S* (.+?)"', salida.getvalue())[1]
-        res = verificar_dod.run_project_tests(self.root, test_cmd=f"{PY} {sugerido}")
-        self.assertEqual(res["status"], "PASS", res["output_summary"])
-
-    @unittest.skipUnless(importlib.util.find_spec("pytest"), "necesita pytest")
-    def test_desde_una_subcarpeta_avisa_y_basta_agregar_tests_a_pythonpath(self) -> None:
-        self.escribir("src/app_demo.py", "")
-        self.escribir("tests/ayuda.py", "")
-        self.escribir("tests/unit/test_a.py", "import app_demo, ayuda\ndef test_x(): pass\n")
-        self.escribir("pytest.ini", "[pytest]\npythonpath = src\n")
-        res = verificar_dod.run_project_tests(self.root)
-        self.assertEqual((res["status"], "no encuentra ayuda de tests/" in res.get("aviso", "")), ("FAIL", True), res["output_summary"])
-        self.escribir("pytest.ini", "[pytest]\npythonpath = . src tests\n")
+        self.assertIn("importalo como tests.base", salida.getvalue())
+        self.escribir("tests/test_a.py", "from tests.base import Base\nclass TestA(Base):\n    def test_x(self): pass\n")
         res = verificar_dod.run_project_tests(self.root)
         self.assertEqual((res["status"], "aviso" in res), ("PASS", False), res["output_summary"])
 
     @unittest.skipUnless(importlib.util.find_spec("pytest"), "necesita pytest")
-    def test_el_remedio_no_tapa_un_modulo_roto_de_la_raiz(self) -> None:
-        self.escribir("calc.py", "def suma(a, b): return a - b\n")
-        self.escribir("tests/calc.py", "def suma(a, b): return a + b\n")
+    def test_el_remedio_sirve_en_una_subcarpeta_y_no_tapa_un_modulo_roto(self) -> None:
+        self.escribir("pytest.ini", "[pytest]\npythonpath = src\n")
+        self.escribir("src/calc.py", "def suma(a, b): return a - b\n")
+        self.escribir("tests/calc.py", "def suma(a, b): return a + b\n")  # doble de prueba
         self.escribir("tests/ayuda.py", "")
-        self.escribir("tests/unit/test_a.py", "import ayuda, calc\ndef test_x(): assert calc.suma(2, 2) == 4\n")
-        res = verificar_dod.run_project_tests(self.root)
-        self.assertEqual((res["status"], "--test-cmd" in res["aviso"]), ("FAIL", False), res["output_summary"])
-        self.escribir("pytest.ini", f"[pytest]\n{re.search('`(.+?)`', res['aviso'])[1]}\n")
-        res = verificar_dod.run_project_tests(self.root)
-        self.assertEqual((res["status"], res["conteo"]["corridos"], "aviso" in res), ("FAIL", 1, False), res["output_summary"])
+        prueba = "import calc\n{}\ndef test_x(): assert calc.suma(2, 2) == {}\n"
+        for importa, resultado, status, avisa in (
+            ("import ayuda", 0, "FAIL", True), ("import tests.ayuda", 0, "PASS", False), ("import tests.ayuda", 40, "FAIL", False),
+        ):
+            with self.subTest(importa=importa, resultado=resultado):
+                self.escribir("tests/unit/test_a.py", prueba.format(importa, resultado))
+                res = verificar_dod.run_project_tests(self.root)
+                self.assertEqual((res["status"], "como tests.ayuda" in res.get("aviso", "")), (status, avisa), res["output_summary"])
 
     @unittest.skipUnless(importlib.util.find_spec("pytest"), "necesita pytest")
     def test_una_omitida_por_un_modulo_de_tests_no_es_pass(self) -> None:
@@ -149,6 +140,7 @@ class TestSuite(Temporal):
         self.escribir("tests/en_la_raiz.py", "")
         self.escribir("en_la_raiz.py", "import libreria_externa\n")
         self.escribir("tests/redis_demo/test_b.py", "def test_x(): pass\n")  # carpeta de pruebas, no modulo
+        self.escribir("tests/redis_demo/fabricas.py", "")
         casos = {
             "pytest.importorskip('ayuda')": "FAIL",
             "pytest.importorskip('ayuda', reason='sin ayuda')": "FAIL",
@@ -158,6 +150,7 @@ class TestSuite(Temporal):
             "pytest.importorskip('libreria_externa', reason='opcional')": "PASS",
             "pytest.importorskip('con_externa', reason='opcional')": "PASS",
             "pytest.importorskip('en_la_raiz', reason='opcional')": "PASS",
+            "pytest.importorskip('redis_demo')": "PASS",
             "pytest.importorskip('redis_demo.cliente')": "PASS",
             "pytest.skip('hoy no', allow_module_level=True)": "PASS",
         }

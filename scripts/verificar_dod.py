@@ -516,11 +516,10 @@ def _avisar_modulos(resultado: dict[str, Any], salida: str, tests_dir: Path) -> 
     Eso pasa si una prueba se omitio con `importorskip` por un modulo que esta suelto en tests/: quedaria sin correr.
     """
     def es_de_tests(modulo: str) -> bool:
-        """Una carpeta con solo pruebas (tests/redis/) no es un modulo: el que falta es la libreria."""
+        """Si la carpeta tiene pruebas (tests/redis/) no es un modulo de ayuda: el que falta es la libreria."""
         ruta = tests_dir.joinpath(*modulo.split("."))
-        return ruta.with_name(f"{ruta.name}.py").is_file() or any(
-            f.stat().st_size > 0 if f.name == "__init__.py" else not re.fullmatch(r"(test_.*|.*_test|conftest)\.py", f.name)
-            for f in ruta.glob("*.py"))
+        return ruta.with_name(f"{ruta.name}.py").is_file() or (
+            any(f.name != "__init__.py" or f.stat().st_size for f in ruta.glob("*.py")) and not any(next(ruta.rglob(p), None) for p in ("test_*.py", "*_test.py")))
 
     salida = re.sub(r"\x1b\[[0-9;]*m", "", salida)
     root = tests_dir.parent
@@ -538,15 +537,9 @@ def _avisar_modulos(resultado: dict[str, Any], salida: str, tests_dir: Path) -> 
             resultado["status"] = "FAIL"
             avisos.append("hay pruebas omitidas por eso, asi que no cuenta como PASS")
     if sueltos:
-        def nombres(carpeta: Path) -> set[str]:
-            return {r.stem for r in carpeta.iterdir() if r.is_dir() or r.suffix == ".py"} - {"__init__", "__pycache__", "conftest"}
-
-        remedio = "pon en tu configuracion de pytest `pythonpath = . tests` (si ya tienes otras carpetas, entre las dos)"
-        if not nombres(root) & nombres(tests_dir):  # el comando pone tests/ delante: con nombres repetidos taparia la raiz
-            ignorar = "".join(f" --ignore-glob=*/{c}/*" for c in sorted(CARPETAS_SIN_PRUEBAS) if any(tests_dir.rglob(c)))
-            python = Path(sys.executable).name.removesuffix(".exe")
-            remedio = f'cierra con --test-cmd "{python} -m pytest -o pythonpath=tests tests{ignorar}" o {remedio}'
-        avisos.insert(0, f"pytest no encuentra {', '.join(sueltos[:3])} de tests/; {remedio}")
+        # No se sugiere pythonpath ni --test-cmd: ponen tests/ delante y un doble de prueba taparia el modulo real.
+        como = ", ".join(f"tests.{m}" for m in sueltos[:3])
+        avisos.insert(0, f"pytest no encuentra {', '.join(sueltos[:3])} de tests/; en las pruebas, importalo como {como}")
     if avisos:
         resultado["aviso"] = ". ".join(avisos)
 
