@@ -877,12 +877,12 @@ def cargar_grafo_tablero(r: dict) -> dict:
     for archivo in sorted(r["fases"].glob("F*.md")):
         lineas = archivo.read_text(encoding="utf-8").splitlines()
         en_indice_fase = False
-        en_bloque_codigo = False
+        fuera = {i for i, _ in _fuera_de_codigo(lineas)}
         fase_actual = None
         sf_actual = None
         tarea_actual = None
 
-        for linea in lineas:
+        for i, linea in enumerate(lineas):
             stripped = linea.strip()
             if stripped == MARCA_FASE_INICIO:
                 en_indice_fase = True
@@ -893,13 +893,7 @@ def cargar_grafo_tablero(r: dict) -> dict:
             if en_indice_fase:
                 continue
 
-            if stripped.startswith("```"):
-                en_bloque_codigo = not en_bloque_codigo
-                if tarea_actual is not None:
-                    tarea_actual["body_lines"].append(linea)
-                continue
-
-            if not en_bloque_codigo:
+            if i in fuera:
                 mf = PATRON_FASE.match(linea)
                 if mf and fase_actual is None:
                     num = int(mf.group(2))
@@ -972,7 +966,7 @@ def cargar_grafo_tablero(r: dict) -> dict:
             if tarea_actual is not None:
                 tarea_actual["body_lines"].append(linea)
                 ma = PATRON_ACCION.match(linea)
-                if ma and not en_bloque_codigo:
+                if ma and i in fuera:
                     tarea_actual["acciones"].append({"estado": ma.group(1)})
 
     nodes = {}
@@ -1298,7 +1292,7 @@ def agregar_nota_tarea(r: dict, tarea_id: str, mensaje: str, timestamp: str = No
             texto_orig = archivo.read_text(encoding="utf-8")
             lineas = texto_orig.splitlines()
             en_indice_fase = False
-            en_bloque_codigo = False
+            fuera = {i for i, _ in _fuera_de_codigo(lineas)}
             tarea_idx = None
 
             for i, linea in enumerate(lineas):
@@ -1311,10 +1305,7 @@ def agregar_nota_tarea(r: dict, tarea_id: str, mensaje: str, timestamp: str = No
                     continue
                 if en_indice_fase:
                     continue
-                if stripped.startswith("```"):
-                    en_bloque_codigo = not en_bloque_codigo
-                    continue
-                if en_bloque_codigo:
+                if i not in fuera:
                     continue
 
                 mt = PATRON_TAREA.match(linea)
@@ -1327,13 +1318,9 @@ def agregar_nota_tarea(r: dict, tarea_id: str, mensaje: str, timestamp: str = No
 
             # Determinar el fin del bloque de la Tarea (antes de #### / ### / ## / --- / EOF)
             end_idx = len(lineas)
-            en_bloque_codigo = False
             for j in range(tarea_idx + 1, len(lineas)):
                 stripped = lineas[j].strip()
-                if stripped.startswith("```"):
-                    en_bloque_codigo = not en_bloque_codigo
-                    continue
-                if en_bloque_codigo:
+                if j not in fuera:
                     continue
                 if (
                     PATRON_TAREA.match(lineas[j])
@@ -1346,13 +1333,9 @@ def agregar_nota_tarea(r: dict, tarea_id: str, mensaje: str, timestamp: str = No
                     break
 
             notas_idx = None
-            en_bloque_codigo = False
             for j in range(tarea_idx + 1, end_idx):
                 stripped = lineas[j].strip()
-                if stripped.startswith("```"):
-                    en_bloque_codigo = not en_bloque_codigo
-                    continue
-                if en_bloque_codigo:
+                if j not in fuera:
                     continue
                 if PATRON_NOTAS_EJECUCION.match(lineas[j]):
                     notas_idx = j

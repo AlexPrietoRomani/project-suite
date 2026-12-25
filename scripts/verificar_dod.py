@@ -152,7 +152,7 @@ def check_visual_gate(root: Path, visual_evidence: str | None = None) -> dict[st
     }
     changed: list[str] = []
     for cmd in (
-        ["git", "diff", "--name-only", "-z", "HEAD"],
+        ["git", "diff", "--name-only", "--relative", "-z", "HEAD"],
         ["git", "ls-files", "-z", "--others", "--exclude-standard"],
     ):
         try:
@@ -403,7 +403,10 @@ def contar_tests(salida: str) -> dict[str, int] | None:
 
     go = re.findall(r"^(ok|FAIL)\s+\S+\s+(?:\(cached\)|[\d.]+s|\[(?:build|setup) failed\])(.*)$", limpia, re.M)
     if go:
-        pasan = len(re.findall(r"^--- PASS:", limpia, re.M)) or sum(e == "ok" and "no tests" not in r for e, r in go)
+        if re.search(r"^--- (?:PASS|SKIP):", limpia, re.M):  # con -v hay una linea por prueba
+            pasan = len(re.findall(r"^--- PASS:", limpia, re.M))
+        else:
+            pasan = sum(e == "ok" and "no tests" not in resto for e, resto in go)
         rotos = sum(estado == "FAIL" for estado, _ in go)
         fallan = max(len(re.findall(r"^--- FAIL:", limpia, re.M)), rotos)
         return {"corridos": pasan + fallan, "fallidos": fallan, "omitidos": len(re.findall(r"^--- SKIP:", limpia, re.M))}
@@ -414,8 +417,10 @@ def contar_tests(salida: str) -> dict[str, int] | None:
         return {"corridos": pasan + fallan, "fallidos": fallan, "omitidos": omitidos}
 
     # mocha: `  3 passing (5ms)` / `  1 failing`; bun: ` 3 pass` / ` 1 fail` y `Ran 4 tests across 1 file.`
-    corto = {k: int(n) for n, k in re.findall(r"^\s+(\d+) (passing|failing|pending)\b", limpia, re.M)}
-    if not corto and re.search(r"^Ran \d+ tests? across ", limpia, re.M):
+    corto = {}
+    if re.search(r"^\s+\d+ passing \(\d+\w+\)$", limpia, re.M):
+        corto = {k: int(n) for n, k in re.findall(r"^\s+(\d+) (passing|failing|pending)\b", limpia, re.M)}
+    elif re.search(r"^Ran \d+ tests? across ", limpia, re.M):
         corto = {f"{k}ing": int(n) for n, k in re.findall(r"^\s*(\d+) (pass|fail|skip)$", limpia, re.M)}
     if corto:
         fallan = corto.get("failing", 0)
@@ -474,13 +479,13 @@ def _resultado_tests(comando: str, returncode: int, salida: str) -> dict[str, An
     }
 
 
-def _invisibles_para_unittest(tests_dir: Path) -> list[str]:
+def _invisibles_para_unittest(tests_dir: Path, con_dudas: bool = False) -> list[str]:
     """Archivos de prueba que `unittest discover` no corre: estilo pytest o subcarpeta sin __init__.py."""
     def es_unittest(clase: ast.ClassDef, locales: dict[str, ast.ClassDef]) -> bool:
-        """Una base importada se da por unittest: no se puede saber sin ejecutar."""
+        """Sin ejecutar no se sabe qué es una base importada: cuenta como unittest salvo `con_dudas`."""
         bases = [ast.unparse(b) for b in clase.bases]
-        return any(b not in locales or b != clase.name and es_unittest(locales[b], locales)
-                   for b in bases if b != "object")
+        return any(b != clase.name and es_unittest(locales[b], locales) if b in locales
+                   else b.endswith("TestCase") or not con_dudas for b in bases if b != "object")
 
     fuera: list[str] = []
     for ruta in sorted({*tests_dir.rglob("test_*.py"), *tests_dir.rglob("*_test.py")}):
@@ -554,7 +559,7 @@ def run_project_tests(
 
     # unittest corre tambien donde no hay pytest y arranca antes; pytest, solo si unittest dejaria pruebas fuera.
     fuera = _invisibles_para_unittest(tests_dir)
-    if fuera and importlib.util.find_spec("pytest"):
+    if _invisibles_para_unittest(tests_dir, con_dudas=True) and importlib.util.find_spec("pytest"):
         cmd = [sys.executable, "-m", "pytest", "tests", *(f"--ignore-glob=*/{c}/*" for c in sorted(CARPETAS_SIN_PRUEBAS))]
     else:
         cmd = [sys.executable, "-m", "unittest", "discover", "-s", "tests"]

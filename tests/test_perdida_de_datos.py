@@ -95,6 +95,15 @@ class TestTablero(_Consumidor):
                     f"{bloque}\n\n#### [ ] T1.1.2 — D\n  - [ ] b\n")
                 self.assertIn("## [/] Fase 1", texto)
 
+    def test_next_y_validar_deps_ven_lo_que_sigue_a_un_bloque_en_linea(self) -> None:
+        (self.root / "docs/task/fases/F01-alfa.md").write_text(
+            "## [ ] Fase 1 — A\n\n### [ ] SF1.1 — B\n\n#### [X] T1.1.1 — C\n\n```python x.py```\n\n"
+            "#### [ ] T1.1.2 — D\n- **Depende de:** T9.9.9\n", encoding="utf-8")
+        tareas = tablero.cargar_grafo_tablero(self.r)["tareas"]
+        self.assertEqual(tareas["T1.1.2"]["deps"], ["T9.9.9"])
+        archivo = tablero.agregar_nota_tarea(self.r, "T1.1.2", "una nota")
+        self.assertIn("una nota", archivo.read_text(encoding="utf-8"))
+
     def test_un_estado_apartado_viejo_no_impide_cerrar(self) -> None:
         wt = self.abrir("F01")
         (wt / ".project-suite").mkdir(exist_ok=True)

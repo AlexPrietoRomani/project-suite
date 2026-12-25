@@ -24,12 +24,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from locks import FileLock, LockBusyError, atomic_write_text  # noqa: E402
+from tablero import _fuera_de_codigo  # noqa: E402
 
 REGISTRO = Path("docs") / "mediciones" / "registro.jsonl"
 TEXTOS = ("id", "clave", "unidad", "datos", "fase", "commit", "comando", "fecha")
 PATRON_CLAVE = re.compile(r"[a-z0-9][a-z0-9_./:-]*")
-PATRON_DECLARACION = re.compile(  # el resto de la línea y su sublista
-    r"^([ \t]*)(?:[-*][ \t]+)?\*\*Mediciones:\*\*[ \t]*(.*(?:\n\1[ \t]+[-*][ \t].*)*)", re.MULTILINE)
+PATRON_DECLARACION = re.compile(r"([ \t]*)([-*+][ \t]+)?\*\*Mediciones:\*\*(.*)")
+PATRON_FIN = re.compile(r"\s*(?:[-*+]\s+)?\*\*[^*]+:\*\*|\s*#|\s*---")
 MAX_LINEAS = 50
 
 
@@ -197,11 +198,20 @@ def verificar(raiz: Path) -> tuple[list[str], list[str]]:
 
 
 def claves_declaradas(texto: str) -> tuple[list[str], list[str]]:
-    """Claves entre comillas invertidas de las líneas `**Mediciones:**` de una Fase, y las líneas mal escritas."""
+    """Claves entre comillas invertidas de cada `**Mediciones:**` y su lista, y las declaraciones sin ninguna."""
+    lineas = [linea for _, linea in _fuera_de_codigo(texto.splitlines())]
     claves, malas = [], []
-    for _, resto in PATRON_DECLARACION.findall(re.sub(r"^\s*```.*?^\s*```", "", texto, flags=re.MULTILINE | re.DOTALL)):
+    for i, linea in enumerate(lineas):
+        if not (inicio := PATRON_DECLARACION.match(linea)):
+            continue
+        sangria, vineta, resto = inicio.groups()
+        for sigue in lineas[i + 1:]:
+            hermana = vineta and re.match(r"[-*+]\s", sigue.lstrip()) and len(sigue) - len(sigue.lstrip()) <= len(sangria)
+            if PATRON_FIN.match(sigue) or hermana or not sigue.strip() and resto.strip():
+                break
+            resto += " " + sigue
         halladas = re.findall(r"`([^`]+)`", resto)
-        if not halladas and resto.strip().rstrip(".").lower() not in ("", "ninguna", "no aplica", "-", "—"):
+        if not halladas and resto.strip().rstrip(".").lower() not in ("ninguna", "no aplica", "-", "—"):
             malas.append(resto.strip())
         claves.extend(halladas)
     return list(dict.fromkeys(claves)), malas
@@ -213,13 +223,16 @@ def comprobar_fase(raiz: Path, fase: str, texto_fase: str) -> dict:
     claves, malas = claves_declaradas(texto_fase)
     if not claves and not malas:
         return {"status": "SKIP", "message": f"{fase} no declaró mediciones"}
+    if not claves and not any(malas):
+        return {"status": "SKIP", "sin_comprobar": True,
+                "message": f"{fase} tiene **Mediciones:** sin claves; escríbelas o pon «ninguna»"}
     if not (raiz / REGISTRO).is_file():
         return {"status": "SKIP", "sin_comprobar": True,
                 "message": f"{fase} declaró mediciones y el repo no tiene {REGISTRO.as_posix()}"}
     errores, _ = verificar(raiz)
     medidas = {f["clave"] for f in leer(raiz)[0] if normalizar_fase(f["fase"]) == fase}
     errores += [f"{fase} declaró {clave} y no está en el registro" for clave in claves if clave not in medidas]
-    errores += [f"clave sin comillas invertidas en '**Mediciones:** {mala}'" for mala in malas]
+    errores += [f"clave sin comillas invertidas en '**Mediciones:** {mala}'" for mala in malas if mala]
     if errores:
         return {"status": "FAIL", "message": "; ".join(errores)}
     return {"status": "PASS", "message": f"{len(claves)} declaradas y registradas"}

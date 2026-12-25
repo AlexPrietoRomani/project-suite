@@ -137,13 +137,21 @@ class TestMediciones(_Consumidor):
         casos = {
             "- **Mediciones:**\n  - `a.x`\n  - `b.y`\n- **Entregable:** `foo.py`": ["a.x", "b.y"],
             "- **Mediciones:** `a.x`,\n  - `b.y`": ["a.x", "b.y"],
-            "- **Mediciones:**\n- **Entregable:** `foo.py`": [],
-            "  - **Mediciones:**\n  - **Entregable:** `foo.py`": [],
+            "**Mediciones:**\n- `a.x`\n- `b.y`\n\n- `foo.py`": ["a.x", "b.y"],
+            "- **Mediciones:**\n\n  - `a.x` con una nota\n    larga\n  - `b.y`\n## Otra `foo.py`": ["a.x", "b.y"],
+            "- **Mediciones:** `a.x`,\n  `b.y`\n- Ver `foo.py`": ["a.x", "b.y"],
+            "```x```\n- **Mediciones:** `a.x`\n```\n`foo.py`\n```": ["a.x"],
+            "- **Mediciones:** ninguna": [],
             "**Mediciones:** `a.x`\n\n- `foo.py`": ["a.x"],
         }
         for texto, claves in casos.items():
             with self.subTest(texto):
                 self.assertEqual(mediciones.claves_declaradas(texto), (claves, []))
+
+    def test_una_declaracion_vacia_queda_sin_comprobar(self) -> None:
+        for texto in ("- **Mediciones:**\n- **Entregable:** `foo.py`", "  - **Mediciones:**\n  - **Entregable:** `foo.py`"):
+            self.assertEqual(mediciones.claves_declaradas(texto), ([], [""]))
+            self.assertTrue(mediciones.comprobar_fase(self.root, "F01", texto)["sin_comprobar"])
 
     def test_coma_decimal_se_rechaza_y_negativo_con_exponente_entra(self) -> None:
         self.assertIn("punto decimal", self.medir(valor="3,1").stderr)

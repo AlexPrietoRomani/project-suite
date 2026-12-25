@@ -1,4 +1,4 @@
-# Arquitectura — project-suite (v1.20.1)
+# Arquitectura — project-suite (v1.20.2)
 
 > Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).
 >
@@ -43,7 +43,7 @@ flowchart TB
         U1["👤 Desarrollador\n(Claude Code / opencode / Antigravity / Codex)"]
     end
 
-    subgraph Sistema["🖥️ project-suite v1.20.1"]
+    subgraph Sistema["🖥️ project-suite v1.20.2"]
         PLUGIN["Skills + Comandos + Hooks + Compiladores HTML"]
     end
 

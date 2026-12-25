@@ -1,6 +1,6 @@
 {
   "name": "@alexprietoromani/project-suite",
-  "version": "1.20.1",
+  "version": "1.20.2",
   "description": "Spec-driven project scaffolder/governor: plan first, build in phases, enforce quality gates. 25 skills, 8 commands, works with Claude Code, OpenAI Codex, and opencode.",
   "keywords": [
     "opencode-plugin",

@@ -86,7 +86,10 @@ class TestSuite(Temporal):
         self.escribir("tests/test_a.py", "import unittest\nclass B: pass\nclass TestX(B):\n    def test_y(self): assert False\n")
         self.escribir("tests/test_b.py", "import unittest\nclass B(unittest.TestCase): pass\nclass TestX(B): pass\n")
         self.escribir("tests/fixtures/demo/test_demo.py", "def test_x():\n    assert False\n")
+        self.escribir("tests/test_c.py", "from base import Base\nclass TestX(Base): pass\n")
+        self.escribir("tests/test_d.py", "from base import DemoTestCase\nclass TestX(DemoTestCase): pass\n")
         self.assertEqual(verificar_dod._invisibles_para_unittest(tests), ["test_a.py"])
+        self.assertEqual(verificar_dod._invisibles_para_unittest(tests, con_dudas=True), ["test_a.py", "test_c.py"])
 
     def test_una_mutacion_en_curso_no_deja_cerrar(self) -> None:
         self.escribir(f"{mutar.RESPALDO_REL.as_posix()}/estado.json", "{}")
@@ -119,6 +122,7 @@ class TestSuite(Temporal):
         git(self.root, "commit", "-qm", "base")
         self.escribir("docs/a.html", "<!-- source-sha256: def -->")
         self.assertEqual(verificar_dod.check_visual_gate(self.root)["status"], "SKIP")
+        self.assertEqual(verificar_dod.check_visual_gate(self.root / "docs")["status"], "SKIP", "proyecto en subcarpeta")
 
     def test_sin_pytest_falla_si_unittest_deja_archivos_fuera(self) -> None:
         self.escribir("tests/test_ok.py", TEST_CASE.format(cuerpo="pass"))
@@ -151,6 +155,8 @@ class TestSuite(Temporal):
             "error: could not compile `x` (test) due to 1 previous error\n": (0, 1, 0),
             "[ FAIL 1 | WARN 0 | SKIP 2 | PASS 7 ]\n": (8, 1, 2),
             "--- FAIL: TestA (0.00s)\n    a_test.go:5: mal\nFAIL\nFAIL\tdemo\t0.2s\nok  \tdemo/b\t(cached)\n": (2, 1, 0),
+            "--- SKIP: TestA (0.00s)\nok  \tdemo\t0.2s\n": (0, 0, 1),
+            "  3 passing records\n1 failed in 0.10s\n": (1, 1, 0),
             "FAIL\tdemo [build failed]\n": (1, 1, 0),
             "ok  \tdemo\t0.1s [no tests to run]\n": (0, 0, 0),
             "  3 passing (5ms)\n  1 pending\n  2 failing\n": (5, 2, 1),
