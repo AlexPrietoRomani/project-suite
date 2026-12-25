@@ -139,8 +139,10 @@ class TestSuite(Temporal):
         self.escribir("tests/con_externa.py", "import libreria_externa\n")
         self.escribir("tests/en_la_raiz.py", "")
         self.escribir("en_la_raiz.py", "import libreria_externa\n")
-        self.escribir("tests/redis_demo/test_b.py", "def test_x(): pass\n")  # carpeta de pruebas, no modulo
-        self.escribir("tests/redis_demo/fabricas.py", "")
+        self.escribir("tests/redis_demo/ajustes.py", "")  # se llama como la libreria que falta
+        self.escribir("tests/en_src.py", "")
+        self.escribir("src/en_src.py", "")
+        self.escribir("tests/otra/test_b.py", "def test_x(): pass\n")
         casos = {
             "pytest.importorskip('ayuda')": "FAIL",
             "pytest.importorskip('ayuda', reason='sin ayuda')": "FAIL",
@@ -152,6 +154,8 @@ class TestSuite(Temporal):
             "pytest.importorskip('en_la_raiz', reason='opcional')": "PASS",
             "pytest.importorskip('redis_demo')": "PASS",
             "pytest.importorskip('redis_demo.cliente')": "PASS",
+            "pytest.importorskip('en_src')": "PASS",
+            "a = pytest.importorskip('math'), pytest.importorskip('ayuda')": "PASS",  # no se sabe cual fue
             "pytest.skip('hoy no', allow_module_level=True)": "PASS",
         }
         archivos = {f"import pytest\n{linea}\ndef test_x(): assert False\n": v for linea, v in casos.items()}

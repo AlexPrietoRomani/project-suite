@@ -487,14 +487,14 @@ def _pedidos_con_importorskip(salida: str, root: Path) -> list[str]:
             arbol = ast.parse((root / archivo).read_text(encoding="utf-8-sig"))
         except (OSError, ValueError, SyntaxError):
             continue
-        for nodo in ast.walk(arbol):
-            if (isinstance(nodo, ast.Call) and ast.unparse(nodo.func).split(".")[-1] == "importorskip"
-                    and nodo.lineno <= int(linea) <= nodo.end_lineno):
-                argumentos = {"modname": nodo.args[0]} if nodo.args else {}
-                argumentos.update({k.arg: k.value for k in nodo.keywords})
-                nombre = argumentos.get("modname")
-                if len(nodo.args) < 2 and "minversion" not in argumentos and isinstance(nombre, ast.Constant):
-                    pedidos.append(str(nombre.value))
+        llamadas = [n for n in ast.walk(arbol) if isinstance(n, ast.Call) and n.lineno <= int(linea) <= n.end_lineno
+                    and ast.unparse(n.func).split(".")[-1] == "importorskip"]
+        if len(llamadas) != 1:
+            continue  # con dos en la misma linea no se sabe cual omitio
+        argumentos = {k.arg: k.value for k in llamadas[0].keywords}
+        nombre = argumentos.get("modname", *llamadas[0].args[:1])
+        if len(llamadas[0].args) < 2 and "minversion" not in argumentos and isinstance(nombre, ast.Constant):
+            pedidos.append(str(nombre.value))
     return list(dict.fromkeys(pedidos))
 
 
@@ -515,14 +515,15 @@ def _avisar_modulos(resultado: dict[str, Any], salida: str, tests_dir: Path) -> 
 
     Eso pasa si una prueba se omitio con `importorskip` por un modulo que esta suelto en tests/: quedaria sin correr.
     """
+    root = tests_dir.parent
+
     def es_de_tests(modulo: str) -> bool:
-        """Si la carpeta tiene pruebas (tests/redis/) no es un modulo de ayuda: el que falta es la libreria."""
-        ruta = tests_dir.joinpath(*modulo.split("."))
-        return ruta.with_name(f"{ruta.name}.py").is_file() or (
-            any(f.name != "__init__.py" or f.stat().st_size for f in ruta.glob("*.py")) and not any(next(ruta.rglob(p), None) for p in ("test_*.py", "*_test.py")))
+        """Solo un archivo suelto: una carpeta puede llamarse como una libreria que falta, y src/ es el codigo real."""
+        ruta = Path(*modulo.split("."))
+        en_src = (root / "src" / ruta).exists() or (root / "src" / f"{ruta}.py").exists()
+        return (tests_dir / f"{ruta}.py").is_file() and not en_src
 
     salida = re.sub(r"\x1b\[[0-9;]*m", "", salida)
-    root = tests_dir.parent
     avisos: list[str] = []
     if resultado["status"] == "FAIL":
         faltan = list(dict.fromkeys(re.findall(r"No module named '([\w.]+)'", salida)))
