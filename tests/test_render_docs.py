@@ -670,7 +670,8 @@ class TestVisor(unittest.TestCase):
         self.assertIn("const abierto=!id||innerWidth>1000;", plantilla)
         self.assertIn(".toc details summary{min-height:44px;padding:10px 8px;cursor:pointer}", plantilla)
         self.assertIn("Ajustado al ancho; toca Ampliar para leerlo", plantilla)
-        self.assertIn("if(cabeER){fig._entero=r;", plantilla)
+        self.assertIn("if(cabeER){fig._entero=r;fig._leer=min;", plantilla)
+        self.assertIn("if(f._leer>Z)", plantilla)  # Ampliar lo abre legible
         self.assertIn("cabeER?ancho/r.w:", plantilla)
 
 
