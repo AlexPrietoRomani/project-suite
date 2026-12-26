@@ -60,7 +60,7 @@ Ejecuta el Definition of Done (DoD) de una Tarea del Plan Maestro y reporta pass
 
 11. **Veredicto.** Consolida el resultado por item y decide si la Tarea puede cerrarse.
 
-Para validación de UI/frontend sin Playwright MCP, usa `node scripts/browser_check.mjs inspect <url>` o `flow`. El gate diferencial `--visual-evidence <archivo>` de `verificar_dod.py` pide el JSON de `browser_check.mjs … --out-json <archivo>` y se activa cuando hay cambios sin commitear en archivos UI (`*.html|*.css|*.tsx|*.jsx|*.astro|*.vue|*.svelte`); con el árbol limpio queda sin comprobar.
+Para validación de UI/frontend sin Playwright MCP, usa `node scripts/browser_check.mjs inspect <url>` o `flow`. El gate diferencial `--visual-evidence <archivo>` de `verificar_dod.py` pide el JSON de `browser_check.mjs … --out-json <archivo>` y se activa cuando hay cambios sin commitear en archivos UI (`*.html|*.css|*.tsx|*.jsx|*.astro|*.vue|*.svelte`); con el árbol limpio queda sin comprobar. Si además sale un `AVISO` de capturas, haz la revisión en pantalla de `frontend-standards` o repite el aviso al reportar: no cambia el veredicto.
 
 ## Reglas / Salida
 

@@ -6,10 +6,13 @@
 //   - checkSpecWriteGuard: block edits to the specs after planning.
 //   - runPostEditLint: fast lint of the file just written.
 //   - evaluateStopGate: warn/block when the board or architecture drifted.
+// Both also refresh docs/index.html in the background (refreshDocsViewer).
 
+const crypto = require('crypto');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const { hasPlan, isProjectSuiteRepo, mainCheckout } = require('./project-suite-config');
 
 const PROTECTED_SPECS = [
@@ -229,6 +232,7 @@ function runPostEditLint(repoRoot, filePath, config, runner) {
   } catch (e) {
     process.stderr.write(`project-suite: runPostEditGraphSync fallo: ${String((e && e.message) || e)}\n`);
   }
+  if (/\.(md|sql)$/i.test(filePath)) refreshDocsViewer(repoRoot, config);
   if (!config || !config.hooks || config.hooks.postEditLint === false) {
     return { ok: true, skipped: true };
   }
@@ -278,10 +282,55 @@ function runPython(repoRoot, config, args, timeout) {
   return result;
 }
 
+// Rebuilds docs/index.html in a detached process, so neither the edit nor the stop waits for it.
+// Only where the repo already has the viewer: creating it is the user's call. The script itself decides
+// whether anything changed and allows one run at a time. Returns what the previous run complained about.
+function refreshDocsViewer(repoRoot, config, launch = spawn) {
+  try {
+    const page = fs.openSync(path.join(repoRoot, 'docs', 'index.html'), 'r');
+    const head = Buffer.alloc(400);
+    try {
+      fs.readSync(page, head, 0, head.length, 0);
+    } finally {
+      fs.closeSync(page);
+    }
+    const script = resolveScript(repoRoot, 'render_docs.py');
+    if (!script || !head.toString('utf8').includes('generado por render_docs.py')) return '';
+
+    const key = crypto.createHash('sha1').update(path.resolve(repoRoot)).digest('hex').slice(0, 16);
+    const logFile = path.join(os.tmpdir(), `project-suite-visor-${key}.log`);
+    let previous = '';
+    try {
+      previous = fs.readFileSync(logFile, 'utf8').replace(/\0/g, '').trim();
+    } catch (e) { /* first run */ }
+    const start = (bin) => {
+      const log = fs.openSync(logFile, 'w');
+      const child = launch(bin, [script, '--root', repoRoot, '--fondo'], {
+        cwd: repoRoot, detached: true, windowsHide: true, stdio: ['ignore', 'ignore', log],
+      });
+      fs.closeSync(log); // the child keeps its own copy
+      child.on('error', (error) => {
+        if (error.code === 'ENOENT' && bin === 'python' && process.platform !== 'win32') return start('python3');
+        try {
+          fs.writeFileSync(logFile, `${error.message}. Revisa pythonBin en .project-suite/config.json.`);
+        } catch (e) { /* nothing else to tell */ }
+        return undefined;
+      });
+      child.unref();
+    };
+    start(resolvePythonBin(config, repoRoot));
+    return previous.split(/\r?\n/).pop().slice(0, 300);
+  } catch (e) {
+    return ''; // no viewer here, or no temp folder: the hook goes on
+  }
+}
+
 function evaluateStopGate(repoRoot, config, alreadyContinued = false) {
   if (alreadyContinued === true) return { action: 'allow' };
-  if (config && config.hooks && config.hooks.stopGate === 'off') return { action: 'allow' };
   if (!isProjectSuiteRepo(repoRoot)) return { action: 'allow' };
+  // Also catches .md files changed outside the agent: git pull, another editor.
+  const viewerError = refreshDocsViewer(repoRoot, config);
+  if (config && config.hooks && config.hooks.stopGate === 'off') return { action: 'allow' };
 
   const reasons = [];
   let unchecked = '';
@@ -316,6 +365,9 @@ function evaluateStopGate(repoRoot, config, alreadyContinued = false) {
     }
   }
 
+  if (viewerError) {
+    unchecked = `${unchecked} docs/index.html no se pudo actualizar: ${viewerError}`.trim();
+  }
   if (reasons.length === 0) return unchecked ? { action: 'warn', reason: unchecked } : { action: 'allow' };
   const reason = reasons.join(' ');
   const gate = (config && config.hooks && config.hooks.stopGate) || 'warn';
@@ -485,6 +537,7 @@ module.exports = {
   runPostEditLint,
   runPostEditGraphSync,
   evaluateStopGate,
+  refreshDocsViewer,
   extractPromptIdentifiers,
   buildPromptGraphContext,
   resolvePythonBin,

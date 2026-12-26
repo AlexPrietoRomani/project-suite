@@ -200,6 +200,37 @@ def check_visual_gate(root: Path, visual_evidence: str | None = None) -> dict[st
     }
 
 
+def aviso_de_capturas(root: Path, tarea_id: str, ui_files: list[str]) -> str:
+    """Qué falta de la revisión en pantalla de esta Tarea; vacío si no falta nada. Nunca cambia el veredicto.
+
+    Señales: el diff toca un archivo de UI que no es prueba, ejemplo ni documento, y en
+    `.project-suite/capturas/<tarea>/` hay `pc*`, `celular*` y `revision.md` con lo que se miró y se corrigió.
+    """
+    ajeno = re.compile(r"(^|/)(tests?|__tests__|fixtures|examples?|docs|dist|build|node_modules)/|\.(test|spec|stories)\.", re.I)
+    pantallas = [f for f in ui_files if not ajeno.search(f)]
+    if not pantallas:
+        return ""
+    rel = f".project-suite/capturas/{re.sub(r'[^A-Za-z0-9._-]+', '-', tarea_id).strip('.') or 'GLOBAL'}"
+    carpeta = root / rel
+    nota = carpeta / "revision.md"
+    texto = nota.read_text(encoding="utf-8", errors="replace").strip() if nota.is_file() else ""
+    if texto.lower().startswith("sin navegador"):
+        return f"esta pantalla no se miró: {texto.splitlines()[0]}"
+    fotos = {n: [p for p in carpeta.glob(f"{n}*") if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")] for n in ("pc", "celular")}
+    falta = [{"pc": "captura de PC (pc*.png)", "celular": "captura de celular (celular*.png)"}[n] for n, l in fotos.items() if not l]
+    if not texto:
+        falta.append("revision.md con qué se miró y qué se corrigió")
+    if falta:
+        return (f"cambia una pantalla y en {rel}/ falta: {', '.join(falta)}. "
+                "Sin navegador, escribe «Sin navegador: motivo» en revision.md")
+    cambio = max((root / f).stat().st_mtime for f in pantallas if (root / f).is_file()) if any((root / f).is_file() for f in pantallas) else 0
+    if any(max(p.stat().st_mtime for p in l) < cambio for l in fotos.values()):
+        return f"las capturas de {rel}/ son anteriores al último cambio de la pantalla"
+    if subprocess.run(["git", "check-ignore", "-q", rel + "/pc.png"], cwd=str(root), capture_output=True).returncode == 1:
+        return f"git no ignora {rel}/: las capturas pueden tener datos internos, añade .project-suite/ a .gitignore"
+    return ""
+
+
 def check_python_syntax_clean(root: Path) -> dict[str, Any]:
     """
     Compila y verifica la sintaxis de todos los archivos Python bajo carpetas clave.
@@ -296,7 +327,20 @@ def check_docs_sync(root: Path) -> dict[str, Any]:
     else:
         checks["architecture"] = "SKIP"
 
-    # 3. Verificación de bitácora de incidentes
+    # 3. Visor único: cubre todos los .md de docs/, también los que cambió un git pull. Se pone al día aquí mismo.
+    visor = root / "docs" / "index.html"
+    if visor.is_file() and "generado por render_docs.py" in visor.read_text(encoding="utf-8", errors="replace")[:400]:
+        # Sin --fondo, que se va si otro proceso trabaja: aquí el PASS exige que la página corresponda a los .md.
+        for extra in (["--check"], [], ["--check"], [], ["--check"]):  # y se mira otra vez: alguien pudo guardar entretanto
+            res = subprocess.run([sys.executable, str(script_de(root, "render_docs.py")), "--root", str(root.resolve()), *extra],
+                                 cwd=str(root), capture_output=True, text=True, encoding="utf-8", errors="replace")
+            if bool(extra) == (res.returncode == 0):  # al día, o no se pudo generar
+                break
+        checks["visor"] = "PASS" if res.returncode == 0 else "FAIL"
+        if res.returncode:
+            errors.append(f"visor: {(res.stderr.strip() or res.stdout.strip() or 'docs/index.html no se pudo actualizar')[-500:]}")
+
+    # 4. Verificación de bitácora de incidentes
     log_md = root / "docs" / "logs" / "log.md"
     log_script = root / "scripts" / "log_index.py"
     if log_md.exists() and log_script.exists():
@@ -1089,6 +1133,12 @@ def run_dod_verification(
     docs_res = check_docs_sync(root)
     board_res = check_board_sync(root)
     visual_res = check_visual_gate(root, visual_evidence=visual_evidence)
+    try:
+        aviso_capturas = aviso_de_capturas(root, tarea_id, visual_res["ui_files"])
+    except Exception:  # un aviso que falla no puede tumbar el cierre
+        aviso_capturas = ""
+    if aviso_capturas:
+        visual_res["aviso"] = aviso_capturas.encode("utf-8", "replace").decode("utf-8")
 
     items: dict[str, Any] = {
         "tests": tests_res,
@@ -1354,6 +1404,8 @@ def main(argv: list[str] | None = None) -> int:
         if "visual_gate" in items:
             visual_info = items["visual_gate"]
             print(f"  [{visual_info['status']}] Gate visual ({visual_info.get('message', '')})")
+            if visual_info.get("aviso"):
+                print(f"      * AVISO: {visual_info['aviso']}")
 
         if "mediciones" in items:
             print(f"  [{items['mediciones']['status']}] Mediciones ({items['mediciones']['message']})")

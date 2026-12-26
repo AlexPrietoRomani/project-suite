@@ -43,6 +43,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -471,6 +472,45 @@ class TestCheckVisualGate(unittest.TestCase):
             )
             self.assertEqual(report["items"]["visual_gate"]["status"], "PASS")
             self.assertEqual(report["overall_status"], "PASS")
+
+    def test_aviso_de_capturas_no_cambia_el_veredicto(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            self._make_git_repo(root)
+            (root / ".gitignore").write_text(".project-suite/\n", encoding="utf-8")
+            (root / "evidence.json").write_text('{"url": "http://localhost/"}\n', encoding="utf-8")
+
+            def cierra() -> tuple[str, str]:
+                informe = run_dod_verification(root=root, tarea_id="T1", skip_tests=True, write_receipt=False,
+                                               visual_evidence="evidence.json")
+                return informe["overall_status"], informe["items"]["visual_gate"].get("aviso", "")
+
+            (root / "nota.txt").write_text("sin pantalla\n", encoding="utf-8")
+            (root / "tests").mkdir()
+            (root / "tests" / "ejemplo.html").write_text("<p>dato de prueba</p>\n", encoding="utf-8")
+            self.assertEqual(cierra(), ("PASS", ""))
+
+            (root / "app.css").write_text("body {}\n", encoding="utf-8")
+            veredicto, aviso = cierra()
+            self.assertEqual(veredicto, "PASS")
+            for falta in ("pc*.png", "celular*.png", "revision.md"):
+                self.assertIn(falta, aviso)
+
+            carpeta = root / ".project-suite" / "capturas" / "T1"
+            carpeta.mkdir(parents=True)
+            (carpeta / "revision.md").write_text("Sin navegador: servidor sin Chrome\n", encoding="utf-8")
+            self.assertIn("no se miró", cierra()[1])
+
+            for nombre in ("pc-inicio.png", "celular-inicio.png"):
+                (carpeta / nombre).write_bytes(b"png")
+            (carpeta / "revision.md").write_text("Se miró el inicio; se corrigió un título cortado.\n", encoding="utf-8")
+            self.assertEqual(cierra(), ("PASS", ""))
+
+            os.utime(carpeta / "pc-inicio.png", (1, 1))
+            self.assertIn("anteriores", cierra()[1])
+
+            with patch("scripts.verificar_dod.aviso_de_capturas", side_effect=OSError("disco")):
+                self.assertEqual(cierra(), ("PASS", ""))
 
     def test_cli_visual_evidence_flag(self) -> None:
         """El flag CLI --visual-evidence llega a run_dod_verification."""
