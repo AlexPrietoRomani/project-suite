@@ -63,6 +63,7 @@ import subprocess
 import sqlite3
 import sys
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from urllib.parse import quote
 
 # Garantiza la importación de módulos hermanos en el directorio scripts
 SCRIPTS_DIR = Path(__file__).resolve().parent
@@ -345,6 +346,12 @@ def parse_sql_ddl(sql_text: str) -> Dict[str, Dict[str, str]]:
     return tables
 
 
+def uri_solo_lectura(ruta) -> str:
+    """URI de SQLite que no puede escribir. Una ruta de red va como `file:////servidor/…`: SQLite rechaza `file://servidor/…`."""
+    texto = quote(ruta.as_posix(), safe="/:")
+    return f"file://{'' if texto.startswith('/') else '/'}{texto}?mode=ro"
+
+
 def inspect_sqlite_schema(db_path: Path) -> Dict[str, Dict[str, str]]:
     """
     Abre una base de datos SQLite en modo lectura e inspecciona sus tablas y columnas.
@@ -361,15 +368,16 @@ def inspect_sqlite_schema(db_path: Path) -> Dict[str, Dict[str, str]]:
     result: Dict[str, Dict[str, str]] = {}
     resolved_path = db_path.resolve()
     # Utiliza URI con mode=ro para garantizar lectura estricta sin bloqueos
-    uri = f"file:{resolved_path.as_posix()}?mode=ro"
-
+    uri = uri_solo_lectura(resolved_path)
     try:
+        with resolved_path.open("rb") as f:
+            en_wal = f.read(20)[18:19] == b"\x02"
+        # Una base en modo WAL que nadie tiene abierta: sin esto, leerla deja archivos -wal y -shm en el repo.
+        if en_wal and not Path(f"{resolved_path}-wal").exists():
+            uri += "&immutable=1"
         conn = sqlite3.connect(uri, uri=True)
-    except sqlite3.Error:
-        try:
-            conn = sqlite3.connect(str(resolved_path))
-        except sqlite3.Error:
-            return {}
+    except (OSError, sqlite3.Error):
+        return {}
 
     try:
         cursor = conn.cursor()
@@ -490,6 +498,7 @@ def audit_db_coherence(
     db_md_path: Optional[Path] = None,
     sql_paths: Optional[List[Path]] = None,
     sqlite_paths: Optional[List[Path]] = None,
+    comparado: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
     """
     Audita la coherencia entre docs/db/diseno_db.md y los esquemas SQL/SQLite reales.
@@ -499,6 +508,7 @@ def audit_db_coherence(
         db_md_path (Optional[Path]): Ruta al archivo Markdown de diseño de base de datos.
         sql_paths (Optional[List[Path]]): Lista de rutas específicas de archivos SQL.
         sqlite_paths (Optional[List[Path]]): Lista de rutas específicas de bases SQLite.
+        comparado (Optional[Dict[str, Any]]): Si se pasa, recibe qué había en cada lado para comparar.
 
     Returns:
         List[Dict[str, Any]]: Lista de hallazgos estructurados con severidad y acción recomendada.
@@ -603,6 +613,8 @@ def audit_db_coherence(
             try:
                 db_schema = inspect_sqlite_schema(db_file)
                 rel_path = str(db_file.relative_to(root)) if db_file.is_relative_to(root) else str(db_file)
+                if not db_schema and comparado is not None:  # vacía o ilegible: no cuenta como comparada
+                    comparado.setdefault("sin_leer", []).append(rel_path)
                 for t_name, cols in db_schema.items():
                     if t_name not in code_tables:
                         code_tables[t_name] = {}
@@ -612,6 +624,12 @@ def audit_db_coherence(
                         table_sources[t_name].append(rel_path)
             except Exception:
                 pass
+
+    if comparado is not None:
+        comparado.update(
+            documento=doc_exists, tablas_doc=len(doc_tables), tablas_codigo=len(code_tables),
+            tablas_ambos=len(doc_tables.keys() & code_tables.keys()),
+        )
 
     # Si hay esquemas SQL/SQLite en el proyecto o el documento ER declara tablas, se comparan
     has_code_schemas = len(code_tables) > 0
@@ -704,9 +722,26 @@ def audit_db_coherence(
     return findings
 
 
+def scripts_citados(root: Path, arch_md: Path) -> Dict[str, List[int]]:
+    """Scripts de scripts/ que cita architecture.md y se pueden buscar en el repo, con sus líneas."""
+    try:
+        config = json.loads((root / ".project-suite" / "config.json").read_text(encoding="utf-8-sig"))
+        externos = set(config.get("scriptsExternos") or [])
+    except (OSError, ValueError, AttributeError, TypeError):
+        externos = set()
+    citados: Dict[str, List[int]] = {}
+    for line_idx, line in enumerate(arch_md.read_text(encoding="utf-8").splitlines(), start=1):
+        for script_rel in re.findall(r"scripts/[A-Za-z0-9_.-]+\.(?:py|js|sh|mjs)", line):
+            if (root / script_rel).exists() or not (
+                    script_rel in externos or (Path(__file__).parent.parent / script_rel).exists()):
+                citados.setdefault(script_rel, []).append(line_idx)  # si no: declarado, o viene con el plugin
+    return citados
+
+
 def audit_arch_coherence(
     root: Path,
     arch_md_path: Optional[Path] = None,
+    comparado: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
     """
     Audita la coherencia de architecture.md contrastando scripts referenciados y sincronía HTML.
@@ -714,6 +749,7 @@ def audit_arch_coherence(
     Args:
         root (Path): Directorio raíz del repositorio.
         arch_md_path (Optional[Path]): Ruta al archivo Markdown de arquitectura.
+        comparado (Optional[Dict[str, Any]]): Si se pasa, recibe cuántos scripts citados se buscaron.
 
     Returns:
         List[Dict[str, Any]]: Lista de hallazgos detectados sobre la arquitectura.
@@ -736,27 +772,12 @@ def audit_arch_coherence(
         return findings
 
     doc_rel_path = str(target_arch_md.relative_to(root)) if target_arch_md.is_relative_to(root) else str(target_arch_md)
-    arch_text = target_arch_md.read_text(encoding="utf-8")
 
     # 1. Verificación de existencia de scripts referenciados en architecture.md
-    re_script = re.compile(r"scripts/[A-Za-z0-9_.-]+\.(?:py|js|sh|mjs)")
-    missing_scripts: Dict[str, List[int]] = {}
-    try:
-        config = json.loads((root / ".project-suite" / "config.json").read_text(encoding="utf-8-sig"))
-        externos = set(config.get("scriptsExternos") or [])
-    except (OSError, ValueError, AttributeError, TypeError):
-        externos = set()
-
-    for line_idx, line in enumerate(arch_text.splitlines(), start=1):
-        for match in re_script.finditer(line):
-            script_rel = match.group(0)
-            if script_rel in externos or (Path(__file__).parent.parent / script_rel).exists():
-                continue  # declarado, o viene con el plugin
-            script_file = root / script_rel
-            if not script_file.exists():
-                if script_rel not in missing_scripts:
-                    missing_scripts[script_rel] = []
-                missing_scripts[script_rel].append(line_idx)
+    citados = scripts_citados(root, target_arch_md)
+    missing_scripts = {s: lineas for s, lineas in citados.items() if not (root / s).exists()}
+    if comparado is not None:
+        comparado["scripts"] = len(citados)
 
     for script_rel, lines in missing_scripts.items():
         lines_repr = ", ".join(str(ln) for ln in lines)
@@ -817,18 +838,44 @@ def run_coherence_audit(
         Dict[str, Any]: Estructura jerárquica con veredicto, conteos por severidad y lista de hallazgos.
     """
     resolved_root = root.resolve()
+    comparado: Dict[str, Any] = {
+        "documento": False, "tablas_doc": 0, "tablas_codigo": 0, "tablas_ambos": 0, "scripts": 0,
+    }
     db_findings = audit_db_coherence(
         root=resolved_root,
         db_md_path=db_md_path,
         sql_paths=sql_paths,
         sqlite_paths=sqlite_paths,
+        comparado=comparado,
     )
     arch_findings = audit_arch_coherence(
         root=resolved_root,
         arch_md_path=arch_md_path,
+        comparado=comparado,
     )
 
     all_findings = db_findings + arch_findings
+
+    # El visor único, si el repo lo tiene
+    visor = resolved_root / "docs" / "index.html"
+    if visor.is_file():
+        try:
+            import render_docs
+            viejo = render_docs.es_visor(visor) and not render_docs.al_dia(
+                resolved_root, visor, render_docs.buscar_docs(resolved_root))
+        except (ImportError, OSError):
+            viejo = False
+        if viejo:
+            all_findings.append({
+                "severity": "BAJA",
+                "category": "html_desactualizado",
+                "message": "El visor docs/index.html está desactualizado respecto a los .md de docs/.",
+                "doc_location": "docs",
+                "code_location": "docs/index.html",
+                "doc_value": "SHA-256 actualizado",
+                "code_value": "HTML con firma divergente",
+                "action": "Actualizar doc",
+            })
 
     # Ordenamiento determinista: CRITICA (0) > ALTA (1) > MEDIA (2) > BAJA (3)
     all_findings.sort(key=lambda item: SEVERITY_ORDER.get(item.get("severity", "BAJA"), 99))
@@ -845,6 +892,7 @@ def run_coherence_audit(
     return {
         "verdict": verdict,
         "counts": counts,
+        "comparado": comparado,
         "findings": all_findings,
     }
 

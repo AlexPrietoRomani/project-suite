@@ -1,4 +1,4 @@
-<!-- source-sha256: cc8323eb84c369d2397cac5975a1dd51c3b90de97783b33c3d257161d2656bd7 -->
+<!-- source-sha256: 4664b56bf0b3ec0f5dca35e3c5d224b28391d7d4c33ec82c82b3b18267941db7 -->
 <!DOCTYPE html>
 <html lang="es" data-theme="dark">
 <head>
@@ -1048,11 +1048,11 @@
   <script id="arch-data" type="application/json">
 {
   "meta": {
-    "title": "Arquitectura — project-suite (v1.20.5)",
+    "title": "Arquitectura — project-suite (v1.21.0)",
     "subtitle": "Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).",
     "flows_count": 8,
-    "components_count": 73,
-    "invariants_count": 23,
+    "components_count": 74,
+    "invariants_count": 29,
     "adrs_count": 28
   },
   "views": [
@@ -1150,7 +1150,7 @@
         },
         {
           "id": "Sistema",
-          "label": "🖥️ project-suite v1.20.5",
+          "label": "🖥️ project-suite v1.21.0",
           "color": "#4dabf7",
           "parent_id": null,
           "children": [
@@ -1299,7 +1299,7 @@
           "subgraph_id": "OC",
           "target_view_id": null,
           "x": 80.0,
-          "y": 1100.0,
+          "y": 1230.0,
           "width": 250,
           "height": 86
         },
@@ -1416,6 +1416,20 @@
           "height": 86
         },
         {
+          "id": "RDOCS",
+          "label": "scripts/render_docs.py",
+          "sublabel": "+ templates/html/visor.html",
+          "role": "backend",
+          "color": "#10b981",
+          "icon": "⚙️",
+          "subgraph_id": "COMP",
+          "target_view_id": null,
+          "x": 80.0,
+          "y": 970.0,
+          "width": 250,
+          "height": 86
+        },
+        {
           "id": "LIDX",
           "label": "scripts/log_index.py",
           "sublabel": "+ indice-cues",
@@ -1439,7 +1453,7 @@
           "subgraph_id": "COMP",
           "target_view_id": null,
           "x": 80.0,
-          "y": 970.0,
+          "y": 1100.0,
           "width": 250,
           "height": 86
         },
@@ -1498,7 +1512,7 @@
           "x": 52.0,
           "y": 26.0,
           "width": 1046.0,
-          "height": 1182.0
+          "height": 1312.0
         },
         {
           "id": "CDX",
@@ -1537,6 +1551,7 @@
           "children": [
             "RDB",
             "RARCH",
+            "RDOCS",
             "LIDX",
             "VAL",
             "MCPA"
@@ -1544,7 +1559,7 @@
           "x": 52.0,
           "y": 416.0,
           "width": 306.0,
-          "height": 662.0
+          "height": 792.0
         }
       ],
       "connections": [
@@ -1707,10 +1722,10 @@
           "bidirectional": false,
           "thick": false,
           "color": "#38bdf8",
-          "path": "M 330.0 1143.0 L 382.0 1143.0 Q 390.0 1143.0 390.0 1135.0 L 390.0 111.0 Q 390.0 103.0 398.0 103.0 L 450.0 103.0",
+          "path": "M 330.0 1273.0 L 382.0 1273.0 Q 390.0 1273.0 390.0 1265.0 L 390.0 111.0 Q 390.0 103.0 398.0 103.0 L 450.0 103.0",
           "label_at": {
             "x": 390.0,
-            "y": 623.0
+            "y": 688.0
           }
         },
         {
@@ -3048,6 +3063,30 @@
         {
           "name": "100% offline y stdlib pura",
           "description": "Ni los scripts Python requieren `pip` ni las plantillas HTML requieren CDNs externos para renderizar sus lienzos SVG interactivos."
+        },
+        {
+          "name": "Regla",
+          "description": "Descripción"
+        },
+        {
+          "name": "---",
+          "description": "---"
+        },
+        {
+          "name": "Nada se pierde",
+          "description": "Convierte todos los `.md` de `docs/` que git no ignora. Lo que no sigue la plantilla sale tal cual y la portada lo enumera."
+        },
+        {
+          "name": "Se actualiza solo donde existe",
+          "description": "Con `docs/index.html` presente, `refreshDocsViewer` lanza `--fondo` tras editar un `.md` o `.sql` y al cerrar el turno, sin esperar. Un solo proceso por visor; un fallo se avisa en el cierre siguiente."
+        },
+        {
+          "name": "La portada no supone",
+          "description": "Usa el bloque `comparado` de `auditar_coherencia.py`: dice qué se comparó, qué difiere y qué no se pudo comparar."
+        },
+        {
+          "name": "No pisa páginas ajenas",
+          "description": "Si `docs/index.html` no lo hizo `render_docs.py`, no se toca."
         }
       ],
       "flow_meta": {
@@ -3070,6 +3109,30 @@
           {
             "name": "100% offline y stdlib pura",
             "description": "Ni los scripts Python requieren `pip` ni las plantillas HTML requieren CDNs externos para renderizar sus lienzos SVG interactivos."
+          },
+          {
+            "name": "Regla",
+            "description": "Descripción"
+          },
+          {
+            "name": "---",
+            "description": "---"
+          },
+          {
+            "name": "Nada se pierde",
+            "description": "Convierte todos los `.md` de `docs/` que git no ignora. Lo que no sigue la plantilla sale tal cual y la portada lo enumera."
+          },
+          {
+            "name": "Se actualiza solo donde existe",
+            "description": "Con `docs/index.html` presente, `refreshDocsViewer` lanza `--fondo` tras editar un `.md` o `.sql` y al cerrar el turno, sin esperar. Un solo proceso por visor; un fallo se avisa en el cierre siguiente."
+          },
+          {
+            "name": "La portada no supone",
+            "description": "Usa el bloque `comparado` de `auditar_coherencia.py`: dice qué se comparó, qué difiere y qué no se pudo comparar."
+          },
+          {
+            "name": "No pisa páginas ajenas",
+            "description": "Si `docs/index.html` no lo hizo `render_docs.py`, no se toca."
           }
         ]
       },
@@ -3665,7 +3728,7 @@
         "templates/html/db_viewer.html",
         "templates/html/arch_viewer.html"
       ],
-      "invariants_count": 3
+      "invariants_count": 9
     }
   ],
   "adrs": [
@@ -3960,6 +4023,14 @@
       "category": "componente",
       "targetViewId": "c4-contenedor",
       "nodeId": "RARCH"
+    },
+    {
+      "id": "comp-RDOCS",
+      "title": "scripts/render_docs.py",
+      "subtitle": "+ templates/html/visor.html · C4 Contenedor",
+      "category": "componente",
+      "targetViewId": "c4-contenedor",
+      "nodeId": "RDOCS"
     },
     {
       "id": "comp-LIDX",
@@ -4655,6 +4726,48 @@
       "id": "inv-100% offline y stdlib pura",
       "title": "100% offline y stdlib pura",
       "subtitle": "Ni los scripts Python requieren `pip` ni las plantillas HTML requieren CDNs externos para renderizar sus lienzos SVG interactivos. · Flujo 8",
+      "category": "invariante",
+      "targetViewId": "flow-8"
+    },
+    {
+      "id": "inv-Regla",
+      "title": "Regla",
+      "subtitle": "Descripción · Flujo 8",
+      "category": "invariante",
+      "targetViewId": "flow-8"
+    },
+    {
+      "id": "inv----",
+      "title": "---",
+      "subtitle": "--- · Flujo 8",
+      "category": "invariante",
+      "targetViewId": "flow-8"
+    },
+    {
+      "id": "inv-Nada se pierde",
+      "title": "Nada se pierde",
+      "subtitle": "Convierte todos los `.md` de `docs/` que git no ignora. Lo que no sigue la plantilla sale tal cual y la portada lo enumera. · Flujo 8",
+      "category": "invariante",
+      "targetViewId": "flow-8"
+    },
+    {
+      "id": "inv-Se actualiza solo donde existe",
+      "title": "Se actualiza solo donde existe",
+      "subtitle": "Con `docs/index.html` presente, `refreshDocsViewer` lanza `--fondo` tras editar un `.md` o `.sql` y al cerrar el turno, sin esperar. Un solo proceso por visor; un fallo se avisa en el cierre siguiente. · Flujo 8",
+      "category": "invariante",
+      "targetViewId": "flow-8"
+    },
+    {
+      "id": "inv-La portada no supone",
+      "title": "La portada no supone",
+      "subtitle": "Usa el bloque `comparado` de `auditar_coherencia.py`: dice qué se comparó, qué difiere y qué no se pudo comparar. · Flujo 8",
+      "category": "invariante",
+      "targetViewId": "flow-8"
+    },
+    {
+      "id": "inv-No pisa páginas ajenas",
+      "title": "No pisa páginas ajenas",
+      "subtitle": "Si `docs/index.html` no lo hizo `render_docs.py`, no se toca. · Flujo 8",
       "category": "invariante",
       "targetViewId": "flow-8"
     },

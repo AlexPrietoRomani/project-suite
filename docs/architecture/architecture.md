@@ -1,4 +1,4 @@
-# Arquitectura — project-suite (v1.20.5)
+# Arquitectura — project-suite (v1.21.0)
 
 > Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).
 >
@@ -43,7 +43,7 @@ flowchart TB
         U1["👤 Desarrollador\n(Claude Code / opencode / Antigravity / Codex)"]
     end
 
-    subgraph Sistema["🖥️ project-suite v1.20.5"]
+    subgraph Sistema["🖥️ project-suite v1.21.0"]
         PLUGIN["Skills + Comandos + Hooks + Compiladores HTML"]
     end
 
@@ -95,6 +95,7 @@ flowchart LR
     subgraph COMP["Compiladores y Gobierno (Python stdlib)"]
         RDB["scripts/render_db_html.py\n+ templates/html/db_viewer.html"]
         RARCH["scripts/render_arch_html.py\n+ templates/html/arch_viewer.html"]
+        RDOCS["scripts/render_docs.py\n+ templates/html/visor.html"]
         LIDX["scripts/log_index.py\n+ indice-cues"]
         VAL["scripts/validate_plugin.py\n+ SurfaceSpec & census"]
         MCPA["scripts/mcp_audit.py\n+ suite.py mcp-audit"]
@@ -393,6 +394,17 @@ flowchart LR
 | El `.md` es la única fuente de verdad | `diseno_db.html` y `architecture.html` se compilan determinísticamente desde su `.md` par y nunca se editan a mano. |
 | Sello anti-drift SHA-256 | Ambos compiladores estampan `<!-- source-sha256: <hash> -->` y fallan con código `1` en modo `--check` si el `.md` cambió sin regenerar el `.html`. |
 | 100% offline y stdlib pura | Ni los scripts Python requieren `pip` ni las plantillas HTML requieren CDNs externos para renderizar sus lienzos SVG interactivos. |
+
+### 8.3 Visor único de `docs/` (`render_docs.py`)
+
+Scripts: `scripts/render_docs.py`, `templates/html/visor.html`, `hooks/project-suite-guardrails.js`.
+
+| Regla | Descripción |
+|---|---|
+| Nada se pierde | Convierte todos los `.md` de `docs/` que git no ignora. Lo que no sigue la plantilla sale tal cual y la portada lo enumera. |
+| Se actualiza solo donde existe | Con `docs/index.html` presente, `refreshDocsViewer` lanza `--fondo` tras editar un `.md` o `.sql` y al cerrar el turno, sin esperar. Un solo proceso por visor; un fallo se avisa en el cierre siguiente. |
+| La portada no supone | Usa el bloque `comparado` de `auditar_coherencia.py`: dice qué se comparó, qué difiere y qué no se pudo comparar. |
+| No pisa páginas ajenas | Si `docs/index.html` no lo hizo `render_docs.py`, no se toca. |
 
 ---
 

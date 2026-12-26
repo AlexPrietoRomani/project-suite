@@ -2,10 +2,10 @@
 /** Inspector CDP compacto sin dependencias externas. */
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, join, resolve } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 
@@ -18,8 +18,9 @@ export function parseArgs(argv) {
     const arg = rest[i];
     if (arg === '--help' || arg === '-h') options.help = true;
     else if (arg === '--full-page') options.fullPage = true;
-    else if (['--browser-bin', '--steps', '--steps-file', '--out', '--out-json', '--wait-ms'].includes(arg)) {
+    else if (['--browser-bin', '--steps', '--steps-file', '--out', '--out-json', '--wait-ms', '--viewport'].includes(arg)) {
       if (!rest[i + 1]) throw new Error(`Falta valor para ${arg}`);
+      if (arg === '--viewport' && !/^\d{2,4}x\d{2,4}$/.test(rest[i + 1])) throw new Error('--viewport va como 375x812');
       options[arg.slice(2).replaceAll('-', '')] = rest[++i];
     } else throw new Error(`Opción desconocida: ${arg}`);
   }
@@ -115,6 +116,10 @@ async function withPage(options, callback) {
     cdp.on('Runtime.exceptionThrown', (event) => exceptions.push({ text: (event.exceptionDetails?.text || 'Exception').slice(0, 500) }));
     await cdp.send('Page.enable'); await cdp.send('Runtime.enable');
     try { await cdp.send('Accessibility.enable'); } catch { /* Versiones Chromium antiguas exponen AX sin enable. */ }
+    if (options.viewport) {
+      const [width, height] = options.viewport.split('x').map(Number);
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 768 });
+    }
     const loaded = new Promise((resolvePromise) => cdp.on('Page.loadEventFired', resolvePromise));
     await cdp.send('Page.navigate', { url: pageUrl(options.target) });
     await Promise.race([loaded, sleep(10000)]);
@@ -173,6 +178,7 @@ async function run(options) {
     if (options.fullPage) params.clip = { x: 0, y: 0, width: metrics.contentSize.width, height: metrics.contentSize.height, scale: 1 };
     const shot = await cdp.send('Page.captureScreenshot', params);
     const png = Buffer.from(shot.data, 'base64');
+    await mkdir(dirname(resolve(options.out)), { recursive: true });
     await writeFile(resolve(options.out), png);
     return { url: pageUrl(options.target), outPath: resolve(options.out), bytes: png.length, sha256: createHash('sha256').update(png).digest('hex'), consoleErrors, wallMs: Date.now() - started };
   });

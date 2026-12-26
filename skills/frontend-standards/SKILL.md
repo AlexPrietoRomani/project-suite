@@ -93,6 +93,8 @@ Ningún componente o pantalla que consuma datos asíncronos puede pasar a produc
   - Se pregunta en `/init` (default **no**, flag `--ui-sdk`); nunca se instala por defecto.
   - `npx playwright test` se reserva para suites E2E que el propio proyecto ya mantiene.
 - **Inspección de navegador (CDP, 0-deps):** usa `node scripts/browser_check.mjs inspect|flow|screenshot <url>` para validar navegación, formularios, estados y consola sin servidor MCP. `npx agent-browser diff screenshot` es opcional para comparar píxeles; `npx playwright test` queda para suites E2E propias del proyecto.
+- **Mirar la pantalla (obligatorio en cada cambio visible):** abre la página en un navegador real y haz la tarea principal. Captura cada vista cambiada y sus estados (cargando, vacío, error, menú abierto) en PC (`--viewport 1366x768`) y celular (`--viewport 375x812`), con `screenshot <url> --full-page --out .project-suite/capturas/<tarea>/pc-<vista>.png` y `celular-<vista>.png`.
+  Abre cada imagen y responde: ¿se entiende en 5 segundos?, ¿se ve bien, sin cortes ni encimados?, ¿se usa bien con el pulgar? Corrige lo que salga «no», captura de nuevo y anota en `revision.md`, en la misma carpeta, qué miraste y qué corregiste. Que la captura exista no cuenta como revisión. Sin navegador, escribe ahí «Sin navegador: motivo» y dilo al reportar.
 
 ---
 

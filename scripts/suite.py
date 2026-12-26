@@ -309,6 +309,14 @@ def run_html_subcommand(extra_args: list[str], root: Path = ROOT) -> int:
             if ret != 0:
                 return ret
 
+    visor = root / "docs" / "index.html"
+    if visor.is_file() and "generado por render_docs.py" in visor.read_text(encoding="utf-8", errors="replace")[:400]:
+        executed_any = True
+        cmd = [sys.executable, str(ROOT / "scripts" / "render_docs.py"), "--root", str(root)]
+        ret = subprocess.run([*cmd, "--check"] if "--check" in extra_args else cmd).returncode
+        if ret != 0:
+            return ret
+
     if not executed_any:
         print("No se encontraron documentos de arquitectura ni bases de datos para procesar.")
 
@@ -398,7 +406,7 @@ def build_parser() -> argparse.ArgumentParser:
   memory       Memoria episódica SQLite+FTS5 con poda por grafo (memory_store.py)
   mediciones   Registro único de mediciones del repo (mediciones.py)
   browser      Inspección CDP headless sin dependencias externas (browser_check.mjs)
-  html         Compilación y verificación de visores HTML (render_arch/render_db)
+  html         Compilación y verificación de visores HTML (render_arch/render_db, y render_docs si existe docs/index.html)
   status       Resumen ejecutivo determinista de salud del repositorio
 """,
     )

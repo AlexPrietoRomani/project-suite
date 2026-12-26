@@ -15,6 +15,8 @@ const binary = discoverBrowser();
 test('parsing CLI y discovery de navegador', () => {
   assert.equal(parseArgs(['inspect', 'https://example.com', '--wait-ms', '5']).waitms, '5');
   assert.equal(parseArgs(['screenshot', 'x.html', '--out', 'x.png', '--full-page']).fullPage, true);
+  assert.equal(parseArgs(['screenshot', 'x.html', '--viewport', '375x812']).viewport, '375x812');
+  assert.throws(() => parseArgs(['screenshot', 'x.html', '--viewport', 'celular']), /375x812/);
   assert.equal(discoverBrowser({ BROWSER_CHECK_BIN: 'missing-browser' }, 'linux'), null);
 });
 

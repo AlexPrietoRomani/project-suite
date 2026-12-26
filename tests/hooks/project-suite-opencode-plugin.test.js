@@ -689,7 +689,7 @@ test('opencode.json at repo root does not contain duplicate project-suite.mjs pl
   }
 });
 
-test('Codex manifest .codex-plugin/plugin.json and .agents/plugins/marketplace.json match version 1.20.5', () => {
+test('Codex manifest .codex-plugin/plugin.json and .agents/plugins/marketplace.json match version 1.21.0', () => {
   const codexPluginPath = path.join(REPO_ROOT, '.codex-plugin', 'plugin.json');
   const marketplacePath = path.join(REPO_ROOT, '.agents', 'plugins', 'marketplace.json');
   const claudePluginPath = path.join(REPO_ROOT, '.claude-plugin', 'plugin.json');
@@ -703,21 +703,21 @@ test('Codex manifest .codex-plugin/plugin.json and .agents/plugins/marketplace.j
   const claudePlugin = JSON.parse(fs.readFileSync(claudePluginPath, 'utf8'));
 
   assert.equal(codexPlugin.name, 'project-suite');
-  assert.equal(codexPlugin.version, '1.20.5');
+  assert.equal(codexPlugin.version, '1.21.0');
   assert.equal(codexPlugin.skills, './skills/');
   assert.equal(codexPlugin.commands, './commands/');
 
   const suiteEntry = marketplace.plugins.find((p) => p.name === 'project-suite');
   assert.ok(suiteEntry, 'project-suite must be present in marketplace.plugins');
-  assert.equal(suiteEntry.version, '1.20.5');
+  assert.equal(suiteEntry.version, '1.21.0');
 
-  assert.equal(claudePlugin.version, '1.20.5');
+  assert.equal(claudePlugin.version, '1.21.0');
   assert.equal(codexPlugin.version, claudePlugin.version);
 });
 
 test('package.json files includes scripts/ with clean tarball exclusions and key scripts present', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '1.20.5');
+  assert.equal(pkg.version, '1.21.0');
   assert.ok(Array.isArray(pkg.files), 'package.json files must be an array');
   assert.ok(pkg.files.includes('scripts/'), 'package.json files must include "scripts/" so the npm/OpenCode v2 install ships the plugin scripts');
   assert.ok(pkg.files.includes('!scripts/__pycache__/**'), 'package.json files must exclude scripts/__pycache__');

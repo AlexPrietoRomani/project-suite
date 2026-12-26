@@ -43,6 +43,7 @@ Ejecuta estos pasos en orden. Cada paso que delega en una skill usa el tool `Ski
    - `docs/description_proyecto.md` (desde `templates/plantilla_description_proyecto.md`)
    - `docs/architecture/architecture.md` (desde `templates/plantilla_architecture.md`) y su visor compañero `docs/architecture/architecture.html` (`python scripts/render_arch_html.py`)
    - `docs/db/diseno_db.md` (desde `templates/plantilla_db.md`) y su visor compañero `docs/db/diseno_db.html` (`python scripts/render_db_html.py`)
+   - Opcional: `docs/index.html`, un solo visor con todos los `.md` de `docs/` (`python scripts/render_docs.py`). Pesa más de 2 MB: añádelo a `.gitignore` y que cada equipo lo genere.
    Registrar de aquí el **tipo de proyecto** detectado (app web/UI, API, ETL/scripts, librería, etc.), que se necesita en los pasos 4 y 7.
 
 3. **Planificar (skill `planificar`).**

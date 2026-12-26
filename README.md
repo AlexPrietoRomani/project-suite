@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.20.5-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.21.0-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837×style=flat-square" alt="npm package">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20opencode%20%7C%20Antigravity%20%7C%20Codex-111111?style=flat-square" alt="Works with Claude Code, opencode, Antigravity and Codex">
   <img src="https://img.shields.io/badge/skills-25-111111?style=flat-square" alt="25 skills">
@@ -80,6 +80,15 @@ Since **1.12.0**, one deterministic Node engine (`hooks/project-suite-guardrails
 - **Git-aware walk extended (1.15.2):** the same git-aware traversal that respects `.gitignore` and excludes worktrees now extends to `repo_map.py`, `auditar_coherencia.py`, `memory_store.py` and `code_graph.py`; `architecture.html` is resynchronized.
 - **Full reindex (1.17.1):** `code_graph.py index --force` / `--rebuild` ignores `mtime`/`sha256` for a complete rebuild, and the indexer auto-reindexes fully when `extractor_version` in `meta` changes; calls inside template strings are now indexed, TypeScript generics are distinguished from `RENDERS` edges, and `ctx_graph action=find` ranks multi-word queries matching `snake_case`/`camelCase` sub-tokens.
 - **Prompt-graph hook timeout (1.17.2):** to activate the opt-in `UserPromptSubmit` hook, set `hooks.promptGraphContext: true` and `hooks.promptGraphContextTimeoutMs: 500` in `.project-suite/config.json`; the hook reads `.project-suite/codegraph-prompt-index.json` directly (no Python) and stops at that time cap.
+
+### 1.21.0 — one viewer for all the documentation
+
+- **`docs/index.html`** (`python scripts/render_docs.py`): one offline page with every `.md` in `docs/`, for desktop and phone. Cover, flows, tables, decisions, documents and search.
+  Content that does not follow the template is shown as is, and the cover says so. `.md` files ignored by git are left out, unless git ignores all of them.
+- **Always current:** once a repo has that viewer, editing a `.md` or `.sql` and ending the turn refresh it in the background, in Claude Code and Antigravity. `verificar-dod` also refreshes it after a `git pull`.
+- **Docs and code:** the cover says what was compared, what differs in either direction and what could not be compared.
+- **Screenshot notice:** when a change touches a screen, `verificar-dod` warns if the desktop and phone captures or the review note are missing. The verdict does not change. `browser_check.mjs` accepts `--viewport 375x812`.
+- The previous commands and viewers keep working as before.
 
 ### 1.20.5 — two fixes: closing with pytest and the empty architecture viewer
 
@@ -410,7 +419,7 @@ Example `.codex-plugin/plugin.json`:
 ```json
 {
   "name": "project-suite",
-  "version": "1.20.5",
+  "version": "1.21.0",
   "description": "Spec-driven project scaffolder and governor",
   "skills": "./skills/",
   "commands": "./commands/",
