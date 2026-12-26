@@ -93,6 +93,8 @@ class TestDetectNextPhaseNumber(unittest.TestCase):
                 encoding="utf-8",
             )
             self.assertEqual(detect_next_phase_number(fases_dir, plan_path), 6)
+            plan_path.write_text("## [X] Fase F24 — Cierre\n", encoding="utf-8")
+            self.assertEqual(detect_next_phase_number(fases_dir, plan_path), 25)
 
     def test_takes_maximum_between_dir_and_plan(self) -> None:
         """Verifica que tome el número máximo entre los archivos de fase y el plan."""

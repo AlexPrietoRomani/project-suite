@@ -25,6 +25,7 @@ import sys
 import tempfile
 import time
 import unicodedata
+from functools import lru_cache
 from pathlib import Path
 from urllib.parse import quote, unquote
 
@@ -41,6 +42,7 @@ RUTA = re.compile(r"^[\w./{},@-]+\.(?:py|tsx?|jsx?|mjs|sql|r|rmd|ya?ml|sh|ps1|as
 SUBRAYA = re.compile(r"^\s{0,3}=+\s*$")
 VALLA_EN_ITEM = re.compile(r"^\s*(?:(?:[-*+]|\d{1,9}[.)])\s+)+(`{3,}|~{3,})[^`]*$")
 COMENTARIO = re.compile(r"^\s{0,3}(?:(?:[-*+]|\d{1,9}[.)])\s+)?<!--")
+PREFIJO = re.compile(r"^(?:\s*(?:> ?|(?:[-*+]|\d{1,9}[.)])\s+))*\s*")
 ENLACE = r"\[((?:[^\[\]]|\[[^\[\]]*\])*)\]\(\s*(?:&lt;)?([^\s()]*(?:\([^\s()]*\)[^\s()]*)*?)(?:&gt;)?(?:\s+\"[^\"]*\")?\s*\)"
 HTML_PERMITIDO = re.compile(r"<(/?)(br|sub|sup|kbd|details|summary|u|b|i)\s*/?>", re.I)
 HONDO = 50  # citas o listas anidadas; más adentro el texto sale tal cual
@@ -78,30 +80,48 @@ def cierra(ls: list[str], i: int) -> int | None:
     return None
 
 
+@lru_cache(maxsize=64)
+def lineas_de_titulo(texto: str) -> dict[int, tuple[int, str]]:
+    """Línea -> (nivel, texto) de cada título que enseña la página: se marca cada candidata y el Conversor dice cuáles lo son."""
+    ls = texto.split("\n")
+    marcadas = list(ls)
+    for i, l in enumerate(ls):
+        pre = PREFIJO.match(l).group()
+        resto = l[len(pre):]
+        if m := re.match(r"#{1,6}\s+(?=\S)", resto):
+            pre, resto = pre + m.group(), resto[m.end():]
+        elif REGLA.match(l) or REGLA.match(resto) or VALLA.match(resto) or "<!--" in l or (
+                i and marcadas[i - 1] != ls[i - 1] and SUBRAYA.match(resto)):
+            continue  # marcarlas cambiaría lo que son
+        elif not (resto.strip() and i + 1 < len(ls) and SUBRAYA.match(PREFIJO.sub("", ls[i + 1]))):
+            continue
+        marcadas[i] = f"{pre}\ue000{i}\ue001{resto}"
+    conv = Conversor("")
+    conv.bloques(marcadas)
+    hallados = [(t["n"], re.match("\ue000(\\d+)\ue001(.*)", t["crudo"], re.S)) for t in conv.titulos]
+    return {int(m.group(1)): (n, m.group(2)) for n, m in hallados if m}
+
+
 def titulares(lineas: list[str]):
-    """Cada línea y su título, si lo es. Un título dentro de un bloque de código o de un comentario HTML no cuenta."""
+    """Cada línea y su título, si lo es; se salta la cabecera y los comentarios HTML."""
     lineas = lineas[cabecera(lineas):]
+    hallados = lineas_de_titulo("\n".join(lineas))
     valla, fin, abierto = None, -1, False
     for i, l in enumerate(lineas):
-        if i <= fin:  # dentro de un comentario
+        t = hallados.get(i)
+        if i <= fin and not t:  # dentro de un comentario
             continue
-        t = None
         if valla:
             s = l.strip()
             valla = None if len(s) >= len(valla) and not s.strip(valla[0]) else valla
         elif v := VALLA.match(l) or VALLA_EN_ITEM.match(l):
             valla = v.group(1)
-        else:
-            if COMENTARIO.match(l) and not abierto:
-                hallado = cierra(lineas, i)
-                abierto = hallado is None and not ITEM.match(l)  # si este no cierra, los siguientes tampoco: no se buscan
-                if hallado is not None:
-                    fin = hallado
-                    continue
-            t = titulo(l)
-            if not t and re.match(r"\s{0,3}\S", l) and not REGLA.match(l) and SUBRAYA.match((lineas[i + 1:i + 2] or [""])[0]) and not (
-                    ITEM.match(l) or l.lstrip().startswith(">") or i and lineas[i - 1].strip() and not titulo(lineas[i - 1])):
-                t = (1, l.strip())
+        elif COMENTARIO.match(l) and not abierto:
+            hallado = cierra(lineas, i)
+            abierto = hallado is None and not ITEM.match(l)  # si este no cierra, los siguientes tampoco: no se buscan
+            if hallado is not None:
+                fin = hallado
+                continue
         yield l, t
 
 
@@ -131,7 +151,7 @@ class Conversor:
     def __init__(self, doc: str, ligar=lambda _: None, ligar_url=lambda u: u):
         self.doc, self.ligar, self.ligar_url = doc, ligar, ligar_url
         self.slugs: dict[str, int] = {}
-        self.titulos: list[dict] = []  # nivel, texto, id
+        self.titulos: list[dict] = []  # nivel, texto, id, crudo
         self.numeros: dict[str, str] = {}
         self.plegables: set[str] = set()
         self.nivel = 0
@@ -292,7 +312,7 @@ class Conversor:
         cuerpo = self.linea(texto)
         plano = html.unescape(re.sub(r"<[^>]+>", "", cuerpo))
         ident = self.slug(plano)
-        self.titulos.append({"n": nivel, "t": plano, "id": ident})
+        self.titulos.append({"n": nivel, "t": plano, "id": ident, "crudo": texto})
         return f'<h{nivel} id="{self.doc}--{ident}">{cuerpo}</h{nivel}>'
 
     @staticmethod
@@ -645,15 +665,19 @@ def estado(informe: dict | None) -> dict | None:
     if informe is None:
         return None
     if "error" in informe:
-        return {"difiere": [], "si": [], "no": [f"No se pudo comparar con el código: {informe['error']}"]}
+        return {"difiere": [], "si": [], "no": [f"No se pudo comparar con el código: {informe['error']}"], "dudas": []}
     c = informe.get("comparado")
     difiere = [x.get("message") or x.get("category", "") for x in informe.get("findings", [])
                if x.get("category") != "html_desactualizado"]
     if c is None:
-        return {"difiere": difiere, "si": [], "no": ["El informe no dice qué comparó."]}
+        return {"difiere": difiere, "si": [], "no": ["El informe no dice qué comparó."], "dudas": []}
     si, no = [], []
-    if c["tablas_doc"] and c["tablas_codigo"]:
-        si.append(f"las {c['tablas_doc']} tablas de diseno_db.md con las {c['tablas_codigo']} que se leyeron en los .sql y SQLite del repo")
+    dudas = [f"{x['tabla']}: {x['motivo']}" for x in c.get("no_comprobables") or ()]
+    tablas = c["tablas_doc"] - len(dudas)
+    if tablas and c["tablas_codigo"]:
+        si.append(f"{tablas} {'tabla' if tablas == 1 else 'tablas'} de diseno_db.md con las {c['tablas_codigo']} que se leyeron en los .sql y SQLite del repo")
+    elif dudas and c["tablas_codigo"]:
+        no.append("Ninguna tabla de diseno_db.md se pudo comparar.")
     elif not c["tablas_codigo"]:
         no.append("Las tablas no se compararon: no se leyó ninguna tabla en .sql ni en bases SQLite.")
     else:
@@ -665,7 +689,7 @@ def estado(informe: dict | None) -> dict | None:
         si.append(f"que existan los {c['scripts']} scripts de scripts/ que cita architecture.md")
     else:
         no.append("architecture.md no cita archivos de scripts/ que se puedan buscar.")
-    return {"difiere": difiere, "si": si, "no": no}
+    return {"difiere": difiere, "si": si, "no": no, "dudas": dudas}
 
 
 def comparar(root: Path) -> dict:
@@ -718,6 +742,13 @@ def firma(root: Path, archivos: list[Path]) -> str:
     with contextlib.suppress(OSError, ValueError):
         for s in auditoria.scripts_citados(root, root / "docs" / "architecture" / "architecture.md"):
             h.update(f"{s} {(root / s).exists()}\n".encode())
+    db_md = root / "docs" / "db" / "diseno_db.md"
+    if db_md.is_file():
+        with contextlib.suppress(OSError, ValueError):
+            # Cambia la firma cuando una tabla documentada pasa a nombrarse en código.
+            tablas_doc = sorted(entidades_er(leer(db_md)[0])[0])
+            en_cod = auditoria.tablas_en_codigo(root, tablas_doc)
+            h.update(repr(sorted(en_cod.items())).encode("utf-8", "surrogateescape"))
     return h.hexdigest()
 
 

@@ -57,6 +57,7 @@ Argumentos:
 
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -114,6 +115,10 @@ COLUMN_CONSTRAINT_KEYWORDS: Set[str] = {
     "GENERATED",
     "AS",
 }
+
+EXTENSIONES_CODIGO_TABLAS: Tuple[str, ...] = (
+    ".py", ".r", ".rmd", ".qmd", ".ipynb", ".ts", ".js", ".mjs",
+)
 
 # Directorios excluidos durante el descubrimiento automático de esquemas
 EXCLUDED_DIR_NAMES: Set[str] = {
@@ -493,6 +498,91 @@ def _is_worktree_path(parts: Sequence[str]) -> bool:
     return any(tuple(parts[index:index + 2]) in ((".claude", "worktrees"), (".codex", "worktrees")) for index in range(len(parts) - 1))
 
 
+def _patron_tabla_codigo(nombre: str) -> re.Pattern:
+    """Patrón para encontrar una tabla entre comillas (con o sin esquema) o tras TABLE/VIEW/INTO/EXISTS."""
+    esc = re.escape(nombre)
+    return re.compile(
+        rf"""["'`](?:[A-Za-z0-9_]+\.)?{esc}["'`]"""
+        rf"""|\b(?:TABLE|VIEW|INTO|EXISTS)\s+(?:[`"\[]?[A-Za-z0-9_]+[`"\]]?\.)?[`"\[]?{esc}\b""",
+        re.IGNORECASE,
+    )
+
+
+def _es_archivo_codigo_buscable(rel_parts: Sequence[str], suffix: str) -> bool:
+    """True si la ruta es un archivo de código válido fuera de carpetas excluidas, tests/ y docs/."""
+    if suffix.lower() not in EXTENSIONES_CODIGO_TABLAS:
+        return False
+    padres = rel_parts[:-1]
+    if any(p in EXCLUDED_DIR_NAMES or p in ("tests", "docs") for p in padres):
+        return False
+    return not _is_worktree_path(rel_parts)
+
+
+def tablas_en_codigo(root: Path, nombres: Sequence[str]) -> Dict[str, str]:
+    """Busca nombres de tablas en archivos de código (fuera de tests/ y docs/) y devuelve nombre -> archivo relativo."""
+    pendientes = sorted({n.strip().lower() for n in nombres if n and n.strip()})
+    if not pendientes:
+        return {}
+
+    resolved_root = root.resolve()
+    patrones = {n: _patron_tabla_codigo(n) for n in pendientes}
+    candidatos: Optional[List[Path]] = None
+
+    # Usa git grep con --untracked cuando hay git disponible por velocidad.
+    cmd = ["git", "-C", str(resolved_root), "grep", "--untracked", "--no-color", "-l", "-z", "-i", "-F"]
+    for n in pendientes:
+        cmd.extend(["-e", n])
+    cmd.extend(["--", ":(exclude)tests/**", ":(exclude)docs/**"])
+    try:
+        proc = subprocess.run(cmd, capture_output=True, check=False, timeout=60)
+        if proc.returncode == 0:
+            candidatos = []
+            for raw in proc.stdout.split(b"\0"):
+                if not raw:
+                    continue
+                rel = Path(raw.decode("utf-8", errors="replace"))
+                if _es_archivo_codigo_buscable(rel.parts, rel.suffix):
+                    p = resolved_root / rel
+                    if p.is_file():
+                        candidatos.append(p)
+        elif proc.returncode == 1:
+            return {}
+    except (OSError, subprocess.SubprocessError):
+        candidatos = None
+
+    if candidatos is None:
+        candidatos = []
+        for dirpath, dirnames, filenames in os.walk(resolved_root):
+            rel_dir = Path(dirpath).relative_to(resolved_root)
+            dirnames[:] = sorted(
+                d for d in dirnames
+                if d not in EXCLUDED_DIR_NAMES
+                and d not in ("tests", "docs")
+                and not _is_worktree_path((*rel_dir.parts, d))
+            )
+            for fname in sorted(filenames):
+                rel = rel_dir / fname
+                if _es_archivo_codigo_buscable(rel.parts, rel.suffix):
+                    candidatos.append(resolved_root / rel)
+
+    encontrados: Dict[str, str] = {}
+    restantes = set(pendientes)
+    for ruta in sorted(candidatos):
+        if not restantes:
+            break
+        try:
+            contenido = ruta.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        rel_posix = ruta.relative_to(resolved_root).as_posix()
+        for n in sorted(restantes):
+            if patrones[n].search(contenido):
+                encontrados[n] = rel_posix
+                restantes.remove(n)
+
+    return encontrados
+
+
 def audit_db_coherence(
     root: Path,
     db_md_path: Optional[Path] = None,
@@ -591,6 +681,7 @@ def audit_db_coherence(
 
     code_tables: Dict[str, Dict[str, str]] = {}
     table_sources: Dict[str, List[str]] = {}
+    sqlite_versions: Dict[str, List[Tuple[str, Dict[str, str]]]] = {}
 
     for sql_file in actual_sql_paths:
         if sql_file.exists() and sql_file.is_file():
@@ -616,24 +707,58 @@ def audit_db_coherence(
                 if not db_schema and comparado is not None:  # vacía o ilegible: no cuenta como comparada
                     comparado.setdefault("sin_leer", []).append(rel_path)
                 for t_name, cols in db_schema.items():
-                    if t_name not in code_tables:
-                        code_tables[t_name] = {}
+                    sqlite_versions.setdefault(t_name, []).append((rel_path, cols))
+                    if t_name not in table_sources:
                         table_sources[t_name] = []
-                    code_tables[t_name].update(cols)
                     if rel_path not in table_sources[t_name]:
                         table_sources[t_name].append(rel_path)
             except Exception:
                 pass
 
+    # Resuelve tablas SQLite repetidas sin mezclar columnas de bases distintas.
+    tablas_ambiguas: Dict[str, int] = {}
+    for t_name, versiones in sqlite_versions.items():
+        distintas = {tuple(sorted(cols.items())) for _, cols in versiones}
+        if len(distintas) == 1:
+            code_tables.setdefault(t_name, {}).update(versiones[0][1])
+            continue
+        doc_cols = doc_tables.get(t_name)
+        coincidente = None
+        if doc_cols is not None:
+            for rel_path, v_cols in versiones:
+                if doc_cols.keys() == v_cols.keys() and all(
+                    are_types_compatible(doc_cols[c], v_cols[c]) for c in doc_cols
+                ):
+                    coincidente = (rel_path, v_cols)
+                    break
+        if coincidente is not None:
+            code_tables[t_name] = dict(coincidente[1])
+            table_sources[t_name] = [coincidente[0]]
+        elif t_name not in code_tables:  # si un .sql la define, manda el .sql
+            code_tables[t_name] = dict(versiones[0][1])
+            tablas_ambiguas[t_name] = len(versiones)
+
+    no_comprobables: List[Dict[str, str]] = []
     if comparado is not None:
         comparado.update(
             documento=doc_exists, tablas_doc=len(doc_tables), tablas_codigo=len(code_tables),
             tablas_ambos=len(doc_tables.keys() & code_tables.keys()),
+            no_comprobables=no_comprobables,
         )
 
     # Si hay esquemas SQL/SQLite en el proyecto o el documento ER declara tablas, se comparan
     has_code_schemas = len(code_tables) > 0
     has_doc_schemas = len(doc_tables) > 0
+
+    faltantes_doc = [t for t in doc_tables if t not in code_tables]
+    en_codigo = tablas_en_codigo(root, faltantes_doc) if faltantes_doc else {}
+
+    for t_name in faltantes_doc:
+        if t_name in en_codigo:
+            no_comprobables.append({
+                "tabla": t_name,
+                "motivo": f"se crea o se usa desde {en_codigo[t_name]}, que no se puede leer como esquema",
+            })
 
     if has_code_schemas or (has_doc_schemas and (actual_sql_paths or actual_sqlite_paths)):
         doc_rel_path = str(target_db_md.relative_to(root)) if target_db_md.is_relative_to(root) else str(target_db_md)
@@ -655,22 +780,30 @@ def audit_db_coherence(
 
         # 2. Tablas en diseno_db.md pero ausentes en código (cuando existen archivos de esquema)
         if has_code_schemas:
-            for t_name, cols in doc_tables.items():
-                if t_name not in code_tables:
-                    findings.append({
-                        "severity": "ALTA",
-                        "category": "tabla_faltante_en_codigo",
-                        "message": f"Tabla '{t_name}' documentada en {target_db_md.name} pero ausente en los esquemas SQL/SQLite del código.",
-                        "doc_location": doc_rel_path,
-                        "code_location": "",
-                        "doc_value": f"Tabla '{t_name}' ({len(cols)} columnas)",
-                        "code_value": "Tabla inexistente en esquemas",
-                        "action": "Corregir código",
-                    })
+            for t_name in faltantes_doc:
+                if t_name in en_codigo:
+                    continue
+                cols = doc_tables[t_name]
+                findings.append({
+                    "severity": "ALTA",
+                    "category": "tabla_faltante_en_codigo",
+                    "message": f"Tabla '{t_name}' documentada en {target_db_md.name} pero ausente en los esquemas SQL/SQLite del código.",
+                    "doc_location": doc_rel_path,
+                    "code_location": "",
+                    "doc_value": f"Tabla '{t_name}' ({len(cols)} columnas)",
+                    "code_value": "Tabla inexistente en esquemas",
+                    "action": "Corregir código",
+                })
 
         # 3. Tablas presentes en ambos lados: contraste columna por columna y compatibilidad de tipos
         for t_name in doc_tables:
             if t_name not in code_tables:
+                continue
+            if t_name in tablas_ambiguas:
+                no_comprobables.append({
+                    "tabla": t_name,
+                    "motivo": f"{tablas_ambiguas[t_name]} bases tienen una tabla con ese nombre y columnas distintas",
+                })
                 continue
 
             doc_cols = doc_tables[t_name]
@@ -722,6 +855,13 @@ def audit_db_coherence(
     return findings
 
 
+RE_SCRIPT_CITADO = re.compile(
+    r"(?<![A-Za-z0-9_./:<>}${%-])"
+    r"(?:\./)*(?:[A-Za-z0-9_.-]+/)*scripts/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.(?:py|js|sh|mjs)"
+    r"(?![A-Za-z0-9_-]|\.[A-Za-z0-9_-])"
+)
+
+
 def scripts_citados(root: Path, arch_md: Path) -> Dict[str, List[int]]:
     """Scripts de scripts/ que cita architecture.md y se pueden buscar en el repo, con sus líneas."""
     try:
@@ -731,9 +871,11 @@ def scripts_citados(root: Path, arch_md: Path) -> Dict[str, List[int]]:
         externos = set()
     citados: Dict[str, List[int]] = {}
     for line_idx, line in enumerate(arch_md.read_text(encoding="utf-8").splitlines(), start=1):
-        for script_rel in re.findall(r"scripts/[A-Za-z0-9_.-]+\.(?:py|js|sh|mjs)", line):
+        for raw_rel in RE_SCRIPT_CITADO.findall(line):
+            script_rel = re.sub(r"^(?:\./)+", "", raw_rel)
+            corta = script_rel[script_rel.index("scripts/"):]  # «carpeta-del-plugin/scripts/x.py» también es del plugin
             if (root / script_rel).exists() or not (
-                    script_rel in externos or (Path(__file__).parent.parent / script_rel).exists()):
+                    {script_rel, corta} & externos or (Path(__file__).parent.parent / corta).exists()):
                 citados.setdefault(script_rel, []).append(line_idx)  # si no: declarado, o viene con el plugin
     return citados
 
@@ -840,6 +982,7 @@ def run_coherence_audit(
     resolved_root = root.resolve()
     comparado: Dict[str, Any] = {
         "documento": False, "tablas_doc": 0, "tablas_codigo": 0, "tablas_ambos": 0, "scripts": 0,
+        "no_comprobables": [],
     }
     db_findings = audit_db_coherence(
         root=resolved_root,
@@ -910,11 +1053,15 @@ def format_markdown_report(result: Dict[str, Any]) -> str:
     verdict = result.get("verdict", "coherente")
     counts = result.get("counts", {})
     findings = result.get("findings", [])
+    comparado = result.get("comparado") or {}
+    tablas_codigo = comparado.get("tablas_codigo", 0)
+    tablas_ambos = comparado.get("tablas_ambos", 0)
+    no_comprobables = comparado.get("no_comprobables") or []
 
     lines: List[str] = [
         "# Reporte de Auditoría de Coherencia Doc <-> Código",
         "",
-        f"**Veredicto:** `{verdict}`",
+        f"**Veredicto:** `{verdict}`" + ("" if tablas_ambos else " (sin comparar tablas)"),
         "",
         "## Resumen de Hallazgos por Severidad",
         "",
@@ -928,27 +1075,44 @@ def format_markdown_report(result: Dict[str, Any]) -> str:
         "",
     ]
 
+    if tablas_codigo == 0:
+        lines.append("Tablas: no se compararon (0 leídas en .sql y SQLite)")
+        lines.append("")
+    elif tablas_ambos == 0:
+        lines.append("Tablas: no se compararon (0 en común entre la documentación y los esquemas leídos)")
+        lines.append("")
+
     if not findings:
         lines.append("> [!NOTE]")
-        lines.append("> No se detectó drift entre la documentación viva y el código real del repositorio.")
+        if tablas_codigo == 0 or tablas_ambos == 0:
+            lines.append("> No se detectaron hallazgos en lo comprobable, pero no se compararon tablas.")
+        else:
+            lines.append("> No se detectó drift entre la documentación viva y el código real del repositorio.")
         lines.append("")
-        return "\n".join(lines)
+    else:
+        lines.append("## Detalle de Hallazgos Rankeados")
+        lines.append("")
+        lines.append("| Nº | Severidad | Categoría | Ubicación Doc | Ubicación Código | Detalle | Acción Propuesta |")
+        lines.append("|---:|---|---|---|---|---|---|")
 
-    lines.append("## Detalle de Hallazgos Rankeados")
-    lines.append("")
-    lines.append("| Nº | Severidad | Categoría | Ubicación Doc | Ubicación Código | Detalle | Acción Propuesta |")
-    lines.append("|---:|---|---|---|---|---|---|")
+        for idx, f in enumerate(findings, start=1):
+            sev = f.get("severity", "")
+            cat = f.get("category", "")
+            doc_loc = f.get("doc_location", "-") or "-"
+            code_loc = f.get("code_location", "-") or "-"
+            msg = str(f.get("message", "")).replace("|", "\\|")
+            action = f.get("action", "")
+            lines.append(f"| {idx} | **{sev}** | `{cat}` | `{doc_loc}` | `{code_loc}` | {msg} | *{action}* |")
 
-    for idx, f in enumerate(findings, start=1):
-        sev = f.get("severity", "")
-        cat = f.get("category", "")
-        doc_loc = f.get("doc_location", "-") or "-"
-        code_loc = f.get("code_location", "-") or "-"
-        msg = str(f.get("message", "")).replace("|", "\\|")
-        action = f.get("action", "")
-        lines.append(f"| {idx} | **{sev}** | `{cat}` | `{doc_loc}` | `{code_loc}` | {msg} | *{action}* |")
+        lines.append("")
 
-    lines.append("")
+    if no_comprobables:
+        lines.append("## Tablas no comprobables")
+        lines.append("")
+        for item in no_comprobables:
+            lines.append(f"- `{item.get('tabla', '')}`: {item.get('motivo', '')}")
+        lines.append("")
+
     return "\n".join(lines)
 
 

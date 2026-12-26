@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.21.0-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.21.1-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837×style=flat-square" alt="paquete npm">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20opencode%20%7C%20Antigravity%20%7C%20Codex-111111?style=flat-square" alt="Works with Claude Code, opencode, Antigravity and Codex">
   <img src="https://img.shields.io/badge/skills-25-111111?style=flat-square" alt="25 skills">
@@ -80,6 +80,14 @@ Desde **1.12.0**, un único motor Node determinista (`hooks/project-suite-guardr
 - **Recorrido git-aware extendido (1.15.2):** el mismo recorrido git-aware que respeta `.gitignore` y excluye worktrees se extiende ahora a `repo_map.py`, `auditar_coherencia.py`, `memory_store.py` y `code_graph.py`; se resincroniza `architecture.html`.
 - **Reindexado completo (1.17.1):** `code_graph.py index --force` / `--rebuild` ignora `mtime`/`sha256` para reconstruir todo, y el indexador se reindexa automáticamente por completo cuando cambia `extractor_version` en `meta`; ahora se indexan las llamadas dentro de template strings, los genéricos de TypeScript se distinguen de las aristas `RENDERS`, y `ctx_graph action=find` ordena por ranking consultas multi-palabra que coinciden con sub-tokens `snake_case`/`camelCase`.
 - **Tope de tiempo del hook de contexto por prompt (1.17.2):** para activar el hook opt-in `UserPromptSubmit`, pon `hooks.promptGraphContext: true` y `hooks.promptGraphContextTimeoutMs: 500` en `.project-suite/config.json`; el hook lee directamente `.project-suite/codegraph-prompt-index.json` (sin Python) y se detiene en ese tope de tiempo.
+
+### 1.21.1 — arreglos del visor, la auditoría, el tablero y la memoria
+
+- **Portada:** separa las diferencias reales, en rojo, de las tablas que no se pueden comprobar: las que se crean desde R, Python o JavaScript, y las que varias bases tienen con el mismo nombre y columnas distintas.
+- **Visor:** el menú incluye los títulos dentro de una cita o una lista, en el celular la lista de archivos se pliega al abrir un documento y un diagrama de tablas muy grande abre ajustado al ancho.
+- **Auditoría de coherencia:** reconoce la ruta completa de cada script, ya no confunde `.json` con `.js` y dice cuándo no comparó ninguna tabla.
+- **`tablero.py --partir`:** revisa todo antes de escribir, acepta `Fase F24` y no cambia los estados.
+- **Memoria:** `migrate` lee también `## fecha · producto — título` y no repite incidentes guardados con el título recortado. `memory_store.py delete <L|G><n>` borra una sola entrada, con respaldo previo y `--dry-run`.
 
 ### 1.21.0 — un solo visor para toda la documentación
 
@@ -430,7 +438,7 @@ Estructura de `.codex-plugin/plugin.json`:
 ```json
 {
   "name": "project-suite",
-  "version": "1.21.0",
+  "version": "1.21.1",
   "description": "Spec-driven project scaffolder and governor",
   "skills": "./skills/",
   "commands": "./commands/",

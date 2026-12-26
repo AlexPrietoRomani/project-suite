@@ -212,6 +212,11 @@ class TestVisor(unittest.TestCase):
             f.write("\nalgo nuevo\n")
         self.assertEqual(render_docs.main(["--root", str(self.root), "--check"]), 1)
 
+    def test_check_avisa_cuando_tabla_doc_se_nombra_en_py(self) -> None:
+        self.assertEqual(render_docs.main(["--root", str(self.root), "--check"]), 0)
+        self.pon("app.py", 'def leer(con):\n    return con.execute(\'SELECT * FROM "prestamo"\')\n')
+        self.assertEqual(render_docs.main(["--root", str(self.root), "--check"]), 1)
+
     def compila(self, *mas: str) -> dict:
         self.assertEqual(render_docs.main(["--root", str(self.root), *mas]), 0)
         self.pagina = self.salida.read_text(encoding="utf-8")
@@ -619,6 +624,54 @@ class TestVisor(unittest.TestCase):
     def test_no_pide_nada_a_internet(self) -> None:
         plantilla = render_docs.PLANTILLA.read_text(encoding="utf-8")
         self.assertIsNone(re.search(r"""(?:src|href)=["']https?:|@import|url\(\s*["']?https?:""", plantilla))
+
+    def test_titulos_en_citas_y_listas_coinciden_con_la_pagina(self) -> None:
+        texto = (
+            "# Inicio\n\n"
+            "> ## Aviso\n\n"
+            "> > ## Anidado\n\n"
+            "> ```python\n> # comentario\n> ```\n\n"
+            "- x\n    ## V\n\n"
+            "- x\n      ## W\n\n"
+            "  - x\n      ## Z\n\n"
+            "> # comentario\n"
+        )
+        conv = render_docs.Conversor("doc")
+        conv.documento(texto)
+        self.assertEqual([t["t"] for t in conv.titulos], ["Inicio", "Aviso", "Anidado", "V", "Z", "comentario"])
+        self.assertEqual([t["crudo"] for t in conv.titulos], ["Inicio", "Aviso", "Anidado", "V", "Z", "comentario"])
+        self.assertEqual([s["id"] for s in render_docs.secciones(texto)], [t["id"] for t in conv.titulos])
+        self.assertEqual([t["id"] for t in conv.titulos], ["inicio", "aviso", "anidado", "v", "z", "comentario"])
+
+    def test_no_comprobables_van_en_dudas_y_no_en_diferencias(self) -> None:
+        informe = {
+            "findings": [],
+            "comparado": {
+                "documento": True,
+                "tablas_doc": 2,
+                "tablas_codigo": 2,
+                "scripts": 1,
+                "no_comprobables": [{"tabla": "archivo_externo", "motivo": "motor no soportado"}],
+            },
+        }
+        est = render_docs.estado(informe)
+        self.assertEqual(est["difiere"], [])
+        self.assertEqual(est["dudas"], ["archivo_externo: motor no soportado"])
+        self.assertIn("1 tabla de diseno_db.md", est["si"][0])  # la dudosa no cuenta como comparada
+        viejo = {"findings": [], "comparado": {"documento": True, "tablas_doc": 1, "tablas_codigo": 1, "scripts": 0}}
+        self.assertEqual(render_docs.estado(viejo)["dudas"], [])
+        plantilla = render_docs.PLANTILLA.read_text(encoding="utf-8")
+        self.assertIn("No se pudo comprobar (${dudas.length})", plantilla)
+        self.assertIn(".estado details.dudas summary{color:var(--tinta)}", plantilla)
+
+    def test_lista_de_archivos_plegada_en_celular_y_er_grande(self) -> None:
+        plantilla = render_docs.PLANTILLA.read_text(encoding="utf-8")
+        self.assertIn('<details class="otros"${abierto?" open":""}><summary>Archivos (${D.docs.length})', plantilla)
+        self.assertIn("const abierto=!id||innerWidth>1000;", plantilla)
+        self.assertIn(".toc details summary{min-height:44px;padding:10px 8px;cursor:pointer}", plantilla)
+        self.assertIn("Ajustado al ancho; toca Ampliar para leerlo", plantilla)
+        self.assertIn("if(cabeER){fig._entero=r;", plantilla)
+        self.assertIn("cabeER?ancho/r.w:", plantilla)
 
 
 if __name__ == "__main__":
