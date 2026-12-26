@@ -58,7 +58,7 @@ MARCA_FASE_FIN = "<!-- indice-fase:fin -->"
 #: El calificador entre el numero y el guion no es opcional: `F21` y `F21 (reapertura)`
 #: pueden convivir, y sin capturarlo la segunda Fase no casa y su contenido desaparece
 #: del corte sin que nada falle.
-PATRON_FASE = re.compile(r"^## \[([ X/!-])\] (?:Fase |F)(\d+)([^—]*)— (.+)$")
+PATRON_FASE = re.compile(r"^## \[([ X/!-])\] (?:Fase F?|F)(\d+)([^—]*)— (.+)$")
 PATRON_SUBFASE = re.compile(r"^### \[([ X/!-])\] (SF\d+\.\d+) — (.+)$")
 PATRON_TAREA = re.compile(r"^(####|\s*-\s*) \[([ X/!-])\] (T\d+\.\d+\.\d+) — (.+)$")
 PATRON_ACCION = re.compile(r"^\s+-\s+\[([ X/!-])\] (?:A\d+\.\d+\.\d+\.\d+|Paso|\d+).*$")
@@ -421,30 +421,59 @@ def verificar_indice(r: dict) -> bool:
 def partir(r: dict) -> list:
     """Corta un tablero monolitico en un archivo por Fase y deja el tablero como portada.
 
-    Escribe `tareas.md.bak` al lado antes de tocar nada.
+    Valida todo en memoria antes de escribir; no aplica roll-up ni pisa `tareas.md.bak`.
     """
     texto = r["tablero"].read_text(encoding="utf-8")
     lineas = texto.splitlines(keepends=True)
-    cortes = [(i, PATRON_FASE.match(l)) for i, l in _fuera_de_codigo(lineas) if PATRON_FASE.match(l)]
+    fuera = _fuera_de_codigo(lineas)
+    no_reconocidas = [
+        (i + 1, l.rstrip("\r\n"))
+        for i, l in fuera
+        if re.match(r"^##\s+(?:\[[ xX/!-]\]|(?:Fase\s+|F)F?\d)", l) and not PATRON_FASE.match(l)
+    ]
+    if no_reconocidas:
+        detalle = "; ".join(f"linea {n}: {t}" for n, t in no_reconocidas)
+        raise SystemExit(f"encabezado de Fase no reconocido: {detalle}")
+
+    cortes = [(i, PATRON_FASE.match(l)) for i, l in fuera if PATRON_FASE.match(l)]
     if not cortes:
         raise SystemExit("no se encontro ninguna Fase (`## [ ] Fase N — ...`) en el tablero")
 
-    r["tablero"].with_suffix(".md.bak").write_text(texto, encoding="utf-8")
+    portada = "".join(lineas[:cortes[0][0]]).rstrip() + "\n"
+    ini = re.search(rf"^{re.escape(MARCA_INICIO)}$", portada, re.M)
+    fin_marca = re.search(rf"^{re.escape(MARCA_FIN)}$", portada, re.M)
+    if not ini or not fin_marca or fin_marca.start() < ini.start():
+        raise SystemExit(
+            f"la portada no tiene los marcadores {MARCA_INICIO} / {MARCA_FIN} en orden "
+            "antes de la primera Fase: agregalos donde va el indice (ver templates/plantilla_tareas.md)")
+
+    planes = []
+    vistos = set()
+    for orden, (inicio, m) in enumerate(cortes):
+        fin = cortes[orden + 1][0] if orden + 1 < len(cortes) else len(lineas)
+        nombre = nombre_de_archivo(m.group(2), m.group(3), m.group(4))
+        if nombre in vistos:
+            raise SystemExit(f"colision de nombres entre Fases: {nombre} se repite")
+        destino = r["fases"] / nombre
+        if destino.exists():
+            raise SystemExit(f"colision de nombres: {destino.name} ya existe")
+        vistos.add(nombre)
+        planes.append((destino, "".join(lineas[inicio:fin]).rstrip() + "\n"))
+
+    # No pisa un respaldo previo del tablero monolitico.
+    bak = r["tablero"].with_suffix(".md.bak")
+    if not bak.exists():
+        bak.write_text(texto, encoding="utf-8")
     r["fases"].mkdir(parents=True, exist_ok=True)
 
     creados = []
-    for orden, (inicio, m) in enumerate(cortes):
-        fin = cortes[orden + 1][0] if orden + 1 < len(cortes) else len(lineas)
-        destino = r["fases"] / nombre_de_archivo(m.group(2), m.group(3), m.group(4))
-        if destino.exists():
-            raise SystemExit(f"colision de nombres: {destino.name} ya existe")
-        destino.write_text("".join(lineas[inicio:fin]).rstrip() + "\n", encoding="utf-8")
-        actualizar_rollup(destino)
+    for destino, contenido_fase in planes:
+        destino.write_text(contenido_fase, encoding="utf-8")
         creados.append(destino)
 
-    portada = "".join(lineas[:cortes[0][0]]).rstrip() + "\n"
-    r["tablero"].write_text(portada, encoding="utf-8")
-    escribir_indice(r)
+    respaldar(r["raiz"], r["tablero"])
+    indice = bloque_markdown(entradas_de_las_fases(r["fases"]))
+    r["tablero"].write_text(_reemplazar_bloque(portada, indice), encoding="utf-8")
     return creados
 
 
@@ -1452,7 +1481,23 @@ def main(argv=None) -> int:
         creados = partir(r)
         for p in creados:
             print(f"  creado  {p.relative_to(raiz)}")
-        print(f"{len(creados)} Fases repartidas. Respaldo en {r['tablero'].name}.bak")
+        print(f"{len(creados)} Fases repartidas. Respaldo en .project-suite/respaldos/")
+        for p in creados:
+            orig = p.read_text(encoding="utf-8")
+            mf_antes = next(
+                (m for _, l in _fuera_de_codigo(orig.splitlines()) if (m := PATRON_FASE.match(l))),
+                None,
+            )
+            mf_desp = next(
+                (m for _, l in _fuera_de_codigo(parse_and_rollup_texto(orig).splitlines()) if (m := PATRON_FASE.match(l))),
+                None,
+            )
+            if mf_antes and mf_desp and mf_antes.group(1) != mf_desp.group(1):
+                num = int(mf_antes.group(2))
+                print(
+                    f"AVISO: F{num} está [{mf_antes.group(1)}], "
+                    f"pero sus Sub fases dan [{mf_desp.group(1)}]; --indice lo cambiará"
+                )
         return 0
     if a.worktree:
         destino = crear_worktree(r, a.worktree)

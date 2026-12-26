@@ -169,7 +169,7 @@ class TestMcpContentLength(unittest.TestCase):
                 self.assertEqual(result["protocolVersion"], "2024-11-05")
                 self.assertEqual(result["capabilities"], {"tools": {}})
                 self.assertEqual(result["serverInfo"]["name"], "project-suite-ctx")
-                self.assertEqual(result["serverInfo"]["version"], "1.21.0")
+                self.assertEqual(result["serverInfo"]["version"], "1.21.1")
 
                 # La notificacion no debe producir respuesta: el siguiente
                 # mensaje legible debe ser la respuesta al ping.

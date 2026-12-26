@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.21.0-111111?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.21.1-111111?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/npm-@alexprietoromani%2Fproject--suite-CB3837×style=flat-square" alt="npm package">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20opencode%20%7C%20Antigravity%20%7C%20Codex-111111?style=flat-square" alt="Works with Claude Code, opencode, Antigravity and Codex">
   <img src="https://img.shields.io/badge/skills-25-111111?style=flat-square" alt="25 skills">
@@ -80,6 +80,14 @@ Since **1.12.0**, one deterministic Node engine (`hooks/project-suite-guardrails
 - **Git-aware walk extended (1.15.2):** the same git-aware traversal that respects `.gitignore` and excludes worktrees now extends to `repo_map.py`, `auditar_coherencia.py`, `memory_store.py` and `code_graph.py`; `architecture.html` is resynchronized.
 - **Full reindex (1.17.1):** `code_graph.py index --force` / `--rebuild` ignores `mtime`/`sha256` for a complete rebuild, and the indexer auto-reindexes fully when `extractor_version` in `meta` changes; calls inside template strings are now indexed, TypeScript generics are distinguished from `RENDERS` edges, and `ctx_graph action=find` ranks multi-word queries matching `snake_case`/`camelCase` sub-tokens.
 - **Prompt-graph hook timeout (1.17.2):** to activate the opt-in `UserPromptSubmit` hook, set `hooks.promptGraphContext: true` and `hooks.promptGraphContextTimeoutMs: 500` in `.project-suite/config.json`; the hook reads `.project-suite/codegraph-prompt-index.json` directly (no Python) and stops at that time cap.
+
+### 1.21.1 — fixes to the viewer, the audit, the board and the memory
+
+- **Cover:** separates real differences, in red, from tables that cannot be checked: those created from R, Python or JavaScript, and those that several databases hold under the same name with different columns.
+- **Viewer:** the menu includes headings inside a quote or a list, on phones the file list folds when a document opens, and a very large table diagram opens fitted to the width.
+- **Coherence audit:** recognizes the full path of each script, no longer mistakes `.json` for `.js`, and says when it compared no tables.
+- **`tablero.py --partir`:** checks everything before writing, accepts `Fase F24` and leaves the states unchanged.
+- **Memory:** `migrate` also reads `## date · product — title` and does not repeat incidents saved with a shortened title. `memory_store.py delete <L|G><n>` deletes a single entry, with a prior backup and `--dry-run`.
 
 ### 1.21.0 — one viewer for all the documentation
 
@@ -419,7 +427,7 @@ Example `.codex-plugin/plugin.json`:
 ```json
 {
   "name": "project-suite",
-  "version": "1.21.0",
+  "version": "1.21.1",
   "description": "Spec-driven project scaffolder and governor",
   "skills": "./skills/",
   "commands": "./commands/",

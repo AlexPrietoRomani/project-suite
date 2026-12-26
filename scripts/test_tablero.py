@@ -239,6 +239,155 @@ def test_partir_no_pierde_ninguna_fase():
         assert len(partir(rutas(raiz, None))) == esperadas
 
 
+def test_patron_fase_acepta_fase_f_numero():
+    m = PATRON_FASE.match("## [X] Fase F24 — Migración de Datos")
+    assert m is not None
+    assert (m.group(1), m.group(2), m.group(4)) == ("X", "24", "Migración de Datos")
+
+
+def test_partir_rechaza_encabezado_fase_no_reconocido_sin_escribir():
+    with tempfile.TemporaryDirectory() as tmp:
+        raiz = _repo(tmp, plano=True)
+        tablero_p = raiz / "docs" / "task" / "tareas.md"
+        texto = (
+            "# Tablero\n\n"
+            "<!-- indice-tareas:inicio -->\n"
+            "<!-- indice-tareas:fin -->\n\n"
+            "## [X] Fase 1 — Valida\n\n"
+            "```md\n"
+            "## [ ] Etapa 9 — Ejemplo en codigo\n"
+            "```\n\n"
+            "## [!] Etapa 2 — No reconocida\n"
+        )
+        tablero_p.write_text(texto, encoding="utf-8")
+        try:
+            partir(rutas(raiz, None))
+            raise AssertionError("debió rechazar el encabezado no reconocido")
+        except SystemExit as e:
+            msg = str(e)
+            assert "linea 12:" in msg and "## [!] Etapa 2 — No reconocida" in msg
+        assert not (raiz / "docs" / "task" / "tareas.md.bak").exists()
+        assert list((raiz / "docs" / "task" / "fases").iterdir()) == []
+        assert tablero_p.read_text(encoding="utf-8") == texto
+
+
+def test_partir_rechaza_una_fase_sin_casilla_o_con_x_minuscula():
+    for titulo in ("## [x] Fase 2 — Datos", "## Fase 2 — Datos", "## [ ] Fase 2: Datos"):
+        with tempfile.TemporaryDirectory() as tmp:
+            raiz = _repo(tmp, plano=True)
+            tablero_p = raiz / "docs" / "task" / "tareas.md"
+            tablero_p.write_text("<!-- indice-tareas:inicio -->\n<!-- indice-tareas:fin -->\n\n"
+                                 f"## [X] Fase 1 — Valida\n\n{titulo}\n", encoding="utf-8")
+            try:
+                partir(rutas(raiz, None))
+                raise AssertionError(f"debió rechazar {titulo}")
+            except SystemExit as e:
+                assert titulo in str(e)
+
+
+def test_partir_valida_colision_y_marcadores_antes_de_escribir():
+    # Colisión entre dos Fases en memoria
+    with tempfile.TemporaryDirectory() as tmp:
+        raiz = _repo(tmp, plano=True)
+        tablero_p = raiz / "docs" / "task" / "tareas.md"
+        texto = (
+            "# Tablero\n\n<!-- indice-tareas:inicio -->\n<!-- indice-tareas:fin -->\n\n"
+            "## [ ] Fase 5 — Alfa Beta\n\n## [ ] F5 — Alfa Beta\n"
+        )
+        tablero_p.write_text(texto, encoding="utf-8")
+        try:
+            partir(rutas(raiz, None))
+            raise AssertionError("debió rechazar nombres repetidos")
+        except SystemExit:
+            pass
+        assert not (raiz / "docs" / "task" / "tareas.md.bak").exists()
+        assert list((raiz / "docs" / "task" / "fases").iterdir()) == []
+        assert tablero_p.read_text(encoding="utf-8") == texto
+
+    # Marcadores invertidos en la portada
+    with tempfile.TemporaryDirectory() as tmp:
+        raiz = _repo(tmp, plano=True)
+        tablero_p = raiz / "docs" / "task" / "tareas.md"
+        texto = (
+            "# Tablero\n\n<!-- indice-tareas:fin -->\n<!-- indice-tareas:inicio -->\n\n"
+            "## [ ] Fase 1 — Uno\n"
+        )
+        tablero_p.write_text(texto, encoding="utf-8")
+        try:
+            partir(rutas(raiz, None))
+            raise AssertionError("debió rechazar marcadores invertidos")
+        except SystemExit:
+            pass
+        assert not (raiz / "docs" / "task" / "tareas.md.bak").exists()
+        assert list((raiz / "docs" / "task" / "fases").iterdir()) == []
+        assert tablero_p.read_text(encoding="utf-8") == texto
+
+    # Archivo ya existente en fases/
+    with tempfile.TemporaryDirectory() as tmp:
+        raiz = _repo(tmp, plano=True)
+        (raiz / "docs" / "task" / "fases" / "F01-uno.md").write_text("previo", encoding="utf-8")
+        tablero_p = raiz / "docs" / "task" / "tareas.md"
+        texto = (
+            "# Tablero\n\n<!-- indice-tareas:inicio -->\n<!-- indice-tareas:fin -->\n\n"
+            "## [ ] Fase 1 — Uno\n"
+        )
+        tablero_p.write_text(texto, encoding="utf-8")
+        try:
+            partir(rutas(raiz, None))
+            raise AssertionError("debió rechazar colisión con archivo existente")
+        except SystemExit:
+            pass
+        assert not (raiz / "docs" / "task" / "tareas.md.bak").exists()
+        assert (raiz / "docs" / "task" / "fases" / "F01-uno.md").read_text(encoding="utf-8") == "previo"
+        assert tablero_p.read_text(encoding="utf-8") == texto
+
+
+def test_partir_no_cambia_estados_y_main_avisa_rollup():
+    import contextlib
+    import io
+    from unittest import mock
+
+    import tablero as mod_tablero
+
+    with tempfile.TemporaryDirectory() as tmp:
+        raiz = _repo(tmp, plano=True)
+        tablero_p = raiz / "docs" / "task" / "tareas.md"
+        tablero_p.write_text(
+            "# Tablero\n\n<!-- indice-tareas:inicio -->\n<!-- indice-tareas:fin -->\n\n"
+            "## [X] Fase 14 — Demo Rollup\n\n"
+            "### [X] SF14.1 — Hecha\n\n"
+            "### [ ] SF14.2 — Pendiente\n",
+            encoding="utf-8",
+        )
+        buf = io.StringIO()
+        with mock.patch.object(mod_tablero, "raiz_repo", return_value=raiz), contextlib.redirect_stdout(buf):
+            rc = mod_tablero.main(["--partir"])
+        assert rc == 0
+        salida = buf.getvalue()
+        assert "AVISO: F14 está [X], pero sus Sub fases dan [/]; --indice lo cambiará" in salida
+        fase_texto = (raiz / "docs" / "task" / "fases" / "F14-demo-rollup.md").read_text(encoding="utf-8")
+        assert "## [X] Fase 14 — Demo Rollup" in fase_texto
+        assert MARCA_FASE_INICIO not in fase_texto
+        portada = tablero_p.read_text(encoding="utf-8")
+        assert "- [X] [**F14 — Demo Rollup**](fases/F14-demo-rollup.md)" in portada
+
+
+def test_partir_no_pisa_bak_existente_y_respalda_tablero():
+    from unittest import mock
+
+    import tablero as mod_tablero
+
+    with tempfile.TemporaryDirectory() as tmp:
+        raiz = _repo(tmp, plano=True)
+        bak = raiz / "docs" / "task" / "tareas.md.bak"
+        bak.write_text("respaldo original", encoding="utf-8")
+        (raiz / "docs" / "task" / "tareas.md").write_text(TABLERO_MONOLITICO, encoding="utf-8")
+        with mock.patch.object(mod_tablero, "respaldar") as mock_respaldar:
+            partir(rutas(raiz, None))
+            mock_respaldar.assert_called_once_with(raiz, raiz / "docs" / "task" / "tareas.md")
+        assert bak.read_text(encoding="utf-8") == "respaldo original"
+
+
 # --- Task 5: --worktree y --sync --------------------------------------------------
 
 def _con_fase(raiz):

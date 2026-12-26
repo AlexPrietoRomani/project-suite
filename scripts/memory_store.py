@@ -19,6 +19,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import quote
 
 _SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in sys.path:
@@ -665,7 +666,10 @@ def prune_memories(root: Path, *, scope: str = "both", graph_scope: str = "local
     }
 
 
-_INCIDENT_HEADER_RE = re.compile(r"^##\s+(\d{4}-\d{2}-\d{2})\s+—\s+(.+?)(?:\s+—\s+(.+))?$", re.MULTILINE)
+_INCIDENT_HEADER_RE = re.compile(
+    r"^##\s+(\d{4}-\d{2}-\d{2})(?:\s+—\s+(.+?)(?:\s+—\s+(.+))?|\s+·\s+(.+?)(?:\s+—\s+(.+))?)$",
+    re.MULTILINE,
+)
 _CUE_RE = re.compile(r"^\s*[-*]\s+\*\*(?:Cue(?:\s*\([^)]+\))?|Señal de disparo):\*\*\s*(.+)$", re.IGNORECASE | re.MULTILINE)
 _KIND_RE = re.compile(r"^\s*[-*]\s+\*\*Tipo(?:\s*de\s*ajuste)?:\*\*\s*(.+)$", re.IGNORECASE | re.MULTILINE)
 _PATH_RE = re.compile(r"(?:[A-Za-z0-9_.\-]+/)+[A-Za-z0-9_.\-]+\.[A-Za-z0-9]{1,10}")
@@ -728,8 +732,43 @@ def _detect_anchors(text: str, existing_files: set[str], existing_symbols: set[s
     return anchors
 
 
+def _norm_prefix(text: str) -> str:
+    """Normaliza espacios y quita `…`/`...` del final para comparar títulos recortados."""
+    value = re.sub(r"\s+", " ", text).strip()
+    while value.endswith(("…", "...")):
+        value = (value[:-1] if value.endswith("…") else value[:-3]).rstrip()
+    return value
+
+
+def _truncated_matches(entries: list[dict], repo_id: str,
+                       db_targets: list[tuple[str, Path]]) -> dict[int, str]:
+    """Asocia índice de entrada -> ref solo si una única memoria recortada casa con una única entrada."""
+    seen: set[tuple[str, str]] = set()
+    candidates: list[tuple[str, str]] = []
+    for label, path in db_targets:
+        for row in _read_rows(path):
+            if str(row.get("repo_id") or "") != repo_id or str(row.get("kind") or "") != "incident":
+                continue
+            if str(row.get("source_key") or "").strip():
+                continue
+            key = (str(row.get("repo_id") or ""), str(row.get("content_hash") or row["id"]))
+            if key in seen:
+                continue
+            seen.add(key)
+            prefix = _norm_prefix(str(row.get("title") or ""))
+            if len(prefix) >= 25:
+                candidates.append((prefix, _ref(label, int(row["id"]))))
+    headers = [[re.sub(r"\s+", " ", x).strip() for x in (e["encabezado"], e["title"])] for e in entries]
+    by_entry: dict[int, list[str]] = {}
+    for prefix, ref in candidates:
+        hits = [i for i, h in enumerate(headers) if any(x.startswith(prefix) for x in h)]
+        if len(hits) == 1:
+            by_entry.setdefault(hits[0], []).append(ref)
+    return {i: refs[0] for i, refs in by_entry.items() if len(refs) == 1}
+
+
 def _parse_log_entries(md_text: str) -> list[dict]:
-    """Extrae entradas `## YYYY-MM-DD — título — componente` con cue y clase INV/DOM. La partición es no-greedy: un título con `—` interno se trunca en el primer `—` y el resto pasa a `components`."""
+    """Extrae entradas `## YYYY-MM-DD — título — componente` y `## YYYY-MM-DD · producto — título`."""
     entries: list[dict] = []
     matches = list(_INCIDENT_HEADER_RE.finditer(md_text))
     for idx, match in enumerate(matches):
@@ -739,7 +778,17 @@ def _parse_log_entries(md_text: str) -> list[dict]:
         h2 = re.search(r"\n##\s+", segment[len(match.group(0)):])
         if h2:
             segment = segment[: len(match.group(0)) + h2.start()].rstrip()
-        if (match.group(1), match.group(2).strip()) == _TEMPLATE_EXAMPLE:
+        date = match.group(1).strip()
+        if match.group(2) is not None:
+            title = match.group(2).strip()
+            components = (match.group(3) or "").strip()
+        elif match.group(5) is not None:
+            components = match.group(4).strip()
+            title = match.group(5).strip()
+        else:
+            title = match.group(4).strip()
+            components = ""
+        if (date, title) == _TEMPLATE_EXAMPLE:
             continue
         cue_match = _CUE_RE.search(segment)
         kind_match = _KIND_RE.search(segment)
@@ -749,10 +798,13 @@ def _parse_log_entries(md_text: str) -> list[dict]:
         else:
             scope_class = "INV"
         entries.append({
-            "date": match.group(1).strip(),
-            "title": match.group(2).strip(),
-            "components": (match.group(3) or "").strip(),
-            "cue": cue_match.group(1).strip() if cue_match else match.group(2).strip(),
+            "date": date,
+            "encabezado": match.group(0).split(date, 1)[1].strip(" \t—·"),
+            # Con «· producto — título» el producto distingue dos entradas del mismo día y título.
+            "source_key": f"log:{date}:{f'{components} — {title}' if match.group(5) else title}",
+            "title": title,
+            "components": components,
+            "cue": cue_match.group(1).strip() if cue_match else title,
             "scope_class": scope_class,
             "body": segment.strip(),
         })
@@ -882,7 +934,7 @@ def migrate_log_md(root: Path, *, log_path: Path | None = None, scope: str = "gl
     if not log_path.exists():
         plan = _side_effect_plan(root, scope, gitignore_flag=gitignore,
                                  archive_flag=archive, log_path=log_path)
-        return {"imported": 0, "skipped_duplicates": 0, "total": 0, "parsed": 0, "dry_run": dry_run,
+        return {"imported": 0, "skipped_duplicates": 0, "matched_truncated": [], "total": 0, "parsed": 0, "dry_run": dry_run,
                 "unrecognized": 0, "unrecognized_titles": [],
                 "missing_log": True, "entries": [], "entry_titles": [],
                 "gitignore_updated": False, "config_updated": False, "touched_files": [],
@@ -903,19 +955,33 @@ def migrate_log_md(root: Path, *, log_path: Path | None = None, scope: str = "gl
     imported = 0
     skipped = 0
     anchors_created = 0
+    matched_truncated: list[dict[str, str]] = []
+    read_targets = _db_paths_for_read(root, scope, db_path, local_db_path, global_db_path)
+    known_hashes: set[str] = set()
+    known_source_keys: set[str] = set()
+    for _label, path in read_targets:
+        for row in _read_rows(path):
+            if str(row.get("repo_id") or "") == repo_id_value:
+                known_hashes.add(str(row.get("content_hash")))
+                sk = str(row.get("source_key") or "").strip()
+                if sk:
+                    known_source_keys.add(sk)
+    truncated_map = _truncated_matches(entries, repo_id_value, read_targets)
 
     if dry_run:
-        # Sin escribir DB: solo contrasta hashes si la DB ya existe.
-        known_hashes: set[str] = set()
-        for _label, path in _db_paths_for_read(root, scope, db_path, local_db_path, global_db_path):
-            known_hashes.update(str(r.get("content_hash")) for r in _read_rows(path))
-        for entry in entries:
+        # Sin escribir DB: contrasta hashes, source_key y títulos recortados.
+        for idx, entry in enumerate(entries):
             digest = _content_hash(repo_id_value, "incident", entry["title"], entry["body"], entry["cue"])
-            if digest in known_hashes:
+            source_key = entry["source_key"]
+            if digest in known_hashes or source_key in known_source_keys:
                 skipped += 1
+            elif idx in truncated_map:
+                skipped += 1
+                matched_truncated.append({"title": entry["title"], "ref": truncated_map[idx]})
             else:
                 imported += 1
                 known_hashes.add(digest)
+                known_source_keys.add(source_key)
         would_archive = bool(archive and not archive_blocked)
         plan = _side_effect_plan(root, scope, gitignore_flag=gitignore,
                                  archive_flag=would_archive, log_path=log_path)
@@ -926,7 +992,8 @@ def migrate_log_md(root: Path, *, log_path: Path | None = None, scope: str = "gl
             would_touch.append(".project-suite/config.json")
         if would_archive:
             would_touch.append(".project-suite/archive/log.md")
-        return {"imported": imported, "skipped_duplicates": skipped, "total": len(entries),
+        return {"imported": imported, "skipped_duplicates": skipped, "matched_truncated": matched_truncated,
+                "total": len(entries),
                 "parsed": len(entries), "anchors_created": 0, "dry_run": True,
                 "entries": entry_details, "entry_titles": entry_titles,
                 "entries_count": len(entries),
@@ -951,9 +1018,14 @@ def migrate_log_md(root: Path, *, log_path: Path | None = None, scope: str = "gl
     if not existing_files:
         existing_files, _ = _fallback_existing_anchors(root)
 
-    for entry in entries:
-        anchors = _detect_anchors(entry["body"], existing_files, existing_symbols, root)
+    for idx, entry in enumerate(entries):
         digest = _content_hash(repo_id_value, "incident", entry["title"], entry["body"], entry["cue"])
+        source_key = entry["source_key"]
+        if idx in truncated_map and digest not in known_hashes and source_key not in known_source_keys:
+            skipped += 1
+            matched_truncated.append({"title": entry["title"], "ref": truncated_map[idx]})
+            continue
+        anchors = _detect_anchors(entry["body"], existing_files, existing_symbols, root)
         targets = _target_paths(root, scope, entry["scope_class"], db_path, local_db_path, global_db_path)
         entry_imported = False
         for _label, path in targets:
@@ -962,7 +1034,7 @@ def migrate_log_md(root: Path, *, log_path: Path | None = None, scope: str = "gl
                 with conn:  # Transacción por DB y por entrada (idempotente vía UNIQUE).
                     _mid, dedup = _insert_one(conn, repo_id_value, "incident", entry["title"], entry["body"],
                                               entry["cue"], entry["scope_class"], digest,
-                                              f"log:{entry['date']}:{entry['title']}", anchors)
+                                              source_key, anchors)
                     if not dedup:
                         entry_imported = True
                         anchors_created += len(anchors)
@@ -1023,7 +1095,8 @@ def migrate_log_md(root: Path, *, log_path: Path | None = None, scope: str = "gl
     archive_info = {"would_archive": bool(archive and not archive_blocked), "archived": archived, "error": archive_error,
                     "source": str(log_path), "destination": str(archive_dest),
                     "action": "archived" if archived else ("keep_source" if not archive else "keep_source_on_error")}
-    return {"imported": imported, "skipped_duplicates": skipped, "total": len(entries),
+    return {"imported": imported, "skipped_duplicates": skipped, "matched_truncated": matched_truncated,
+            "total": len(entries),
             "parsed": len(entries), "anchors_created": anchors_created, "dry_run": False,
             "entries": entry_details, "entry_titles": entry_titles,
             "entries_count": len(entries),
@@ -1033,6 +1106,120 @@ def migrate_log_md(root: Path, *, log_path: Path | None = None, scope: str = "gl
             "config_changed_fields": config_changed_fields,
             "touched_files": touched_files,
             "archived": archived, "archive_error": archive_error, "archive": archive_info}
+
+
+def delete_memory(root: Path, ref: str, *, dry_run: bool = False,
+                  local_db_path: Path | None = None,
+                  global_db_path: Path | None = None) -> dict:
+    """Borra una memoria (`L<n>` o `G<n>`) del mismo repo previo respaldo verificado."""
+    root_path = Path(root)
+    raw_ref = str(ref).strip()
+    match = re.fullmatch(r"([LlGg])(\d+)", raw_ref)
+    if not match:
+        return {"deleted": False, "error": f"ref inválida: {raw_ref!r} (usa L<n> o G<n>)"}
+    prefix = match.group(1).upper()
+    memory_id = int(match.group(2))
+    norm_ref = f"{prefix}{memory_id}"
+    scope = "local" if prefix == "L" else "global"
+    target_db = (local_db_path if prefix == "L" else global_db_path) or resolve_memory_db_path(root_path, scope)
+    target_db = Path(target_db)
+    if not target_db.exists():
+        return {"deleted": False, "ref": norm_ref, "error": f"no existe la base de memoria: {target_db}"}
+
+    # Solo lectura para no crear ni alterar la base en dry-run o ante un rechazo.
+    ruta = quote(target_db.resolve().as_posix(), safe="/:")  # una ruta de red necesita `file:////servidor/…`
+    ro_conn = sqlite3.connect(f"file://{'' if ruta.startswith('/') else '/'}{ruta}?mode=ro", uri=True)
+    ro_conn.row_factory = sqlite3.Row
+    try:
+        row = ro_conn.execute(
+            "SELECT id, repo_id, title, created_at FROM memories WHERE id=?", (memory_id,)
+        ).fetchone()
+    finally:
+        ro_conn.close()
+    if row is None:
+        return {"deleted": False, "ref": norm_ref, "error": f"no existe la memoria {norm_ref}"}
+    current_repo = resolve_repo_id(root_path)
+    title = str(row["title"] or "")
+    created_at = str(row["created_at"] or "")
+    if str(row["repo_id"] or "") != current_repo:
+        return {
+            "deleted": False,
+            "ref": norm_ref,
+            "title": title,
+            "error": f"{norm_ref} pertenece a otro repo ({row['repo_id']} != {current_repo})",
+        }
+    if dry_run:
+        return {
+            "deleted": False,
+            "dry_run": True,
+            "ref": norm_ref,
+            "title": title,
+            "created_at": created_at,
+            "backup_path": None,
+        }
+
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
+    backup_path = target_db.parent / "respaldos" / f"{target_db.stem}-{stamp}.db"
+    try:
+        backup_path.parent.mkdir(parents=True, exist_ok=True)
+        src_conn = sqlite3.connect(str(target_db))
+        dst_conn = sqlite3.connect(str(backup_path))
+        try:
+            src_conn.backup(dst_conn)
+        finally:
+            dst_conn.close()
+            src_conn.close()
+        chk_conn = sqlite3.connect(str(backup_path))
+        try:
+            integrity = chk_conn.execute("PRAGMA integrity_check").fetchone()
+            if not integrity or str(integrity[0]).lower() != "ok":
+                raise RuntimeError(f"PRAGMA integrity_check falló: {integrity}")
+            present = chk_conn.execute(
+                "SELECT 1 FROM memories WHERE id=? AND repo_id=?", (memory_id, current_repo)
+            ).fetchone()
+            if not present:
+                raise RuntimeError(f"el respaldo no contiene {norm_ref}")
+        finally:
+            chk_conn.close()
+    except (OSError, sqlite3.Error, RuntimeError) as exc:
+        return {
+            "deleted": False,
+            "ref": norm_ref,
+            "title": title,
+            "error": f"respaldo fallido; no se borró {norm_ref}: {exc}",
+        }
+
+    conn = _connect(target_db)
+    try:
+        try:
+            with conn:
+                conn.execute("DELETE FROM memory_anchors WHERE memory_id=?", (memory_id,))
+                cursor = conn.execute(
+                    "DELETE FROM memories WHERE id=? AND repo_id=?", (memory_id, current_repo)
+                )
+                if cursor.rowcount != 1:
+                    raise RuntimeError(f"rowcount:{cursor.rowcount}")
+        except RuntimeError as exc:
+            if not str(exc).startswith("rowcount:"):
+                raise
+            affected = str(exc).split(":", 1)[1]
+            return {
+                "deleted": False,
+                "ref": norm_ref,
+                "title": title,
+                "backup_path": str(backup_path),
+                "error": f"se esperaba borrar 1 fila y afectó a {affected}; se deshizo",
+            }
+    finally:
+        conn.close()
+    return {
+        "deleted": True,
+        "dry_run": False,
+        "ref": norm_ref,
+        "title": title,
+        "created_at": created_at,
+        "backup_path": str(backup_path),
+    }
 
 
 def get_memory_details(ids: list[int | str], *, root: Path | None = None, scope: str = "both",
@@ -1170,6 +1357,13 @@ def main(argv: list[str] | None = None) -> int:
     p_export.add_argument("--include-stale", action="store_true")
     p_export.add_argument("--output", default=None)
 
+    p_delete = sub.add_parser("delete")
+    p_delete.add_argument("--root", default=argparse.SUPPRESS, help="Raíz del repo")
+    p_delete.add_argument("--dry-run", action="store_true")
+    p_delete.add_argument("--local-db-path", default=None)
+    p_delete.add_argument("--global-db-path", default=None)
+    p_delete.add_argument("ref", help="Referencia exacta a borrar: L<n> o G<n>")
+
     args = parser.parse_args(argv)
     root = Path(args.root).resolve()
     db_path = Path(args.db_path) if getattr(args, "db_path", None) else None
@@ -1218,6 +1412,17 @@ def main(argv: list[str] | None = None) -> int:
             Path(args.output).write_text(text, encoding="utf-8")
         else:
             print(text)
+        return 0
+    if args.command == "delete":
+        result = delete_memory(root, args.ref, dry_run=args.dry_run,
+                               local_db_path=local_db_path, global_db_path=global_db_path)
+        if result.get("error"):
+            print(result["error"], file=sys.stderr)
+            return 1
+        if args.dry_run:
+            print(f"{result['ref']} | {result['created_at']} | {result['title']}")
+            return 0
+        print(f"{result['ref']} | {result['title']} | {result['backup_path']}")
         return 0
     return 1
 

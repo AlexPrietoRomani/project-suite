@@ -57,9 +57,12 @@ from scripts.auditar_coherencia import (
     are_types_compatible,
     audit_arch_coherence,
     audit_db_coherence,
+    format_markdown_report,
     inspect_sqlite_schema,
     parse_sql_ddl,
     run_coherence_audit,
+    scripts_citados,
+    tablas_en_codigo,
 )
 from scripts import auditar_coherencia
 
@@ -331,6 +334,209 @@ erDiagram
         self.assertEqual(type_findings[0]["severity"], "MEDIA")
         self.assertIn("balance", type_findings[0]["message"])
 
+    def test_tablas_en_codigo_y_no_comprobables(self) -> None:
+        """Busca tablas en código (sin tests/ ni docs/) y las registra en comparado['no_comprobables']."""
+        self.assertEqual(tablas_en_codigo(self.root, []), {})
+        (self.root / "src").mkdir()
+        (self.root / "src" / "app.py").write_text(
+            'def cargar(con):\n    con.execute(\'SELECT * FROM "main.roles"\')\n',
+            encoding="utf-8",
+        )
+        (self.root / "tests").mkdir()
+        (self.root / "tests" / "test_ignorado.py").write_text('t = "users"\n', encoding="utf-8")
+        (self.root / "docs" / "nota.py").write_text('t = "users"\n', encoding="utf-8")
+
+        halladas = tablas_en_codigo(self.root, ["roles", "users", "a+b"])
+        self.assertEqual(halladas, {"roles": "src/app.py"})
+
+        # Con esquema SQL donde falta roles (pero aparece en src/app.py) y falta nada mas
+        sql_file = self.root / "schema.sql"
+        sql_file.write_text("CREATE TABLE users (id INTEGER, username TEXT, balance REAL);", encoding="utf-8")
+        comparado = {}
+        findings = audit_db_coherence(
+            self.root, db_md_path=self.db_md_path, sql_paths=[sql_file], sqlite_paths=[], comparado=comparado
+        )
+        self.assertEqual([f for f in findings if f["category"] == "tabla_faltante_en_codigo"], [])
+        self.assertEqual(
+            comparado["no_comprobables"],
+            [{"tabla": "roles", "motivo": "se crea o se usa desde src/app.py, que no se puede leer como esquema"}],
+        )
+
+        # Sin .sql ni SQLite: no inventa tabla_faltante_en_codigo, pero si llena no_comprobables
+        comparado_sin_sql = {}
+        findings_sin_sql = audit_db_coherence(
+            self.root, db_md_path=self.db_md_path, sql_paths=[], sqlite_paths=[], comparado=comparado_sin_sql
+        )
+        self.assertEqual([f for f in findings_sin_sql if f["category"] == "tabla_faltante_en_codigo"], [])
+        self.assertEqual(comparado_sin_sql["no_comprobables"], comparado["no_comprobables"])
+
+    def test_multiples_bases_sqlite_columnas_distintas(self) -> None:
+        """Evita mezclar columnas de dos bases SQLite con la misma tabla."""
+        db_a = self.root / "a.db"
+        db_b = self.root / "b.db"
+        for ruta, ddl_roles in (
+            (db_a, "CREATE TABLE roles (id INTEGER, role_name TEXT)"),
+            (db_b, "CREATE TABLE roles (id INTEGER, etiqueta TEXT)"),
+        ):
+            con = sqlite3.connect(str(ruta))
+            con.execute("CREATE TABLE users (id INTEGER, username TEXT, balance REAL)")
+            con.execute(ddl_roles)
+            con.commit()
+            con.close()
+
+        # Una base coincide con el doc -> se compara con esa sin falsos positivos
+        comparado = {}
+        findings = audit_db_coherence(
+            self.root, db_md_path=self.db_md_path, sql_paths=[], sqlite_paths=[db_a, db_b], comparado=comparado
+        )
+        self.assertEqual([f for f in findings if f["severity"] in ("CRITICA", "ALTA", "MEDIA")], [])
+        self.assertEqual(comparado["no_comprobables"], [])
+
+        # Si un .sql define la tabla, manda el .sql aunque las bases difieran
+        esquema = self.root / "roles.sql"
+        esquema.write_text("CREATE TABLE roles (id INTEGER, role_name TEXT);", encoding="utf-8")
+        con = sqlite3.connect(str(self.root / "d.db"))
+        con.execute("CREATE TABLE roles (id INTEGER, codigo TEXT)")
+        con.commit()
+        con.close()
+        comparado = {}
+        findings = audit_db_coherence(self.root, db_md_path=self.db_md_path, sql_paths=[esquema],
+                                      sqlite_paths=[db_b, self.root / "d.db"], comparado=comparado)
+        self.assertEqual([f for f in findings if f["category"] == "columna_divergente"], [])
+
+        # Ninguna coincide con el doc -> va a no_comprobables sin comparar columnas
+        db_c = self.root / "c.db"
+        con = sqlite3.connect(str(db_c))
+        con.execute("CREATE TABLE users (id INTEGER, username TEXT, balance REAL)")
+        con.execute("CREATE TABLE roles (id INTEGER, codigo TEXT)")
+        con.commit()
+        con.close()
+
+        comparado2 = {}
+        findings2 = audit_db_coherence(
+            self.root, db_md_path=self.db_md_path, sql_paths=[], sqlite_paths=[db_b, db_c], comparado=comparado2
+        )
+        self.assertEqual([f for f in findings2 if f["category"] in ("columna_divergente", "tipo_divergente")], [])
+        self.assertEqual(comparado2["tablas_ambos"], 1)  # users; roles no se comparó
+        self.assertEqual(
+            comparado2["no_comprobables"],
+            [{"tabla": "roles", "motivo": "2 bases tienen una tabla con ese nombre y columnas distintas"}],
+        )
+
+    def test_reporte_markdown_sin_tablas_y_no_comprobables(self) -> None:
+        """El reporte no afirma coherencia si no se compararon tablas y lista no_comprobables."""
+        res = run_coherence_audit(root=self.root)
+        self.assertIn("no_comprobables", res["comparado"])
+        self.assertEqual(res["comparado"]["no_comprobables"], [])
+        md = format_markdown_report(res)
+        self.assertIn("Tablas: no se compararon (0 leídas en .sql y SQLite)", md)
+        self.assertNotIn("No se detectó drift entre la documentación viva y el código real", md)
+
+        res["comparado"]["no_comprobables"] = [
+            {"tabla": "roles", "motivo": "se crea o se usa desde app.py, que no se puede leer como esquema"}
+        ]
+        md_nc = format_markdown_report(res)
+        self.assertIn("## Tablas no comprobables", md_nc)
+        self.assertIn("`roles`", md_nc)
+
+    def test_tabla_creada_en_sql_y_en_codigo(self) -> None:
+        """Si una tabla en ambos lados diverge y también se crea desde R/Python, va a no_comprobables."""
+        db_md = self.root / "docs" / "db" / "diseno_db.md"
+        db_md.write_text(
+            "```mermaid\nerDiagram\n    registro_envio {\n        INTEGER id PK\n        TEXT destino\n    }\n```\n",
+            encoding="utf-8",
+        )
+        src = self.root / "src"
+        src.mkdir()
+        script_r = src / "carga.R"
+        script_py = src / "inserta.py"
+        sql_file = self.root / "esquema.sql"
+
+        # (a) Creada en .sql y en R con otras columnas -> no_comprobables, cero divergencias
+        sql_file.write_text("CREATE TABLE registro_envio (id INTEGER, estado TEXT);", encoding="utf-8")
+        script_r.write_text('dbWriteTable(con, "registro_envio", datos)\n', encoding="utf-8")
+        comparado_a = {}
+        findings_a = audit_db_coherence(
+            self.root, db_md_path=db_md, sql_paths=[sql_file], sqlite_paths=[], comparado=comparado_a
+        )
+        self.assertEqual([f for f in findings_a if f["category"] in ("columna_divergente", "tipo_divergente")], [])
+        self.assertEqual(comparado_a["tablas_ambos"], 0)
+        self.assertEqual(
+            comparado_a["no_comprobables"],
+            [{"tabla": "registro_envio", "motivo": "también se crea desde src/carga.R, con columnas que no se pueden leer"}],
+        )
+
+        # (b) Las columnas del documento coinciden con el .sql -> ni divergencias ni no_comprobables
+        sql_file.write_text("CREATE TABLE registro_envio (id INTEGER, destino TEXT);", encoding="utf-8")
+        comparado_b = {}
+        findings_b = audit_db_coherence(
+            self.root, db_md_path=db_md, sql_paths=[sql_file], sqlite_paths=[], comparado=comparado_b
+        )
+        self.assertEqual([f for f in findings_b if f["category"] in ("columna_divergente", "tipo_divergente")], [])
+        self.assertEqual(comparado_b["no_comprobables"], [])
+        self.assertEqual(comparado_b["tablas_ambos"], 1)
+
+        # (c) Solo creada en .sql con columnas distintas; R solo lee y Python solo inserta -> columna_divergente
+        sql_file.write_text("CREATE TABLE registro_envio (id INTEGER, estado TEXT);", encoding="utf-8")
+        script_r.write_text(
+            'dbReadTable(con, "registro_envio")\ndbGetQuery(con, "SELECT * FROM registro_envio")\n',
+            encoding="utf-8",
+        )
+        script_py.write_text('con.execute("INSERT INTO registro_envio VALUES (1)")\n', encoding="utf-8")
+        comparado_c = {}
+        findings_c = audit_db_coherence(
+            self.root, db_md_path=db_md, sql_paths=[sql_file], sqlite_paths=[], comparado=comparado_c
+        )
+        self.assertTrue(any(f["category"] == "columna_divergente" for f in findings_c))
+        self.assertEqual(comparado_c["no_comprobables"], [])
+        self.assertEqual(comparado_c["tablas_ambos"], 1)
+
+    def test_patron_tabla_creada(self) -> None:
+        """Verifica positivas y negativas de _patron_tabla_creada en todas las formas soportadas."""
+        patron = auditar_coherencia._patron_tabla_creada("registro_envio")
+        positivas = [
+            "CREATE TABLE registro_envio (id INT)",
+            "CREATE OR REPLACE VIEW IF NOT EXISTS esq.registro_envio AS SELECT 1",
+            'CREATE UNLOGGED TABLE "registro_envio" (id INT)',
+            r'CREATE EXTERNAL TABLE \"esq\".\"registro_envio\" (id INT)',
+            "CREATE MATERIALIZED VIEW [dbo].[registro_envio] AS SELECT 1",
+            'dbWriteTable(con, "registro_envio", datos)',
+            'dbWriteTable(con(), "esq.registro_envio", datos)',
+            'dbCreateTable(\n    con,\n    name = "registro_envio",\n    fields = campos\n)',
+            'copy_to(con, datos, "registro_envio")',
+            'df.to_sql("registro_envio", motor)',
+            'df.to_sql("registro_envio", motor, if_exists="replace"); g(append=True)',
+            'dbWriteTable(con, "registro_envio", datos, append = FALSE)',
+            'df.write.saveAsTable("esq.registro_envio")',
+            'df.write_database("registro_envio", uri)',
+            'createTable("registro_envio", datos)',
+            'dbWriteTable(con, Id(schema = "esq", table = "registro_envio"), datos)',
+            'dbWriteTable(con, SQL("esq.registro_envio"), datos)',
+            '__tablename__ = "registro_envio"',
+            'Table("registro_envio", metadata, Column("id", Integer))',
+            'Table("registro_envio", app_meta)',
+        ]
+        negativas = [
+            "CREATE TEMP TABLE registro_envio (id INT)",
+            "CREATE TEMPORARY TABLE registro_envio (id INT)",
+            "CREATE TABLE registro_envio_extra (id INT)",
+            'dbReadTable(con, "registro_envio")',
+            'dbGetQuery(con, "SELECT * FROM registro_envio")',
+            'con.execute("INSERT INTO registro_envio VALUES (1)")',
+            'dbWriteTable(con, "otra_tabla", value = "registro_envio")',
+            'dbWriteTable(con, "registro_envio_extra", datos)',
+            'dbWriteTable(con, "registro_envio", limpia(datos), append = TRUE)',
+            'df.to_sql("registro_envio", motor, if_exists="append")',
+            'dbWriteTable(con, Id(schema = "registro_envio", table = "otra_tabla"), datos)',
+            '__tablename__ = "registro_envio_extra"',
+            'Table("registro_envio", "metadata")',
+            'Table("registro_envio", columnas)',
+        ]
+        for texto in positivas:
+            self.assertIsNotNone(patron.search(texto), f"Debió coincidir: {texto!r}")
+        for texto in negativas:
+            self.assertIsNone(patron.search(texto), f"No debió coincidir: {texto!r}")
+
 
 class TestArchitectureCoherenceAudit(unittest.TestCase):
     """Pruebas sobre el motor audit_arch_coherence para validación de scripts y visores HTML."""
@@ -367,6 +573,30 @@ El flujo secundario utiliza `scripts/missing_processor.py` para ETL.
         self.assertEqual(len(missing), 1)
         self.assertEqual(missing[0]["severity"], "MEDIA")
         self.assertIn("scripts/missing_processor.py", missing[0]["message"])
+
+    def test_scripts_citados_rutas_completas_y_exclusiones(self) -> None:
+        """Valida ruta completa, extensiones largas, URLs, marcadores, ./ y scriptsExternos."""
+        suite_dir = self.root / ".project-suite"
+        suite_dir.mkdir(parents=True, exist_ok=True)
+        (suite_dir / "config.json").write_text(
+            json.dumps({"scriptsExternos": ["scripts/declarado.py"]}),
+            encoding="utf-8",
+        )
+        arch_content = "\n".join([
+            "Config en `scripts/paginas.json` y mapa `scripts/app.js.map`.",
+            "Publica con `web/scripts/publicar.mjs`.",
+            "Local `./scripts/local.py`.",
+            "Remoto https://ejemplo.test/scripts/remoto.py.",
+            "Plugin `<plugin>/scripts/externo.py`.",
+            "Externo declarado `scripts/declarado.py`.",
+            "Del plugin `project-suite/scripts/doctor.py`.",
+            "De otro repo `../otro/scripts/ajeno.py`.",
+            "Propio aunque el plugin tenga uno igual `web/scripts/doctor.py`.",
+        ])
+        self.arch_md_path.write_text(arch_content, encoding="utf-8")
+
+        citados = scripts_citados(self.root, self.arch_md_path)
+        self.assertEqual(sorted(citados.keys()), ["scripts/local.py", "web/scripts/doctor.py", "web/scripts/publicar.mjs"])
 
 
 class TestSelfRepoCoherenceAudit(unittest.TestCase):

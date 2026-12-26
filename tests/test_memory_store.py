@@ -397,12 +397,12 @@ class MemoryStoreTests(unittest.TestCase):
         with log_path.open("a", encoding="utf-8") as handle:
             handle.write("\n## 2026-12-15 · Conteo — x\n\ntexto\n\n## 21/12/2026 — Otro\n\ntexto\n")
         before = log_path.read_bytes()
-        expected = ["2026-12-15 · Conteo — x", "21/12/2026 — Otro"]
+        expected = ["21/12/2026 — Otro"]
         for dry_run in (True, False):
             result = memory_store.migrate_log_md(self.root, log_path=log_path, scope="global",
                                                  db_path=self.global_db, archive=True, dry_run=dry_run)
-            self.assertEqual(result["parsed"], 1)
-            self.assertEqual(result["unrecognized"], 2)
+            self.assertEqual(result["parsed"], 2)
+            self.assertEqual(result["unrecognized"], 1)
             self.assertEqual(result["unrecognized_titles"], expected)
             self.assertIn("unrecognized_entries", result["archive_error"])
             self.assertFalse(result["archive"]["would_archive"])
@@ -439,6 +439,157 @@ class MemoryStoreTests(unittest.TestCase):
         rc = memory_store.main(["--root", str(self.root), "export-md",
                                 "--scope", "local", "--db-path", str(self.local_db)])
         self.assertEqual(rc, 0)
+
+    def test_migrate_middle_dot_headers_and_classic_unchanged(self) -> None:
+        """Reconoce `· Producto — Título` y `· Título`, sin alterar el formato clásico."""
+        log_path = self.root / "docs" / "logs" / "log.md"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        log_path.write_text(
+            "# Bitácora\n\n"
+            "## 2026-01-15 · Producto — Error de cola al reiniciar\n\nDetalle A\n\n"
+            "## 2026-01-16 · Falla sin componente alguno\n\nDetalle B\n\n"
+            "## 2026-01-02 — Título clásico — modulo\n\nDetalle C\n",
+            encoding="utf-8",
+        )
+        entries = memory_store._parse_log_entries(log_path.read_text(encoding="utf-8"))
+        self.assertEqual(len(entries), 3)
+        self.assertEqual((entries[0]["date"], entries[0]["title"], entries[0]["components"]),
+                         ("2026-01-15", "Error de cola al reiniciar", "Producto"))
+        self.assertEqual((entries[1]["date"], entries[1]["title"], entries[1]["components"]),
+                         ("2026-01-16", "Falla sin componente alguno", ""))
+        self.assertEqual((entries[2]["date"], entries[2]["title"], entries[2]["components"]),
+                         ("2026-01-02", "Título clásico", "modulo"))
+        result = memory_store.migrate_log_md(self.root, log_path=log_path, scope="local",
+                                             db_path=self.local_db)
+        self.assertEqual((result["parsed"], result["imported"]), (3, 3))
+        rows = {r["title"]: r for r in memory_store._read_rows(self.local_db)}
+        self.assertEqual(rows["Título clásico"]["source_key"], "log:2026-01-02:Título clásico")
+        self.assertEqual(
+            rows["Título clásico"]["content_hash"],
+            memory_store._content_hash(rows["Título clásico"]["repo_id"], "incident",
+                                       entries[2]["title"], entries[2]["body"], entries[2]["cue"]),
+        )
+
+    def test_migrate_same_day_and_title_in_two_products(self) -> None:
+        """Dos productos con el mismo título y día son dos incidentes: ninguno pisa al otro."""
+        log_path = self.root / "docs" / "logs" / "log.md"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        log_path.write_text("## 2026-01-15 · Alfa — Arreglo de fechas\n\nUno\n\n"
+                            "## 2026-01-15 · Beta — Arreglo de fechas\n\nDos\n", encoding="utf-8")
+        result = memory_store.migrate_log_md(self.root, log_path=log_path, scope="local", db_path=self.local_db)
+        self.assertEqual(result["imported"], 2)
+        self.assertEqual(len(memory_store._read_rows(self.local_db)), 2)
+        log_path.write_text("## 2026-01-20 · Alfa — Otro arreglo\n\nUno\n\n"
+                            "## 2026-01-20 · Alfa — Otro arreglo\n\nDos\n", encoding="utf-8")
+        cuentas = [memory_store.migrate_log_md(self.root, log_path=log_path, scope="local",
+                                               db_path=self.local_db, dry_run=ensayo)["imported"]
+                   for ensayo in (True, False)]
+        self.assertEqual(cuentas, [1, 1])  # el ensayo anuncia lo mismo que hace la importación
+
+    def test_migrate_skips_truncated_saved_incident(self) -> None:
+        """No duplica incidentes guardados con título recortado y avisa en matched_truncated."""
+        log_path = self.root / "docs" / "logs" / "log.md"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        log_path.write_text(
+            "## 2026-02-01 — Fallo grave al serializar payloads grandes en worker — cola\n\nCuerpo 1\n\n"
+            "## 2026-02-02 — Otro problema repetido en entorno alfa — api\n\nCuerpo 2\n\n"
+            "## 2026-02-03 — Otro problema repetido en entorno beta — api\n\nCuerpo 3\n\n"
+            "## 2026-02-04 — Prefijo corto distinto en archivo nuevo — ui\n\nCuerpo 4\n",
+            encoding="utf-8",
+        )
+        saved = memory_store.save_memory(
+            self.root, kind="incident",
+            title="Fallo grave al serializar payloads…",
+            body="resumen guardado manualmente", scope="local", db_path=self.local_db,
+        )
+        # Dos entradas empiezan igual: ante ambigüedad debe importarse.
+        memory_store.save_memory(
+            self.root, kind="incident",
+            title="Otro problema repetido en entorno...",
+            body="resumen ambiguo", scope="local", db_path=self.local_db,
+        )
+        # Menos de 25 caracteres tras quitar puntos: no casa.
+        memory_store.save_memory(
+            self.root, kind="incident",
+            title="Prefijo corto distinto…",
+            body="resumen corto", scope="local", db_path=self.local_db,
+        )
+        expected_match = [{"title": "Fallo grave al serializar payloads grandes en worker", "ref": f"L{saved['id']}"}]
+        dry = memory_store.migrate_log_md(self.root, log_path=log_path, scope="local",
+                                          local_db_path=self.local_db, dry_run=True)
+        self.assertEqual((dry["imported"], dry["skipped_duplicates"]), (3, 1))
+        self.assertEqual(dry["matched_truncated"], expected_match)
+
+        real = memory_store.migrate_log_md(self.root, log_path=log_path, scope="local",
+                                           local_db_path=self.local_db)
+        self.assertEqual((real["imported"], real["skipped_duplicates"]), (3, 1))
+        self.assertEqual(real["matched_truncated"], expected_match)
+        rows = {r["id"]: r for r in memory_store._read_rows(self.local_db)}
+        self.assertEqual(rows[saved["id"]]["title"], "Fallo grave al serializar payloads…")
+
+    def test_delete_memory_backup_and_guards(self) -> None:
+        """Borra solo la ref pedida tras respaldar y rechaza ref inválida, inexistente u otro repo."""
+        other_root = self.base / "otro-repo"
+        other_root.mkdir()
+        first = memory_store.save_memory(self.root, title="Entrada borrable alfa",
+                                         body="texto unico alfa borrar", scope="local",
+                                         local_db_path=self.local_db,
+                                         anchors=[{"file_path": "scripts/a.py"}])
+        second = memory_store.save_memory(self.root, title="Entrada estable beta",
+                                          body="texto unico beta conservar", scope="local",
+                                          local_db_path=self.local_db)
+        ref_del = f"L{first['id']}"
+
+        # Número suelto, basura y varias refs en CLI no tocan la base.
+        before = self.local_db.read_bytes()
+        for bad in (str(first["id"]), "X1", ""):
+            res = memory_store.delete_memory(self.root, bad, local_db_path=self.local_db)
+            self.assertFalse(res["deleted"])
+            self.assertIn("ref inválida", res["error"])
+        rc_multi = self._run_cli("delete", ref_del, f"L{second['id']}")
+        self.assertNotEqual(rc_multi.returncode, 0)
+        self.assertEqual(self.local_db.read_bytes(), before)
+
+        # Inexistente y otro repo se niegan.
+        missing = memory_store.delete_memory(self.root, "L999", local_db_path=self.local_db)
+        self.assertFalse(missing["deleted"])
+        wrong_repo = memory_store.delete_memory(other_root, ref_del, local_db_path=self.local_db)
+        self.assertFalse(wrong_repo["deleted"])
+        self.assertIn("otro repo", wrong_repo["error"])
+
+        # dry-run no modifica el archivo ni crea respaldo.
+        dry = memory_store.delete_memory(self.root, ref_del, dry_run=True, local_db_path=self.local_db)
+        self.assertTrue(dry["dry_run"])
+        self.assertFalse(dry["deleted"])
+        self.assertEqual(dry["title"], "Entrada borrable alfa")
+        self.assertTrue(dry["created_at"])
+        self.assertEqual(self.local_db.read_bytes(), before)
+        self.assertFalse((self.local_db.parent / "respaldos").exists())
+
+        # Borrado real (acepta minúsculas) deja respaldo íntegro con la fila.
+        deleted = memory_store.delete_memory(self.root, ref_del.lower(), local_db_path=self.local_db)
+        self.assertTrue(deleted["deleted"])
+        backup = Path(deleted["backup_path"])
+        self.assertTrue(backup.exists())
+        self.assertEqual(backup.parent, self.local_db.parent / "respaldos")
+        backup_ids = {r["id"] for r in memory_store._read_rows(backup)}
+        self.assertIn(first["id"], backup_ids)
+
+        # La borrada ya no aparece en search ni FTS; la otra sigue.
+        self.assertEqual(memory_store.search_memories(self.root, "alfa", scope="local",
+                                                      local_db_path=self.local_db), [])
+        kept = memory_store.search_memories(self.root, "beta", scope="local",
+                                            local_db_path=self.local_db)
+        self.assertEqual(len(kept), 1)
+        self.assertEqual(kept[0]["id"], second["id"])
+
+    def test_delete_dry_run_missing_db_does_not_create(self) -> None:
+        """dry-run sobre una base inexistente no crea la base ni respaldos."""
+        ghost_db = self.base / "no-existe" / "memory.db"
+        res = memory_store.delete_memory(self.root, "G1", dry_run=True, global_db_path=ghost_db)
+        self.assertFalse(res["deleted"])
+        self.assertFalse(ghost_db.exists())
+        self.assertFalse((ghost_db.parent / "respaldos").exists())
 
 
 if __name__ == "__main__":

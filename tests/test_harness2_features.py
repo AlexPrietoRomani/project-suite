@@ -221,6 +221,11 @@ Descuentos negativos aplicados a órdenes corporativas.
         self.assertEqual(inc2["confidence"], "media")
         self.assertEqual(inc2["domain"], "Billing / Reglas de Negocio")
 
+    def test_parse_log_incidents_middle_dot(self) -> None:
+        """Reconoce «fecha · producto — título» y «fecha · título»."""
+        incidents = parse_log_incidents("## 2026-01-15 · Alfa — Falla de cola\n\nUno\n\n## 2026-01-16 · Sin producto\n\nDos\n")
+        self.assertEqual([i["title"] for i in incidents], ["Falla de cola", "Sin producto"])
+
     def test_render_cue_index_block_and_pipe_escaping(self) -> None:
         """Verifica que el bloque renderizado contenga marcadores y escape correctamente barras verticales."""
         incidents = [
@@ -450,7 +455,7 @@ class TestFase11Features(unittest.TestCase):
         self.assertIn("auditoria-en-frio.md", review_text)
 
     def test_codex_manifests_exist_and_version_synced(self) -> None:
-        """Verifica que los manifiestos de Codex existan y estén sincronizados en la versión 1.21.0."""
+        """Verifica que los manifiestos de Codex existan y estén sincronizados en la versión 1.21.1."""
         claude_path = ROOT / ".claude-plugin" / "plugin.json"
         codex_path = ROOT / ".codex-plugin" / "plugin.json"
         market_path = ROOT / ".agents" / "plugins" / "marketplace.json"
@@ -463,15 +468,15 @@ class TestFase11Features(unittest.TestCase):
         codex_data = json.loads(codex_path.read_text(encoding="utf-8"))
         market_data = json.loads(market_path.read_text(encoding="utf-8"))
 
-        self.assertEqual(claude_data.get("version"), "1.21.0")
-        self.assertEqual(codex_data.get("version"), "1.21.0")
+        self.assertEqual(claude_data.get("version"), "1.21.1")
+        self.assertEqual(codex_data.get("version"), "1.21.1")
         self.assertEqual(codex_data.get("version"), claude_data.get("version"))
         self.assertEqual(codex_data.get("skills"), "./skills/")
         self.assertEqual(codex_data.get("commands"), "./commands/")
 
         ps_plugins = [p for p in market_data.get("plugins", []) if p.get("name") == "project-suite"]
         self.assertEqual(len(ps_plugins), 1, "Debe existir project-suite en marketplace.json")
-        self.assertEqual(ps_plugins[0].get("version"), "1.21.0")
+        self.assertEqual(ps_plugins[0].get("version"), "1.21.1")
 
     def test_validate_plugin_detects_duplicate_opencode_plugin(self) -> None:
         """Verifica que validate_plugin() detecte error si opencode.json declara redundante project-suite.mjs."""

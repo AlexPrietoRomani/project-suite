@@ -61,7 +61,7 @@ def detect_next_phase_number(fases_dir: Path, plan_path: Path | None = None) -> 
         try:
             text = plan_path.read_text(encoding="utf-8")
             for line in text.splitlines():
-                m = re.match(r"^(?:##|###)\s*\[?[ X/]?\]?\s*(?:Fase|F)\s*(\d+)", line, re.IGNORECASE)
+                m = re.match(r"^(?:##|###)\s*\[?[ X/]?\]?\s*(?:Fase\s*F?|F)\s*(\d+)", line, re.IGNORECASE)
                 if m:
                     found_nums.add(int(m.group(1)))
         except OSError:

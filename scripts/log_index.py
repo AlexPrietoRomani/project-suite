@@ -23,7 +23,7 @@ CUE_INDEX_START = "<!-- indice-cues:inicio -->"
 CUE_INDEX_END = "<!-- indice-cues:fin -->"
 
 INCIDENT_HEADER_RE = re.compile(
-    r"^##\s+(\d{4}-\d{2}-\d{2})\s+—\s+(.+?)\s+—\s+(.+)$",
+    r"^##\s+(\d{4}-\d{2}-\d{2})(?:\s+—\s+(.+?)\s+—\s+(.+)|\s+·\s+(.+?)(?:\s+—\s+(.+))?)$",
     re.MULTILINE,
 )
 
@@ -66,8 +66,15 @@ def parse_log_incidents(md_text: str) -> list[dict[str, str]]:
 
     for idx, match in enumerate(matches):
         date_str = match.group(1).strip()
-        title_str = match.group(2).strip()
-        components_str = match.group(3).strip()
+        if match.group(2) is not None:
+            title_str = match.group(2).strip()
+            components_str = match.group(3).strip()
+        elif match.group(5) is not None:
+            components_str = match.group(4).strip()
+            title_str = match.group(5).strip()
+        else:
+            title_str = match.group(4).strip()
+            components_str = ""
 
         start_pos = match.end()
         end_pos = matches[idx + 1].start() if idx + 1 < len(matches) else len(md_text)
