@@ -417,6 +417,7 @@ erDiagram
             self.root, db_md_path=self.db_md_path, sql_paths=[], sqlite_paths=[db_b, db_c], comparado=comparado2
         )
         self.assertEqual([f for f in findings2 if f["category"] in ("columna_divergente", "tipo_divergente")], [])
+        self.assertEqual(comparado2["tablas_ambos"], 1)  # users; roles no se comparó
         self.assertEqual(
             comparado2["no_comprobables"],
             [{"tabla": "roles", "motivo": "2 bases tienen una tabla con ese nombre y columnas distintas"}],
@@ -491,11 +492,13 @@ El flujo secundario utiliza `scripts/missing_processor.py` para ETL.
             "Plugin `<plugin>/scripts/externo.py`.",
             "Externo declarado `scripts/declarado.py`.",
             "Del plugin `project-suite/scripts/doctor.py`.",
+            "De otro repo `../otro/scripts/ajeno.py`.",
+            "Propio aunque el plugin tenga uno igual `web/scripts/doctor.py`.",
         ])
         self.arch_md_path.write_text(arch_content, encoding="utf-8")
 
         citados = scripts_citados(self.root, self.arch_md_path)
-        self.assertEqual(sorted(citados.keys()), ["scripts/local.py", "web/scripts/publicar.mjs"])
+        self.assertEqual(sorted(citados.keys()), ["scripts/local.py", "web/scripts/doctor.py", "web/scripts/publicar.mjs"])
 
 
 class TestSelfRepoCoherenceAudit(unittest.TestCase):

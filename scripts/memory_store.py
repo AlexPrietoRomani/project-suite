@@ -19,6 +19,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import quote
 
 _SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in sys.path:
@@ -980,6 +981,7 @@ def migrate_log_md(root: Path, *, log_path: Path | None = None, scope: str = "gl
             else:
                 imported += 1
                 known_hashes.add(digest)
+                known_source_keys.add(source_key)
         would_archive = bool(archive and not archive_blocked)
         plan = _side_effect_plan(root, scope, gitignore_flag=gitignore,
                                  archive_flag=would_archive, log_path=log_path)
@@ -1125,7 +1127,8 @@ def delete_memory(root: Path, ref: str, *, dry_run: bool = False,
         return {"deleted": False, "ref": norm_ref, "error": f"no existe la base de memoria: {target_db}"}
 
     # Solo lectura para no crear ni alterar la base en dry-run o ante un rechazo.
-    ro_conn = sqlite3.connect(f"{target_db.resolve().as_uri()}?mode=ro", uri=True)
+    ruta = quote(target_db.resolve().as_posix(), safe="/:")  # una ruta de red necesita `file:////servidor/…`
+    ro_conn = sqlite3.connect(f"file://{'' if ruta.startswith('/') else '/'}{ruta}?mode=ro", uri=True)
     ro_conn.row_factory = sqlite3.Row
     try:
         row = ro_conn.execute(

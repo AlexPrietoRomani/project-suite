@@ -742,7 +742,7 @@ def audit_db_coherence(
     if comparado is not None:
         comparado.update(
             documento=doc_exists, tablas_doc=len(doc_tables), tablas_codigo=len(code_tables),
-            tablas_ambos=len(doc_tables.keys() & code_tables.keys()),
+            tablas_ambos=len((doc_tables.keys() & code_tables.keys()) - tablas_ambiguas.keys()),
             no_comprobables=no_comprobables,
         )
 
@@ -873,9 +873,12 @@ def scripts_citados(root: Path, arch_md: Path) -> Dict[str, List[int]]:
     for line_idx, line in enumerate(arch_md.read_text(encoding="utf-8").splitlines(), start=1):
         for raw_rel in RE_SCRIPT_CITADO.findall(line):
             script_rel = re.sub(r"^(?:\./)+", "", raw_rel)
-            corta = script_rel[script_rel.index("scripts/"):]  # «carpeta-del-plugin/scripts/x.py» también es del plugin
+            if ".." in script_rel.split("/"):  # fuera del repo
+                continue
+            corta = script_rel[script_rel.index("scripts/"):]
+            del_plugin = f"/{script_rel}".endswith(f"/project-suite/{corta}") or script_rel == corta
             if (root / script_rel).exists() or not (
-                    {script_rel, corta} & externos or (Path(__file__).parent.parent / corta).exists()):
+                    {script_rel, corta} & externos or del_plugin and (Path(__file__).parent.parent / corta).exists()):
                 citados.setdefault(script_rel, []).append(line_idx)  # si no: declarado, o viene con el plugin
     return citados
 

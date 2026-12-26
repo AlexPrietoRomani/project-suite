@@ -479,6 +479,12 @@ class MemoryStoreTests(unittest.TestCase):
         result = memory_store.migrate_log_md(self.root, log_path=log_path, scope="local", db_path=self.local_db)
         self.assertEqual(result["imported"], 2)
         self.assertEqual(len(memory_store._read_rows(self.local_db)), 2)
+        log_path.write_text("## 2026-01-20 · Alfa — Otro arreglo\n\nUno\n\n"
+                            "## 2026-01-20 · Alfa — Otro arreglo\n\nDos\n", encoding="utf-8")
+        cuentas = [memory_store.migrate_log_md(self.root, log_path=log_path, scope="local",
+                                               db_path=self.local_db, dry_run=ensayo)["imported"]
+                   for ensayo in (True, False)]
+        self.assertEqual(cuentas, [1, 1])  # el ensayo anuncia lo mismo que hace la importación
 
     def test_migrate_skips_truncated_saved_incident(self) -> None:
         """No duplica incidentes guardados con título recortado y avisa en matched_truncated."""
