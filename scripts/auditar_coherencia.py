@@ -498,12 +498,48 @@ def _is_worktree_path(parts: Sequence[str]) -> bool:
     return any(tuple(parts[index:index + 2]) in ((".claude", "worktrees"), (".codex", "worktrees")) for index in range(len(parts) - 1))
 
 
+def _esquemas_coinciden(doc_cols: Dict[str, str], code_cols: Dict[str, str]) -> bool:
+    """True si ambos esquemas tienen las mismas columnas con tipos compatibles."""
+    return doc_cols.keys() == code_cols.keys() and all(
+        are_types_compatible(doc_cols[c], code_cols[c]) for c in doc_cols
+    )
+
+
 def _patron_tabla_codigo(nombre: str) -> re.Pattern:
     """Patrón para encontrar una tabla entre comillas (con o sin esquema) o tras TABLE/VIEW/INTO/EXISTS."""
     esc = re.escape(nombre)
     return re.compile(
         rf"""["'`](?:[A-Za-z0-9_]+\.)?{esc}["'`]"""
         rf"""|\b(?:TABLE|VIEW|INTO|EXISTS)\s+(?:[`"\[]?[A-Za-z0-9_]+[`"\]]?\.)?[`"\[]?{esc}\b""",
+        re.IGNORECASE,
+    )
+
+
+def _patron_tabla_creada(nombre: str) -> re.Pattern:
+    """Patrón que solo reconoce creación de la tabla (DDL, escritura R/Python u ORM), nunca lecturas ni INSERT."""
+    esc = re.escape(nombre)
+    ql = r"""\\?["'`]"""
+    qa = r"""(?:\\?["'`]|\[)?"""
+    qc = r"""(?:\\?["'`]|\])?"""
+    llamadas = r"(?:dbWriteTable|dbCreateTable|copy_to|to_sql|saveAsTable|write_database|createTable)"
+    pre = r"""(?:[^"'`()]|\([^"'`()]*\))*"""
+    # En R el nombre puede ir envuelto en SQL("esquema.tabla") o Id(schema=..., table=...).
+    destino = (
+        rf"(?:SQL\s*\(\s*)?{ql}(?:[A-Za-z0-9_]+\.)?{esc}{ql}"
+        rf"|Id\s*\([^)]*\btable\s*=\s*{ql}(?:[A-Za-z0-9_]+\.)?{esc}{ql}"
+    )
+    # Añadir filas a una tabla que ya existe no la crea.
+    no_append = (
+        r"""(?!(?:[^()]|\([^()]*\))*?\b(?:append\s*=\s*T|if_(?:table_)?exists\s*=\s*\\?["']append))"""
+    )
+    return re.compile(
+        rf"\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:(?:UNLOGGED|EXTERNAL|MATERIALIZED)\s+)?"
+        rf"(?:TABLE|VIEW)\s+(?:IF\s+NOT\s+EXISTS\s+)?"
+        rf"(?:{qa}[A-Za-z0-9_]+{qc}\s*\.\s*)?"
+        rf"{qa}{esc}{qc}(?![A-Za-z0-9_])"
+        rf"|\b{llamadas}\s*\({pre}(?:{destino}){no_append}"
+        rf"|\b__tablename__\s*=\s*{ql}{esc}{ql}"
+        rf"|\bTable\s*\(\s*{ql}{esc}{ql}\s*,\s*[A-Za-z_]*meta",
         re.IGNORECASE,
     )
 
@@ -518,14 +554,15 @@ def _es_archivo_codigo_buscable(rel_parts: Sequence[str], suffix: str) -> bool:
     return not _is_worktree_path(rel_parts)
 
 
-def tablas_en_codigo(root: Path, nombres: Sequence[str]) -> Dict[str, str]:
+def tablas_en_codigo(root: Path, nombres: Sequence[str], solo_creadas: bool = False) -> Dict[str, str]:
     """Busca nombres de tablas en archivos de código (fuera de tests/ y docs/) y devuelve nombre -> archivo relativo."""
     pendientes = sorted({n.strip().lower() for n in nombres if n and n.strip()})
     if not pendientes:
         return {}
 
     resolved_root = root.resolve()
-    patrones = {n: _patron_tabla_codigo(n) for n in pendientes}
+    patron_fn = _patron_tabla_creada if solo_creadas else _patron_tabla_codigo
+    patrones = {n: patron_fn(n) for n in pendientes}
     candidatos: Optional[List[Path]] = None
 
     # Usa git grep con --untracked cuando hay git disponible por velocidad.
@@ -726,9 +763,7 @@ def audit_db_coherence(
         coincidente = None
         if doc_cols is not None:
             for rel_path, v_cols in versiones:
-                if doc_cols.keys() == v_cols.keys() and all(
-                    are_types_compatible(doc_cols[c], v_cols[c]) for c in doc_cols
-                ):
+                if _esquemas_coinciden(doc_cols, v_cols):
                     coincidente = (rel_path, v_cols)
                     break
         if coincidente is not None:
@@ -738,11 +773,18 @@ def audit_db_coherence(
             code_tables[t_name] = dict(versiones[0][1])
             tablas_ambiguas[t_name] = len(versiones)
 
+    # Si un .sql o SQLite diverge, revisa si R/Python también crea una tabla homónima.
+    divergentes_ambos = [
+        t for t in doc_tables
+        if t in code_tables and t not in tablas_ambiguas and not _esquemas_coinciden(doc_tables[t], code_tables[t])
+    ]
+    creadas_en_codigo = tablas_en_codigo(root, divergentes_ambos, solo_creadas=True) if divergentes_ambos else {}
+
     no_comprobables: List[Dict[str, str]] = []
     if comparado is not None:
         comparado.update(
             documento=doc_exists, tablas_doc=len(doc_tables), tablas_codigo=len(code_tables),
-            tablas_ambos=len((doc_tables.keys() & code_tables.keys()) - tablas_ambiguas.keys()),
+            tablas_ambos=len((doc_tables.keys() & code_tables.keys()) - tablas_ambiguas.keys() - creadas_en_codigo.keys()),
             no_comprobables=no_comprobables,
         )
 
@@ -803,6 +845,12 @@ def audit_db_coherence(
                 no_comprobables.append({
                     "tabla": t_name,
                     "motivo": f"{tablas_ambiguas[t_name]} bases tienen una tabla con ese nombre y columnas distintas",
+                })
+                continue
+            if t_name in creadas_en_codigo:
+                no_comprobables.append({
+                    "tabla": t_name,
+                    "motivo": f"también se crea desde {creadas_en_codigo[t_name]}, con columnas que no se pueden leer",
                 })
                 continue
 

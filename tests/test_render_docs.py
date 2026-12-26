@@ -217,6 +217,14 @@ class TestVisor(unittest.TestCase):
         self.pon("app.py", 'def leer(con):\n    return con.execute(\'SELECT * FROM "prestamo"\')\n')
         self.assertEqual(render_docs.main(["--root", str(self.root), "--check"]), 1)
 
+    def test_firma_cambia_al_pasar_de_lectura_a_creacion(self) -> None:
+        archivos = [self.root / "docs/db/diseno_db.md"]
+        self.pon("carga.R", 'dbReadTable(con, "prestamo")\n')
+        f_lectura = render_docs.firma(self.root, archivos)
+        self.pon("carga.R", 'dbWriteTable(con, "prestamo", datos)\n')
+        f_creacion = render_docs.firma(self.root, archivos)
+        self.assertNotEqual(f_lectura, f_creacion)
+
     def compila(self, *mas: str) -> dict:
         self.assertEqual(render_docs.main(["--root", str(self.root), *mas]), 0)
         self.pagina = self.salida.read_text(encoding="utf-8")

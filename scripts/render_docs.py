@@ -745,10 +745,11 @@ def firma(root: Path, archivos: list[Path]) -> str:
     db_md = root / "docs" / "db" / "diseno_db.md"
     if db_md.is_file():
         with contextlib.suppress(OSError, ValueError):
-            # Cambia la firma cuando una tabla documentada pasa a nombrarse en código.
+            # Cambia la firma cuando una tabla documentada pasa a nombrarse o crearse en código.
             tablas_doc = sorted(entidades_er(leer(db_md)[0])[0])
             en_cod = auditoria.tablas_en_codigo(root, tablas_doc)
-            h.update(repr(sorted(en_cod.items())).encode("utf-8", "surrogateescape"))
+            creadas = auditoria.tablas_en_codigo(root, tablas_doc, solo_creadas=True)
+            h.update(repr((sorted(en_cod.items()), sorted(creadas.items()))).encode("utf-8", "surrogateescape"))
     return h.hexdigest()
 
 

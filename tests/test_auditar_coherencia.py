@@ -439,6 +439,104 @@ erDiagram
         self.assertIn("## Tablas no comprobables", md_nc)
         self.assertIn("`roles`", md_nc)
 
+    def test_tabla_creada_en_sql_y_en_codigo(self) -> None:
+        """Si una tabla en ambos lados diverge y también se crea desde R/Python, va a no_comprobables."""
+        db_md = self.root / "docs" / "db" / "diseno_db.md"
+        db_md.write_text(
+            "```mermaid\nerDiagram\n    registro_envio {\n        INTEGER id PK\n        TEXT destino\n    }\n```\n",
+            encoding="utf-8",
+        )
+        src = self.root / "src"
+        src.mkdir()
+        script_r = src / "carga.R"
+        script_py = src / "inserta.py"
+        sql_file = self.root / "esquema.sql"
+
+        # (a) Creada en .sql y en R con otras columnas -> no_comprobables, cero divergencias
+        sql_file.write_text("CREATE TABLE registro_envio (id INTEGER, estado TEXT);", encoding="utf-8")
+        script_r.write_text('dbWriteTable(con, "registro_envio", datos)\n', encoding="utf-8")
+        comparado_a = {}
+        findings_a = audit_db_coherence(
+            self.root, db_md_path=db_md, sql_paths=[sql_file], sqlite_paths=[], comparado=comparado_a
+        )
+        self.assertEqual([f for f in findings_a if f["category"] in ("columna_divergente", "tipo_divergente")], [])
+        self.assertEqual(comparado_a["tablas_ambos"], 0)
+        self.assertEqual(
+            comparado_a["no_comprobables"],
+            [{"tabla": "registro_envio", "motivo": "también se crea desde src/carga.R, con columnas que no se pueden leer"}],
+        )
+
+        # (b) Las columnas del documento coinciden con el .sql -> ni divergencias ni no_comprobables
+        sql_file.write_text("CREATE TABLE registro_envio (id INTEGER, destino TEXT);", encoding="utf-8")
+        comparado_b = {}
+        findings_b = audit_db_coherence(
+            self.root, db_md_path=db_md, sql_paths=[sql_file], sqlite_paths=[], comparado=comparado_b
+        )
+        self.assertEqual([f for f in findings_b if f["category"] in ("columna_divergente", "tipo_divergente")], [])
+        self.assertEqual(comparado_b["no_comprobables"], [])
+        self.assertEqual(comparado_b["tablas_ambos"], 1)
+
+        # (c) Solo creada en .sql con columnas distintas; R solo lee y Python solo inserta -> columna_divergente
+        sql_file.write_text("CREATE TABLE registro_envio (id INTEGER, estado TEXT);", encoding="utf-8")
+        script_r.write_text(
+            'dbReadTable(con, "registro_envio")\ndbGetQuery(con, "SELECT * FROM registro_envio")\n',
+            encoding="utf-8",
+        )
+        script_py.write_text('con.execute("INSERT INTO registro_envio VALUES (1)")\n', encoding="utf-8")
+        comparado_c = {}
+        findings_c = audit_db_coherence(
+            self.root, db_md_path=db_md, sql_paths=[sql_file], sqlite_paths=[], comparado=comparado_c
+        )
+        self.assertTrue(any(f["category"] == "columna_divergente" for f in findings_c))
+        self.assertEqual(comparado_c["no_comprobables"], [])
+        self.assertEqual(comparado_c["tablas_ambos"], 1)
+
+    def test_patron_tabla_creada(self) -> None:
+        """Verifica positivas y negativas de _patron_tabla_creada en todas las formas soportadas."""
+        patron = auditar_coherencia._patron_tabla_creada("registro_envio")
+        positivas = [
+            "CREATE TABLE registro_envio (id INT)",
+            "CREATE OR REPLACE VIEW IF NOT EXISTS esq.registro_envio AS SELECT 1",
+            'CREATE UNLOGGED TABLE "registro_envio" (id INT)',
+            r'CREATE EXTERNAL TABLE \"esq\".\"registro_envio\" (id INT)',
+            "CREATE MATERIALIZED VIEW [dbo].[registro_envio] AS SELECT 1",
+            'dbWriteTable(con, "registro_envio", datos)',
+            'dbWriteTable(con(), "esq.registro_envio", datos)',
+            'dbCreateTable(\n    con,\n    name = "registro_envio",\n    fields = campos\n)',
+            'copy_to(con, datos, "registro_envio")',
+            'df.to_sql("registro_envio", motor)',
+            'df.to_sql("registro_envio", motor, if_exists="replace"); g(append=True)',
+            'dbWriteTable(con, "registro_envio", datos, append = FALSE)',
+            'df.write.saveAsTable("esq.registro_envio")',
+            'df.write_database("registro_envio", uri)',
+            'createTable("registro_envio", datos)',
+            'dbWriteTable(con, Id(schema = "esq", table = "registro_envio"), datos)',
+            'dbWriteTable(con, SQL("esq.registro_envio"), datos)',
+            '__tablename__ = "registro_envio"',
+            'Table("registro_envio", metadata, Column("id", Integer))',
+            'Table("registro_envio", app_meta)',
+        ]
+        negativas = [
+            "CREATE TEMP TABLE registro_envio (id INT)",
+            "CREATE TEMPORARY TABLE registro_envio (id INT)",
+            "CREATE TABLE registro_envio_extra (id INT)",
+            'dbReadTable(con, "registro_envio")',
+            'dbGetQuery(con, "SELECT * FROM registro_envio")',
+            'con.execute("INSERT INTO registro_envio VALUES (1)")',
+            'dbWriteTable(con, "otra_tabla", value = "registro_envio")',
+            'dbWriteTable(con, "registro_envio_extra", datos)',
+            'dbWriteTable(con, "registro_envio", limpia(datos), append = TRUE)',
+            'df.to_sql("registro_envio", motor, if_exists="append")',
+            'dbWriteTable(con, Id(schema = "registro_envio", table = "otra_tabla"), datos)',
+            '__tablename__ = "registro_envio_extra"',
+            'Table("registro_envio", "metadata")',
+            'Table("registro_envio", columnas)',
+        ]
+        for texto in positivas:
+            self.assertIsNotNone(patron.search(texto), f"Debió coincidir: {texto!r}")
+        for texto in negativas:
+            self.assertIsNone(patron.search(texto), f"No debió coincidir: {texto!r}")
+
 
 class TestArchitectureCoherenceAudit(unittest.TestCase):
     """Pruebas sobre el motor audit_arch_coherence para validación de scripts y visores HTML."""
