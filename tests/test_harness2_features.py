@@ -221,6 +221,11 @@ Descuentos negativos aplicados a órdenes corporativas.
         self.assertEqual(inc2["confidence"], "media")
         self.assertEqual(inc2["domain"], "Billing / Reglas de Negocio")
 
+    def test_parse_log_incidents_middle_dot(self) -> None:
+        """Reconoce «fecha · producto — título» y «fecha · título»."""
+        incidents = parse_log_incidents("## 2026-01-15 · Alfa — Falla de cola\n\nUno\n\n## 2026-01-16 · Sin producto\n\nDos\n")
+        self.assertEqual([i["title"] for i in incidents], ["Falla de cola", "Sin producto"])
+
     def test_render_cue_index_block_and_pipe_escaping(self) -> None:
         """Verifica que el bloque renderizado contenga marcadores y escape correctamente barras verticales."""
         incidents = [
