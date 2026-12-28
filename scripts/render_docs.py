@@ -708,7 +708,8 @@ def de_git(root: Path, *patrones: str, ignorados: bool = False) -> list[Path] | 
     """Archivos que git ve (o los que ignora); None si no hay git."""
     try:
         p = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "-oi" if ignorados else "-co", "--exclude-standard",
-                            "--", *patrones], capture_output=True, timeout=60)
+                            "--", *patrones], capture_output=True, timeout=60,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))  # sin ventana en Windows
     except (OSError, subprocess.SubprocessError):
         return None
     if p.returncode:
