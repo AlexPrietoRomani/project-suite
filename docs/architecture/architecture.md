@@ -1,4 +1,4 @@
-# Arquitectura — project-suite (v1.21.1)
+# Arquitectura — project-suite (v1.21.2)
 
 > Este documento describe project-suite organizado por **flujos**: cómo un comando/skill produce un efecto real (archivos escritos, un visor HTML compilado, un hook disparado). Cuenta con su visor interactivo compañero en [`docs/architecture/architecture.html`](architecture.html) (compilado con `python scripts/render_arch_html.py`). El plan de construcción del plugin vive en `docs/plan/plan_maestro.md` y su tablero en `docs/task/tareas.md` (locales, gitignored, como en cualquier proyecto destino).
 >
@@ -43,7 +43,7 @@ flowchart TB
         U1["👤 Desarrollador\n(Claude Code / opencode / Antigravity / Codex)"]
     end
 
-    subgraph Sistema["🖥️ project-suite v1.21.1"]
+    subgraph Sistema["🖥️ project-suite v1.21.2"]
         PLUGIN["Skills + Comandos + Hooks + Compiladores HTML"]
     end
 
@@ -402,7 +402,7 @@ Scripts: `scripts/render_docs.py`, `templates/html/visor.html`, `hooks/project-s
 | Regla | Descripción |
 |---|---|
 | Nada se pierde | Convierte todos los `.md` de `docs/` que git no ignora. Lo que no sigue la plantilla sale tal cual y la portada lo enumera. |
-| Se actualiza solo donde existe | Con `docs/index.html` presente, `refreshDocsViewer` lanza `--fondo` tras editar un `.md` o `.sql` y al cerrar el turno, sin esperar. Un solo proceso por visor; un fallo se avisa en el cierre siguiente. |
+| Se actualiza solo donde existe | Con `docs/index.html` presente, `refreshDocsViewer` lanza `--fondo` tras editar un `.md` o `.sql` y al cerrar el turno, sin esperar ni abrir una consola en Windows. Un solo proceso por visor; un fallo se avisa en el cierre siguiente. |
 | La portada no supone | Usa el bloque `comparado` de `auditar_coherencia.py`: dice qué se comparó, qué difiere y qué no se pudo comparar. |
 | No pisa páginas ajenas | Si `docs/index.html` no lo hizo `render_docs.py`, no se toca. |
 

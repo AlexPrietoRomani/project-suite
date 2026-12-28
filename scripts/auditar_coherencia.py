@@ -472,6 +472,7 @@ def _git_listed_files(root: Path) -> Optional[List[Path]]:
         proc = subprocess.run(
             ["git", "-C", str(root.resolve()), "ls-files", "-z", "-co", "--exclude-standard"],
             capture_output=True, check=False, timeout=60,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),  # sin ventana en Windows
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -571,7 +572,8 @@ def tablas_en_codigo(root: Path, nombres: Sequence[str], solo_creadas: bool = Fa
         cmd.extend(["-e", n])
     cmd.extend(["--", ":(exclude)tests/**", ":(exclude)docs/**"])
     try:
-        proc = subprocess.run(cmd, capture_output=True, check=False, timeout=60)
+        proc = subprocess.run(cmd, capture_output=True, check=False, timeout=60,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if proc.returncode == 0:
             candidatos = []
             for raw in proc.stdout.split(b"\0"):

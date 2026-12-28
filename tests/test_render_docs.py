@@ -217,6 +217,17 @@ class TestVisor(unittest.TestCase):
         self.pon("app.py", 'def leer(con):\n    return con.execute(\'SELECT * FROM "prestamo"\')\n')
         self.assertEqual(render_docs.main(["--root", str(self.root), "--check"]), 1)
 
+    def test_git_no_abre_ventanas(self) -> None:
+        real, usados = subprocess.run, []
+        def espia(*a, **k):
+            usados.append(k.get("creationflags"))
+            return real(*a, **k)
+        with mock.patch.object(subprocess, "run", espia):
+            render_docs.firma(self.root, render_docs.buscar_docs(self.root))
+            render_docs.comparar(self.root)
+        self.assertGreater(len(usados), 2)
+        self.assertEqual(set(usados), {getattr(subprocess, "CREATE_NO_WINDOW", 0)})
+
     def test_firma_cambia_al_pasar_de_lectura_a_creacion(self) -> None:
         archivos = [self.root / "docs/db/diseno_db.md"]
         self.pon("carga.R", 'dbReadTable(con, "prestamo")\n')

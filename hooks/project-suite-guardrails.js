@@ -282,6 +282,14 @@ function runPython(repoRoot, config, args, timeout) {
   return result;
 }
 
+// Windows: a detached process has no console, so python.exe from a venv opens a visible one when it starts
+// the real Python. pythonw.exe never does. Without `detached`, Node kills the child when the hook exits.
+function windowlessPython(bin, repoRoot) {
+  if (process.platform !== 'win32') return bin;
+  const quiet = bin.replace(/(^|[\\/])python3?(\.exe)?$/i, '$1pythonw.exe');
+  return /[\\/]/.test(quiet) && !fs.existsSync(path.resolve(repoRoot, quiet)) ? bin : quiet;
+}
+
 // Rebuilds docs/index.html in a detached process, so neither the edit nor the stop waits for it.
 // Only where the repo already has the viewer: creating it is the user's call. The script itself decides
 // whether anything changed and allows one run at a time. Returns what the previous run complained about.
@@ -311,6 +319,7 @@ function refreshDocsViewer(repoRoot, config, launch = spawn) {
       fs.closeSync(log); // the child keeps its own copy
       child.on('error', (error) => {
         if (error.code === 'ENOENT' && bin === 'python' && process.platform !== 'win32') return start('python3');
+        if (error.code === 'ENOENT' && bin !== python) return start(python); // no pythonw in PATH
         try {
           fs.writeFileSync(logFile, `${error.message}. Revisa pythonBin en .project-suite/config.json.`);
         } catch (e) { /* nothing else to tell */ }
@@ -318,7 +327,8 @@ function refreshDocsViewer(repoRoot, config, launch = spawn) {
       });
       child.unref();
     };
-    start(resolvePythonBin(config, repoRoot));
+    const python = resolvePythonBin(config, repoRoot);
+    start(windowlessPython(python, repoRoot));
     return previous.split(/\r?\n/).pop().slice(0, 300);
   } catch (e) {
     return ''; // no viewer here, or no temp folder: the hook goes on
